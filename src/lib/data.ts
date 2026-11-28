@@ -141,14 +141,16 @@ export function parseReps(reps: string): { count: number | null; suffix: string;
   return { count, suffix, timed: false };
 }
 
-/** "3 sets of 8 to 12 reps", or "3 sets of 12 to 20 reps each leg".
+/** "3 sets of 8 to 12 reps", "1 set of 12 to 20 reps", or
+ * "3 sets of 12 to 20 reps each leg".
  * Timed moves keep their time: "3 sets of 30 seconds". */
 export function repRangeLabel(ex: Exercise, phase: number): string {
   const [lo, hi] = phaseRepRange(phase);
   const parsed = parseReps(ex.reps);
-  if (parsed.timed || parsed.count === null) return `${ex.sets} sets of ${ex.reps}`;
+  const setWord = ex.sets === 1 ? 'set' : 'sets';
+  if (parsed.timed || parsed.count === null) return `${ex.sets} ${setWord} of ${ex.reps}`;
   const suffix = parsed.suffix ? ` ${parsed.suffix}` : '';
-  return `${ex.sets} sets of ${lo} to ${hi} reps${suffix}`;
+  return `${ex.sets} ${setWord} of ${lo} to ${hi} reps${suffix}`;
 }
 
 /** One computed progression line for the workout player, under Last
@@ -164,14 +166,14 @@ export function progressionLineFor(
   const parsed = parseReps(ex.reps);
   if (parsed.timed || parsed.count === null) return null;
   if (!last || !last.r) {
-    return `First time on this move. Pick a weight you can lift for ${lo} reps with good form.`;
+    return `First time on this move. Pick a weight you can lift for ${lo} rep${lo === 1 ? '' : 's'} with good form.`;
   }
   const lastReps = Number(last.r) || 0;
   const lastW = last.w ? `${last.w} lb x ` : '';
   if (lastReps >= hi) {
-    return `Last time: ${lastW}${lastReps} reps. You hit the top of the range. Add a little weight next time.`;
+    return `Last time: ${lastW}${lastReps} rep${lastReps === 1 ? '' : 's'}. You hit the top of the range. Add a little weight next time.`;
   }
-  return `Last time: ${lastW}${lastReps} reps. Same weight next time, aim for 1 more rep.`;
+  return `Last time: ${lastW}${lastReps} rep${lastReps === 1 ? '' : 's'}. Same weight next time, aim for 1 more rep.`;
 }
 
 // ------------------------------------------------- WEEK STEPPING + DELOAD

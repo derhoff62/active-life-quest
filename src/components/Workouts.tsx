@@ -730,7 +730,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               </p>
             )}
           </details>
-          {last && <p className="small">Last time: {last.w ? `${last.w} lb` : ''}{last.w && last.r ? ' x ' : ''}{last.r ? `${last.r} reps` : ''}</p>}
+          {last && <p className="small">Last time: {last.w ? `${last.w} lb` : ''}{last.w && last.r ? ' x ' : ''}{last.r ? `${last.r} rep${Number(last.r) === 1 ? '' : 's'}` : ''}</p>}
           {progLine && <p className="small">{progLine}</p>}
           {hurtsReplacement && hurtsReplacement.name === rawEx.name && (
             <p className="notice" style={{ marginTop: 10 }}>
@@ -1175,7 +1175,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                   {opt?.swappedFrom && (
                     <p className="small muted" style={{ margin: '4px 0' }}>Swapped in: {opt.name} instead of {opt.swappedFrom}, because you do not have the gear for it.</p>
                   )}
-                  {last && <p className="small" style={{ margin: '4px 0' }}>Last time: {last.w ? `${last.w} lb` : ''}{last.w && last.r ? ' x ' : ''}{last.r ? `${last.r} reps` : ''}</p>}
+                  {last && <p className="small" style={{ margin: '4px 0' }}>Last time: {last.w ? `${last.w} lb` : ''}{last.w && last.r ? ' x ' : ''}{last.r ? `${last.r} rep${Number(last.r) === 1 ? '' : 's'}` : ''}</p>}
                   <div className="grid2" style={{ marginTop: 6 }}>
                     <div>
                       <label htmlFor={`cu-w-${row.key}`}>Weight (lb)</label>

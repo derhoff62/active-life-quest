@@ -440,8 +440,8 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                               ) : rows.map((r) => {
                                 const parts = [
                                   r.weight ? `${r.weight} lb` : '',
-                                  r.sets ? `${r.sets} sets` : '',
-                                  r.reps ? `${r.reps} reps` : '',
+                                  r.sets ? `${r.sets} set${Number(r.sets) === 1 ? '' : 's'}` : '',
+                                  r.reps ? `${r.reps} rep${Number(r.reps) === 1 ? '' : 's'}` : '',
                                 ].filter(Boolean).join(' x ');
                                 return (
                                   <p key={r.name} className="small" style={{ margin: '2px 0 2px 8px' }}>
