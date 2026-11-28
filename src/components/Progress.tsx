@@ -154,7 +154,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
         {showGoals && goals.map((g, i) => {
           const info = GOAL_TYPES.find((x) => x.id === g.type);
           return (
-            <details key={i} open>
+            <details key={i}>
               <summary>{g.label}</summary>
               <p>Started: {new Date(g.started).toLocaleDateString()}. Why: {g.why || 'not written yet'}.</p>
               <p><strong>What counts:</strong> {info?.measures || 'Workouts, cardio, check-ins, and sleep.'}</p>
@@ -198,8 +198,8 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
           weigh-in are logged here. The old waist-only form lived here. */}
       <Metrics doc={doc} update={update} toast={toast} />
 
-      <div className="card">
-        <h3>Progress photos (optional)</h3>
+      <details className="card">
+        <summary>Progress photos (optional)</summary>
         <p className="small muted">Private photos, only you and Derek see them. Same day and time each week works best. Only with your okay first, and only if you turned social permission on in the assessment.</p>
         <label>
           <input
@@ -272,16 +272,16 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
             )}
           </div>
         )}
-      </div>
+      </details>
 
-      <div className="card">
-        <h3>Badges</h3>
+      <details className="card">
+        <summary>Badges</summary>
         <p><strong>{badges.length} of {BADGES.length} earned.</strong> The full list, and what to do to earn the rest, is on the Gear tab.</p>
         <div className="row">
           <button className="primary" onClick={() => go('gear')}>See badges</button>
           <button onClick={() => go('journey')}>See companions</button>
         </div>
-      </div>
+      </details>
 
       <details className="card">
         <summary>Personal records</summary>

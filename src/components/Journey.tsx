@@ -315,12 +315,17 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
         )}
       </details>
 
-      <div className="card">
+      {/* Collapse (Derek, Nov 28, 2026): "How it all fits together"
+          starts collapsed behind Show more. The map and Combat stay open. */}
+      <details className="card">
+        <summary>
+          <strong>Show more: How it all fits together</strong>
+        </summary>
         <h3>How it all fits together</h3>
         <p>1. Assessment draws your map. 2. Correctives clear the path. 3. Workouts move you through the lands. 4. Retests open the next castle. 5. After Week 12, pick a new goal and cycle back.</p>
         {/* Tier 3, item 24: the "Phases 1 to 5" details are deleted.
             They duplicated Today "Your plan" and Train. */}
-      </div>
+      </details>
       <BackToTop />
     </div>
   );

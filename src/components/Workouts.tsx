@@ -988,14 +988,17 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           const wNextRetest = nextRetestWeek(wWeek, new Set(doc.retests.map((r) => (r as { week?: number }).week || 0)));
           const pending = assessmentPending(doc);
           return (
-            <div className="card gold-frame" style={{ marginTop: 10, ...(pending ? { opacity: 0.55 } : {}) }}>
+            <details className="card gold-frame" style={{ marginTop: 10, ...(pending ? { opacity: 0.55 } : {}) }}>
+              <summary>
+                <strong>{wCycle.name} · Week {wWeekInCycle}</strong>
+              </summary>
               <h3 style={{ margin: 0 }}>{wCycle.name} · Week {wWeekInCycle}</h3>
               {pending && <p className="small">Your plan is provisional until Derek reviews your assessment.</p>}
               <p className="small">{wCycle.track}: {wCycle.trackDetail}</p>
               <p className="small"><strong>How to progress this cycle:</strong> {wCycle.progression}</p>
               {isDeloadWeek(wWeek) && <p className="small"><strong>{DELOAD_LINE}</strong></p>}
               <p className="small muted">{nextRetestLabel(wNextRetest)} Short daily sessions stay available when time is tight.</p>
-            </div>
+            </details>
           );
         })()}
         {!doc.assessmentDone && <div className="notice">Do the assessment first. It sets your starting phase.</div>}
@@ -1018,7 +1021,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         )}
       </div>
 
-      <div className="card">
+      <details className="card">
+        <summary>
+          <strong>Your equipment</strong>
+        </summary>
         <h3>Your equipment</h3>
         <div className="equip-list">
           {effectiveEquipment(doc.equipment).map((e) => (
@@ -1032,7 +1038,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         </div>
         <p className="small muted">Moves you cannot do with this gear are swapped for one you can, and the swap is shown in the workout.</p>
         <button onClick={() => ctx.go('train')}>Change my equipment in the assessment</button>
-      </div>
+      </details>
 
       <div className="card gold-frame" id="best-workout">
         <h3>Best for you today</h3>
@@ -1255,10 +1261,13 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
 
       {/* Cardio is logged in the Cardio tab now, not here. This card
           only shows the weekly total, with a link to the one log form. */}
-      <div className="card">
+      <details className="card">
+        <summary>
+          <strong>Cardio this week</strong>
+        </summary>
         <h3>Cardio this week</h3>
         <p>{cardioWeek} of 150 to 300 minutes this week. <button className="primary" onClick={() => go('health', 'cardio')}>Log cardio in Health</button></p>
-      </div>
+      </details>
 
       <details>
         <summary>Show more about your weekly sets and time</summary>
@@ -1296,7 +1305,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       </div>
       </details>
 
-      <div className="card">
+      <details className="card">
+        <summary>
+          <strong>My week: training days and splits</strong>
+        </summary>
         <h3>My week: training days and splits</h3>
         <p className="small">How many days a week do you train?</p>
         <div className="row">
@@ -1358,9 +1370,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           );
         })}
         <p className="small muted">{style === 'ppl' ? 'Each muscle rests 2 to 3 days between its sessions. Day 7 is a full rest day.' : style === 'short' ? 'Small daily dose. Day 7 is a full rest day. If you are sore or tired, take the day off instead.' : 'Take 1 to 2 rest days between strength days. The other days are active rest days.'}</p>
-      </div>
+      </details>
 
-      <div className="card">
+      <details className="card">
+        <summary>
+          <strong>Reference tracks</strong>
+        </summary>
         <h3>Reference tracks</h3>
         <p className="small muted">Extra tracks to try, built from the same moves. No brand credit, just the workout.</p>
         {classFocus && (
@@ -1387,9 +1402,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             );
           })}
         </details>
-      </div>
+      </details>
 
-      <div className="card">
+      <details className="card">
+        <summary>
+          <strong>Find a workout</strong>
+        </summary>
         <h3>Find a workout</h3>
         <div className="row">
           <div>
@@ -1429,7 +1447,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             {' '}<button onClick={() => { setMuscleFilter('all'); setEquipFilter('all'); }}>Clear filters</button>
           </p>
         )}
-      </div>
+      </details>
 
       {currentPhaseWorkouts.map(workoutCard)}
 
@@ -1440,7 +1458,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         </details>
       )}
 
-      <div className="card">
+      <details className="card">
+        <summary>
+          <strong>Workout history</strong>
+        </summary>
         <h3>Workout history</h3>
         {doc.workouts.length === 0 && <p className="muted">No workouts logged yet.</p>}
         {[...doc.workouts].reverse().slice(0, 10).map((w) => (
@@ -1469,7 +1490,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             )}
           </div>
         ))}
-      </div>
+      </details>
       <BackToTop />
     </div>
   );

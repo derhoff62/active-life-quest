@@ -201,7 +201,10 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
       {/* Three rules: one rule per card, vertical, not a paragraph.
           The 80 percent visual lives here now, with rule 3, so the
           message and the bar are in one card instead of two. */}
-      <div className="card">
+      <details className="card">
+        <summary>
+          <strong>Three rules</strong>
+        </summary>
         <h3>Three rules</h3>
         <p className="muted small">Keep these three in mind. Everything else below is detail.</p>
         <ol className="nut-rules">
@@ -225,7 +228,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
           <span className="nut-scale-stop">80% · Satisfied, stop here</span>
           <span>100% · Full</span>
         </div>
-      </div>
+      </details>
 
       {enabled && (
         <>
@@ -329,7 +332,10 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
               HIIT examples. It used to be a card here, in Nutrition. */}
 
           {doc.calorieCalcEnabled ? (
-            <div className="card gold-frame">
+            <details className="card gold-frame">
+              <summary>
+                <strong>Calorie calculator</strong>
+              </summary>
               <h3>Calorie calculator</h3>
               <p className="muted small">Coach turned this on for you.</p>
               {doc.body.weightLb && doc.body.heightIn && doc.body.age ? (
@@ -348,7 +354,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
               <p className="small muted" style={{ marginBottom: 0 }}>
                 This is a rough estimate. It needs to be adjusted as you progress or regress. Derek adjusts it in check-ins. No daily calorie tracking, and you do not have to log food.
               </p>
-            </div>
+            </details>
           ) : (
             <p className="small muted" style={{ padding: '0 4px' }}>
               The calorie calculator is off. Derek can turn it on for you in Coach if you want it.

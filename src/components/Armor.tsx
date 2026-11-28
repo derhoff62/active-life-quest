@@ -528,7 +528,13 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
       </div>
       )}
 
-      <div className="card" id="gear-list">
+      {/* Collapse (Derek, Nov 28, 2026): "All gear" starts collapsed
+          behind Show more, same as Today. The guardian avatar,
+          Customize guardian, and Wearing now stay open above. */}
+      <details className="card" id="gear-list">
+        <summary>
+          <strong>Show more: All gear</strong>
+        </summary>
         <h3>All gear</h3>
         <p className="small muted">
           {earnedCount} of {ARMOR.length} pieces earned. Grouped by type, earned pieces first in each group.
@@ -545,7 +551,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
             ))}
           </div>
         ))}
-      </div>
+      </details>
     </div>
   );
 }

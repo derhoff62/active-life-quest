@@ -6,10 +6,11 @@ import { BADGES } from '../lib/data';
 // Gear: everything your guardian wears and everything you have earned,
 // in one tab. Armor first (what you have on, what is up next, all gear
 // behind Show all gear), then badges. Badges follow the same pattern:
-// the count and the next two to aim at are visible, the full list of
-// 24 stays behind Show all badges. Locked badges stay as ??? with how
-// to earn them, the same reveal rule as gear. Nothing is removed: the
-// old Armor tab is whole above, the old badges list is whole below.
+// the count and the next two to aim at sit behind "Show more: Badges",
+// and the full list of 24 stays behind Show all badges. Locked badges
+// stay as ??? with how to earn them, the same reveal rule as gear.
+// Nothing is removed: the old Armor tab is whole above, the old badges
+// list is whole below.
 export default function Gear({ ctx }: { ctx: Ctx }) {
   const { doc, go } = ctx;
   const earnedIds = doc.badges || [];
@@ -24,7 +25,13 @@ export default function Gear({ ctx }: { ctx: Ctx }) {
   return (
     <div>
       <Armor ctx={ctx} />
-      <div className="card">
+      {/* Collapse (Derek, Nov 28, 2026): "Badges" starts collapsed
+          behind Show more, same as Today. The count, the next two to
+          aim at, and the full list all sit inside. */}
+      <details className="card">
+        <summary>
+          <strong>Show more: Badges</strong>
+        </summary>
         <h3>Badges</h3>
         <p>
           <strong>{earnedCount} of {BADGES.length} earned.</strong>
@@ -47,7 +54,7 @@ export default function Gear({ ctx }: { ctx: Ctx }) {
         <p className="small">
           <button onClick={() => go('journey')}>See companions on Journey</button>
         </p>
-      </div>
+      </details>
     </div>
   );
 }
