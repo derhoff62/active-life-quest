@@ -10,8 +10,9 @@
 import { useState } from 'react';
 import type { Ctx } from '../App';
 import { HIIT } from '../lib/data';
-import { metCompanionIds, dayKeyOf, cardioCreditMinutes, lastLoggedLabel, todayDayKey, clampWorkoutDate, workoutDateIso, workoutDateRange } from '../lib/store';
+import { metCompanionIds, dayKeyOf, cardioCreditMinutes, lastLoggedLabel, loggedToday, todayDayKey, clampWorkoutDate, workoutDateIso, workoutDateRange } from '../lib/store';
 import { cardioThisWeek } from '../lib/badges';
+import AttentionBadge from './AttentionBadge';
 import { metricSeries, TrendChart } from './Metrics';
 
 export default function Cardio({ ctx }: { ctx: Ctx }) {
@@ -114,8 +115,10 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
         </details>
       </details>
 
-      <details className="card" id="log-cardio" open>
-        <summary>Log cardio</summary>
+      {/* Collapse (Derek, Nov 28, 2026): the log form starts closed,
+          with a badge when no cardio is logged today. */}
+      <details className="card" id="log-cardio">
+        <summary>Log cardio {!loggedToday(doc.cardio) && <AttentionBadge />}</summary>
         <p><strong>{weekTotal} of 150 to 300 minutes this week.</strong> {cardioMilestone}.</p>
         <div className="progress-bar"><div style={{ width: `${Math.min(100, (weekTotal / 300) * 100)}%` }} /></div>
         <p className="small muted">Milestones at 150, then 200, then 300 minutes. Zone 2, easy enough to talk. High intensity counts double automatically: log your actual minutes and pick HIIT.</p>

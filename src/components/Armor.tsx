@@ -3,6 +3,8 @@ import type { Ctx } from '../App';
 import { ARMOR, CLASSES, CLASS_GOOD_FOR, CLASS_WORKOUT_FOCUS } from '../lib/data';
 import type { ArmorPiece } from '../lib/types';
 import { earnedArmorIds, levelForXp } from '../lib/store';
+import { newGearIds } from '../lib/badges';
+import AttentionBadge from './AttentionBadge';
 import { armorKind, equipSlot, equippedArmorName, equippedWeaponName, weaponKind } from '../lib/equip';
 import { showToast } from '../lib/toast';
 import type { GuardianState } from '../lib/store';
@@ -230,10 +232,14 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
   // still to earn.
   const equippedWeapon = ARMOR.find((a) => a.id === doc.guardian?.equippedWeaponId);
   const equippedArmor = ARMOR.find((a) => a.id === doc.guardian?.equippedArmorId);
-  // Collapse (Derek, Nov 27, 2026): the Armor vault stays open while
-  // nothing is equipped, and starts collapsed once something is
-  // equipped. "Wearing now" below stays open and shows what is on.
-  const hasEquipped = Boolean(equippedWeapon || equippedArmor);
+  // Collapse (Derek, Nov 28, 2026): the Armor vault starts closed
+  // like every other section. It used to stay open while nothing
+  // was equipped; the badge on Wearing now below is the signal
+  // when new gear is waiting instead.
+  // New gear earned and not yet viewed: earnedArmorIds past the
+  // seen count, the same computation as the Gear tab badge. The
+  // seen count only rises when the client leaves this tab.
+  const newGearAttention = newGearIds(doc).length > 0;
   const gearGroups = GEAR_GROUPS.map((g) => {
     const pieces = ARMOR.filter((a) => g.test(a)).sort((x, y) => Number(isEarned(y)) - Number(isEarned(x)));
     return { ...g, pieces, earnedCount: pieces.filter(isEarned).length };
@@ -313,7 +319,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
         </div>
       </div>
 
-      <details className="card gold-frame" open={!hasEquipped}>
+      <details className="card gold-frame">
         <summary>
           <strong>Show more: Armor vault</strong>
         </summary>
@@ -520,9 +526,10 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
       <p className="small muted">Spells are on Journey, in Combat.</p>
 
       {(equippedWeapon || equippedArmor) && (
-      <details className="card" open>
+      <details className="card">
         <summary>
           <strong>Show more: Wearing now</strong>
+          {newGearAttention && <AttentionBadge />}
         </summary>
         <h3>Wearing now</h3>
         <p className="small muted">What your guardian has on. Tap Details on a piece to see how you earned it and what it does.</p>
@@ -532,8 +539,9 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
       )}
 
       {/* Collapse (Derek, Nov 28, 2026): "All gear" starts collapsed
-          behind Show more, same as Today. The guardian avatar,
-          Customize guardian, and Wearing now stay open above. */}
+          behind Show more, same as Today. The guardian avatar and
+          Customize guardian stay visible above; Wearing now starts
+          closed too, with a badge when new gear is waiting. */}
       <details className="card" id="gear-list">
         <summary>
           <strong>Show more: All gear</strong>

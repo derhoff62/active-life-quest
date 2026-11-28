@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Ctx } from '../App';
 import Switch from './Switch';
+import AttentionBadge from './AttentionBadge';
 import { NUTRITION } from '../lib/data';
 import { proteinRange, fiberTarget, PROTEIN_MEALS, proteinToday, proteinGramsToday, workoutDateIso, todayDayKey, isTodayLocal, DAILY_UNLOCK_LEVELS, dailyUnlocked } from '../lib/store';
 
@@ -94,9 +95,11 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
       {/* Protein and water today: NOT behind the Nutrition toggle.
           Protein is small enough that it stays visible whether
           Nutrition is on or off (Derek, Nov 25, 2026). The rest of
-          Nutrition below stays gated, as before. */}
-      <details className="card" open>
-        <summary>Protein and water today</summary>
+          Nutrition below stays gated, as before. Collapse (Derek,
+          Nov 28, 2026): starts closed, with a badge when no protein
+          meal is logged today. */}
+      <details className="card">
+        <summary>Protein and water today {todayProtein.length === 0 && <AttentionBadge />}</summary>
         <p className="small muted">Protein is optional. You do not need Nutrition on to log it. Tick each meal where you had protein. Each meal gives +1 attack in boss fights. {proteinOpen ? '' : `Protein unlocks at Level ${DAILY_UNLOCK_LEVELS.protein}. `}{waterOpen ? '' : `Water unlocks at Level ${DAILY_UNLOCK_LEVELS.water}.`}</p>
         <p><strong>{todayProtein.length} of 4 meals today.</strong>{' '}
           {proteinGrams.total > 0 || proteinHigh
@@ -231,8 +234,12 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
 
       {enabled && (
         <>
-          {/* Your numbers: Protein and Fiber on separate lines. */}
-          <details className="card" open>
+          {/* Your numbers: Protein and Fiber on separate lines.
+              Collapse (Derek, Nov 28, 2026): starts closed. No
+              badge here: this component does not compute whether a
+              weigh-in is due, and the weigh-in badge lives on
+              Progress Metrics, which does. */}
+          <details className="card">
             <summary>Your numbers</summary>
             <dl className="nut-stats">
               <div className="nut-stat">

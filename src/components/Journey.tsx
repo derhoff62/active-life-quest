@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { Ctx } from '../App';
 import { CREATURES, STORY, SPELLS, CLASSES, BOSS_ROUNDS } from '../lib/data';
 import { YEAR_CYCLES, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
-import { phaseForDoc, levelForXp, metCompanionIds, currentWeekForDoc, dailyAttacks, powerCharge, powerCharged, powerChargeUsedToday, rollDamage, damageRange, todayDayKey, DAILY_UNLOCK_LEVELS, lockedDailyThings } from '../lib/store';
+import { phaseForDoc, levelForXp, metCompanionIds, currentWeekForDoc, dailyAttacks, powerCharge, powerCharged, powerChargeUsedToday, rollDamage, damageRange, todayDayKey, DAILY_UNLOCK_LEVELS, lockedDailyThings, pendingRetests } from '../lib/store';
+import { readyBoss, retestDue } from '../lib/badges';
+import AttentionBadge from './AttentionBadge';
 import JourneyMap from './JourneyMap';
 import CompanionAvatar, { BossAvatar } from './CompanionAvatar';
 import BackToTop from './BackToTop';
@@ -71,6 +73,13 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
     Object.entries(doc.bossHp || {}).filter(([, hp]) => hp <= 0).map(([id]) => Number(id.replace('boss-week-', ''))),
   );
   const journeyNextBoss = nextBossWeek(journeyWeek, journeyBeatenBossWeeks);
+  // Attention badges (Derek, Nov 28, 2026): the map and Combat both
+  // signal when a boss round is ready, a retest is due, or a retest
+  // is waiting for Derek to review. readyBoss is the existing
+  // boss-ready computation from the tab badge; retestDue is the
+  // existing retest-due computation. No new fields, no logic change.
+  const mapAttention = readyBoss(doc) !== null || retestDue(doc) || pendingRetests(doc).length > 0;
+  const combatAttention = readyBoss(doc) !== null || retestDue(doc);
   const mySpells = SPELLS.filter((s) => {
     if (s.id === 'second-wind') return level >= 9;
     return s.classId === 'any' || s.classId === doc.guardian?.classId;
@@ -168,12 +177,14 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
   };
   return (
     <div>
-      {/* Collapse (Derek, Nov 28, 2026): "Your journey" (the map) is
-          collapsible but open by default. Combat stays open and is
-          not wrapped. */}
-      <details open>
+      {/* Collapse (Derek, Nov 28, 2026): "Your journey" (the map)
+          starts closed like every other section, with a badge when
+          a boss round or retest needs doing. Combat stays open and
+          is not wrapped. */}
+      <details>
         <summary>
           <strong>Your journey</strong>
+          {mapAttention && <AttentionBadge />}
         </summary>
       <div className="card gold-frame">
         <p><strong>Next: {nextRetestLabel(journeyNextRetest)} {nextBossLabel(journeyNextBoss)}</strong></p>
@@ -184,7 +195,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
       </details>
 
       {/* Collapse (Derek, Nov 27, 2026): "Your road ahead" starts
-          collapsed behind Show more. The map and Combat stay open. */}
+          collapsed behind Show more. Combat stays open; the map starts closed too (Nov 28, 2026). */}
       <details className="card">
         <summary>
           <strong>Show more: Your road ahead</strong>
@@ -197,7 +208,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
       </details>
 
       <div className="card gold-frame" id="combat">
-        <h2>Combat</h2>
+        <h2>Combat {combatAttention && <AttentionBadge />}</h2>
         {(() => {
           const earned = dailyAttacks(doc);
           const charge = powerCharge(doc);
@@ -281,7 +292,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
           footer above and in the Armor vault. */}
 
       {/* Collapse (Derek, Nov 27, 2026): "The story" starts collapsed
-          behind Show more. The map and Combat stay open. */}
+          behind Show more. Combat stays open; the map starts closed too (Nov 28, 2026). */}
       <details className="card">
         <summary>
           <strong>Show more: The story</strong>
@@ -323,7 +334,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
       </details>
 
       {/* Collapse (Derek, Nov 28, 2026): "How it all fits together"
-          starts collapsed behind Show more. The map and Combat stay open. */}
+          starts collapsed behind Show more. Combat stays open; the map starts closed too (Nov 28, 2026). */}
       <details className="card">
         <summary>
           <strong>Show more: How it all fits together</strong>

@@ -4,7 +4,8 @@ import { WORKOUTS, CORE_BALANCE_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_
 import type { TrainingStyle, FilterGroup } from '../lib/data';
 import type { ExerciseFeedback } from '../lib/store';
 import { phaseForDoc, hasFullAccess, metCompanionIds, lastTimeFor, awardBadges, currentWeekForDoc, hasCleanApprovedRetest, hasCleanApprovedRetestWeek, assessmentApproved, assessmentPending, volumeTierForDoc, volumeSetsFor, latestWorkoutDate, lastSplitIndex, latestWorkoutSplitGroups, clampWorkoutDate, workoutDateIso, workoutDateRange, todayDayKey, yesterdayDayKey } from '../lib/store';
-import { cardioThisWeek } from '../lib/badges';
+import { cardioThisWeek, retestDue } from '../lib/badges';
+import AttentionBadge from './AttentionBadge';
 import BackToTop from './BackToTop';
 import { cycleForWeek, nextRetestWeek, nextRetestLabel, isDeloadWeek } from '../lib/yearPlan';
 import type { Workout } from '../lib/types';
@@ -148,6 +149,16 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     : style === 'short'
       ? false
       : trainedYesterday;
+
+  // Attention badges (Derek, Nov 28, 2026): Best for you today and
+  // the current-phase list share one condition, a workout is due
+  // today. Gated on an approved assessment, skipped on a rest day
+  // (the section itself says no strength workout that day), and
+  // cleared by logging a workout or a rest day. The cycle card
+  // signals when the assessment or a retest is waiting, or this is
+  // a deload week. All from fields already computed above.
+  const workoutAttention = assessmentApproved(doc) && !trainedToday && !restLoggedToday && !isRestDay;
+  const cycleAttention = assessmentPending(doc) || retestDue(doc) || deloadWeek;
 
   function logRestDay() {
     // One rest day logged a day. Tapping again does not earn again.
@@ -991,6 +1002,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             <details className="card gold-frame" style={{ marginTop: 10, ...(pending ? { opacity: 0.55 } : {}) }}>
               <summary>
                 <strong>{wCycle.name} · Week {wWeekInCycle}</strong>
+                {cycleAttention && <AttentionBadge />}
               </summary>
               {pending && <p className="small">Your plan is provisional until Derek reviews your assessment.</p>}
               <p className="small">{wCycle.track}: {wCycle.trackDetail}</p>
@@ -1038,9 +1050,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <button onClick={() => ctx.go('train')}>Change my equipment in the assessment</button>
       </details>
 
-      <details open className="card gold-frame" id="best-workout">
+      <details className="card gold-frame" id="best-workout">
         <summary>
           <strong>Best for you today</strong>
+          {workoutAttention && <AttentionBadge />}
         </summary>
         <p className="small">How much time do you have today?</p>
         <div className="row">
@@ -1117,7 +1130,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         )}
       </details>
 
-      <details open className="card">
+      <details className="card">
         <summary>
           <strong>Log a workout I did</strong>
         </summary>
@@ -1444,9 +1457,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         )}
       </details>
 
-      <details open>
+      <details>
         <summary>
           <strong>Workouts for Phase {phase}</strong>
+          {workoutAttention && <AttentionBadge />}
         </summary>
         {currentPhaseWorkouts.map(workoutCard)}
       </details>

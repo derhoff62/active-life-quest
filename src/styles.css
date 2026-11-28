@@ -205,6 +205,17 @@ html { scroll-padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
 .progress-bar { height: 10px; background: var(--blue-light); border-radius: 999px; overflow: hidden; }
 .progress-bar > div { height: 100%; background: linear-gradient(90deg, var(--blue), var(--gold)); }
 details summary { cursor: pointer; font-weight: 600; color: var(--navy); padding: 6px 0; }
+/* Section attention badge (Derek, Nov 28, 2026): every section starts
+ * closed, so a section that needs doing shows a small red dot plus
+ * "Needs you" in its summary. Red, not the gold nav-tab badge, so it
+ * reads as "needs you" inside the tab rather than a tab-level count. */
+.attention-badge {
+  display: inline-flex; align-items: center; gap: 5px; margin-left: 8px;
+  background: #c0392b; color: #fff; border-radius: 999px;
+  padding: 2px 8px; font-size: 0.68rem; font-weight: 800; line-height: 1.4;
+  vertical-align: middle; white-space: nowrap;
+}
+.attention-dot { width: 7px; height: 7px; border-radius: 50%; background: #fff; flex-shrink: 0; }
 .notice { background: var(--gold-soft); border: 1px solid var(--gold); border-radius: 12px; padding: 12px; margin: 12px 0; }
 .error { background: #fdecea; border: 1px solid #e5a9a9; color: #7a1f1f; border-radius: 12px; padding: 12px; margin: 12px 0; }
 .ok { background: #e6f4ec; border: 1px solid #9ecfae; color: #14532d; border-radius: 12px; padding: 12px; margin: 12px 0; }

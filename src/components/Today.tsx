@@ -7,6 +7,8 @@ import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds,
 import { cycleForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel, isDeloadWeek, challengeForWeek } from '../lib/yearPlan';
 import type { AssessmentVideo } from '../lib/store';
 import GuardianAvatar from './GuardianAvatar';
+import AttentionBadge from './AttentionBadge';
+import { retestDue, unreadCount } from '../lib/badges';
 import GuardianEmote, { EMOTES } from './GuardianEmote';
 import Faq from './Faq';
 import { autoMood } from '../lib/mood';
@@ -129,6 +131,24 @@ export default function Today({ ctx }: { ctx: Ctx }) {
 
   const met = metCompanionIds(doc);
 
+  // Attention badges (Derek, Nov 28, 2026): every section starts
+  // closed, so a summary carries a badge only when something in it
+  // needs doing today or is waiting. All from fields already on the
+  // doc or already computed above. No wording, XP, or logic changes.
+  const heroAttention = assessmentPending(doc) || pendingRetests(doc).length > 0 || retestDue(doc) || !loggedToday(doc.checkins);
+  const checkinAttention = !loggedToday(doc.checkins);
+  const balanceDoneToday = loggedToday(doc.quests, 'balance-quest');
+  const stretchDoneToday = loggedToday(doc.quests, 'stretch-quest');
+  // Stretch only signals when it can actually be done: below its
+  // unlock level the button is disabled, so a badge would point at
+  // a task the client cannot do yet.
+  const stretchAttention = dailyUnlocked(doc, 'stretch') && !stretchDoneToday;
+  const foodDoneToday = loggedToday(doc.quests, 'food-quest');
+  const foodSkippedToday = loggedToday(doc.quests, 'food-quest-skip');
+  const whereAttention = assessmentPending(doc) || pendingRetests(doc).length > 0 || retestDue(doc) || isDeloadWeek(yearWeek);
+  const messageAttention = unreadCount(doc) > 0 || doc.messages.some((m) => m.kind === 'video-call-request' && m.callStatus !== 'confirmed');
+  const goalAttention = doc.goals.length === 0;
+
   function sendEmote(emoteId: string) {
     const emote = EMOTES.find((e) => e.id === emoteId);
     if (!emote) return;
@@ -229,9 +249,14 @@ export default function Today({ ctx }: { ctx: Ctx }) {
 
   return (
     <div>
-      <details open className="card gold-frame guardian-hero">
+      {/* Collapse (Derek, Nov 28, 2026): every section starts closed.
+          The hero is a section too, so it starts closed and carries a
+          badge when the assessment or a retest is waiting, or the
+          check-in is not done today. */}
+      <details className="card gold-frame guardian-hero">
         <summary>
           <strong>{doc.guardian ? `${doc.guardian.name} is ready` : 'Your next step'}</strong>
+          {heroAttention && <AttentionBadge />}
         </summary>
         <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={moodToday?.face} />
         {moodToday && (
@@ -268,9 +293,10 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       </details>
 
       {unfinished && (
-        <details open className="card gold-frame" id="resume-workout">
+        <details className="card gold-frame" id="resume-workout">
           <summary>
             <strong>Continue where you left off</strong>
+            <AttentionBadge />
           </summary>
           <p>
             {(() => {
@@ -297,6 +323,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         <details className="card gold-frame">
           <summary>
             <strong>Show more: Where you are</strong>
+            {whereAttention && <AttentionBadge />}
           </summary>
           <h3 style={{ margin: 0 }}>Where you are: Week {weekInCycle} · {yearCycle.name}</h3>
           <p className="small">Week {weekInCycle} of this stretch{isReview ? ' · Review stretch' : ''}. This stretch's goal: <strong>{yearCycle.goal}</strong> · {yearCycle.phases} · {yearCycle.track}</p>
@@ -342,9 +369,10 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         <p className="notice">Missed yesterday? No problem, do today's check-in, don't try to catch up.</p>
       )}
 
-      <details open className="card" id="today-checkin">
+      <details className="card" id="today-checkin">
         <summary>
           <strong>Daily check-in</strong>
+          {checkinAttention && <AttentionBadge />}
         </summary>
         <p className="muted small">
           Recovery score from your last check-in: {lastCheckin ? `${rec}/100` : 'not set yet, log your first check-in below'}. Sleep 40, aches 25, energy 25, rest rhythm 10.
@@ -435,6 +463,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       <details className="card">
         <summary>
           <strong>2-minute balance quest (+15 XP)</strong>
+          {!balanceDoneToday && <AttentionBadge />}
         </summary>
         <p className="small muted">Stand on one leg for 2 minutes, switching sides. Hold a chair or wall if you need it. Once a day.</p>
         {(() => {
@@ -470,6 +499,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       <details className="card">
         <summary>
           <strong>5-minute stretch</strong>
+          {stretchAttention && <AttentionBadge />}
         </summary>
         <p className="small muted">Five minutes of easy stretching, from your corrective work or any stretch you know. Once a day, +1 attack in boss fights. {dailyUnlocked(doc, 'stretch') ? '' : `Unlocks at Level ${DAILY_UNLOCK_LEVELS.stretch}.`}</p>
         {(() => {
@@ -505,9 +535,10 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       </details>
 
       {doc.nutritionEnabled && (
-        <details open className="card">
+        <details className="card">
           <summary>
             <strong>Today's food quest</strong>
+            {!foodDoneToday && !foodSkippedToday && <AttentionBadge />}
           </summary>
           <p className="small muted">One small food step a day. No calorie counting, no tracking. Skip it any time.</p>
           {(() => {
@@ -553,6 +584,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       <details className="card" id="today-messages">
         <summary>
           <strong>Message Derek</strong>
+          {messageAttention && <AttentionBadge />}
         </summary>
         <p className="small muted">This is not live chat. Derek replies within one business day.</p>
         <div className="row">
@@ -630,6 +662,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       <details className="card">
         <summary>
           <strong>Your plan</strong>
+          {whereAttention && <AttentionBadge />}
         </summary>
         <p>Phase {phase}: {phaseInfo?.name}. {phaseInfo?.description}</p>
         <p className="small muted">{phaseInfo?.why}</p>
@@ -639,6 +672,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       <details className="card">
         <summary>
           <strong>My goal</strong>
+          {goalAttention && <AttentionBadge />}
         </summary>
         {doc.goals.length > 0 && (
           <p className="small">Your main goal now: <strong>{doc.goals[0].label}</strong>{doc.goals[0].why ? `, ${doc.goals[0].why}` : ''}.</p>

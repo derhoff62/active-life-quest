@@ -4,6 +4,8 @@ import * as api from '../lib/api';
 import { ASSESSMENT_EXAMPLES, ASSESSMENT_QUESTIONS, CES_TEMPLATES, CONTRAINDICATIONS, DEFAULT_EQUIPMENT, EQUIPMENT_NOTES, EQUIPMENT_OPTIONS, FOCUS_AREAS, recommendPhase } from '../lib/data';
 import { currentWeekForDoc, bestBalanceSec, lastLoggedLabel, loggedToday, hasApprovedRetest, pendingRetests, retestStatus, retestNextPhase, assessmentStatus } from '../lib/store';
 import { RETEST_WEEKS, weekLabel } from '../lib/yearPlan';
+import { nextRetestDueWeek } from '../lib/badges';
+import AttentionBadge from './AttentionBadge';
 import type { FindingId, FormRating } from '../lib/types';
 import ExampleVideo from './ExampleVideo';
 
@@ -217,7 +219,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
         <div className="card" id="retest">
           <h3>Retest (Weeks 4, 8, and 12 of each cycle)</h3>
           <details>
-            <summary>Show more about retests</summary>
+            <summary>Show more about retests {(nextRetestDueWeek(doc) !== null || pendingRetests(doc).length > 0) && <AttentionBadge />}</summary>
             <p className="small muted">A retest is a short check, not the full assessment. Do it at Weeks 4, 8, and 12 of each 12-week cycle. There is a review retest too, then you keep going with a new goal. You may not be able to see your own imbalance, so Derek reviews your movement screen before your phase moves. A retest Derek approves as clean moves you to the next phase and moves your corrective steps one step forward. Week 12 of each cycle is also a deload week: lighter loads that week. The next cycle only opens after that cycle's retest is approved.</p>
           </details>
           {pendingRetests(doc).length > 0 && (

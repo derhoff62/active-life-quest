@@ -7,6 +7,7 @@
 import { useState } from 'react';
 import type { Ctx } from '../App';
 import { metCompanionIds, loggedToday, recoveryScore, lastLoggedLabel } from '../lib/store';
+import AttentionBadge from './AttentionBadge';
 import { metricSeries, TrendChart } from './Metrics';
 
 export default function Sleep({ ctx }: { ctx: Ctx }) {
@@ -121,8 +122,10 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
         )}
       </div>
 
-      <details className="card" id="log-sleep" open>
-        <summary>Log sleep</summary>
+      {/* Collapse (Derek, Nov 28, 2026): the log form starts closed,
+          with a badge when sleep is not logged today. */}
+      <details className="card" id="log-sleep">
+        <summary>Log sleep {!loggedToday(doc.sleep) && <AttentionBadge />}</summary>
         {loggedToday(doc.sleep) ? (
           <div>
             <p className="small ok">Sleep logged today. Log again tomorrow morning.</p>

@@ -5,7 +5,9 @@ import Metrics from './Metrics';
 import Community from './Community';
 import { GOAL_TYPES, BADGES } from '../lib/data';
 import { cycleForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
-import { levelForXp, titleForLevel, daysInMonthSet, streakDaysForDoc, currentWeekForDoc, cardioCreditedSum, latestWorkout } from '../lib/store';
+import { levelForXp, titleForLevel, daysInMonthSet, streakDaysForDoc, currentWeekForDoc, cardioCreditedSum, latestWorkout, assessmentPending } from '../lib/store';
+import { retestDue, weighInDue } from '../lib/badges';
+import AttentionBadge from './AttentionBadge';
 import BackToTop from './BackToTop';
 
 // The full badge list lives in ./Badges.tsx now, shown on the Gear tab,
@@ -106,8 +108,11 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
 
   return (
     <div>
-      <details className="card" open>
-        <summary>Progress</summary>
+      {/* Collapse (Derek, Nov 28, 2026): the hero summary starts
+          closed, with a badge when the assessment is waiting for
+          Derek or a retest is due. */}
+      <details className="card">
+        <summary>Progress {(assessmentPending(doc) || retestDue(doc)) && <AttentionBadge />}</summary>
         <p>Level {level} · {titleForLevel(level)} · {doc.xp} XP · Streak {streak} {streak === 1 ? 'day' : 'days'}</p>
         <p>Week {yearWeekInCycle} · {yearCycle.name} · {yearCycle.goal}</p>
         <p className="small">{nextRetestLabel(yearNextRetest)} {nextBossLabel(yearNextBoss)}</p>
@@ -195,9 +200,11 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
 
       {/* Metrics tracker: one metric at a time, with a trend line.
           Measurements (waist, chest, hips, arms, thighs) and the once-a-week
-          weigh-in are logged here. The old waist-only form lived here. */}
-      <details className="card" open>
-        <summary>Metrics</summary>
+          weigh-in are logged here. The old waist-only form lived here.
+          Collapse (Derek, Nov 28, 2026): starts closed, with a badge
+          when a weigh-in is due (none in the last 6 days). */}
+      <details className="card">
+        <summary>Metrics {weighInDue(doc) && <AttentionBadge />}</summary>
         <Metrics doc={doc} update={update} toast={toast} />
       </details>
 
