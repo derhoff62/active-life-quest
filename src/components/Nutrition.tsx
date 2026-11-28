@@ -95,8 +95,8 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
           Protein is small enough that it stays visible whether
           Nutrition is on or off (Derek, Nov 25, 2026). The rest of
           Nutrition below stays gated, as before. */}
-      <div className="card">
-        <h3>Protein and water today</h3>
+      <details className="card" open>
+        <summary>Protein and water today</summary>
         <p className="small muted">Protein is optional. You do not need Nutrition on to log it. Tick each meal where you had protein. Each meal gives +1 attack in boss fights. {proteinOpen ? '' : `Protein unlocks at Level ${DAILY_UNLOCK_LEVELS.protein}. `}{waterOpen ? '' : `Water unlocks at Level ${DAILY_UNLOCK_LEVELS.water}.`}</p>
         <p><strong>{todayProtein.length} of 4 meals today.</strong>{' '}
           {proteinGrams.total > 0 || proteinHigh
@@ -196,7 +196,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
           <summary className="small muted">How much water?</summary>
           <p>Aim for water with every meal, and a glass when you wake up. Most people do well with about 6 to 8 glasses a day. Drink more when it is hot or you sweat a lot. Water with fiber helps digestion, so drink water with high fiber meals.</p>
         </details>
-      </div>
+      </details>
 
       {/* Three rules: one rule per card, vertical, not a paragraph.
           The 80 percent visual lives here now, with rule 3, so the
@@ -205,7 +205,6 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
         <summary>
           <strong>Three rules</strong>
         </summary>
-        <h3>Three rules</h3>
         <p className="muted small">Keep these three in mind. Everything else below is detail.</p>
         <ol className="nut-rules">
           {RULES.map((r) => (
@@ -233,8 +232,8 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
       {enabled && (
         <>
           {/* Your numbers: Protein and Fiber on separate lines. */}
-          <div className="card">
-            <h3>Your numbers</h3>
+          <details className="card" open>
+            <summary>Your numbers</summary>
             <dl className="nut-stats">
               <div className="nut-stat">
                 <dt>Protein</dt>
@@ -254,7 +253,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
             <p className="small muted" style={{ marginBottom: 0 }}>
               General guidance until you add body details in the assessment. Derek adjusts the details in coaching.
             </p>
-          </div>
+          </details>
 
           {/* One spacious card per macro. Examples are a vertical list. */}
           {(Object.keys(NUTRITION) as (keyof typeof NUTRITION)[]).map((key) => {
@@ -336,7 +335,6 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
               <summary>
                 <strong>Calorie calculator</strong>
               </summary>
-              <h3>Calorie calculator</h3>
               <p className="muted small">Coach turned this on for you.</p>
               {doc.body.weightLb && doc.body.heightIn && doc.body.age ? (
                 <p className="nut-cal">

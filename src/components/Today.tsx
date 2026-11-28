@@ -229,7 +229,10 @@ export default function Today({ ctx }: { ctx: Ctx }) {
 
   return (
     <div>
-      <div className="card gold-frame guardian-hero">
+      <details open className="card gold-frame guardian-hero">
+        <summary>
+          <strong>{doc.guardian ? `${doc.guardian.name} is ready` : 'Your next step'}</strong>
+        </summary>
         <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={moodToday?.face} />
         {moodToday && (
           <p className="small muted" style={{ textAlign: 'center' }}>
@@ -245,7 +248,6 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         <p className="small muted" style={{ textAlign: 'center' }}>{xpIntoLevel} of {needForNext} XP to Level {level + 1}</p>
         <div className="creature">
           <div>
-            <h2>{doc.guardian ? `${doc.guardian.name} is ready` : 'Your next step'}</h2>
             {doc.guardian && <p className="small">{CLASS_GOOD_FOR[doc.guardian.classId] || ''}</p>}
             {!doc.assessmentDone && <p>Do the assessment first. It takes 30 to 45 minutes and sets your starting phase.</p>}
             {assessmentPending(doc) && <p className="notice">Assessment waiting for Derek to review. Your plan starts once he approves it.</p>}
@@ -263,11 +265,13 @@ export default function Today({ ctx }: { ctx: Ctx }) {
             </div>
           </div>
         </div>
-      </div>
+      </details>
 
       {unfinished && (
-        <div className="card gold-frame" id="resume-workout">
-          <h3 style={{ margin: 0 }}>Continue where you left off</h3>
+        <details open className="card gold-frame" id="resume-workout">
+          <summary>
+            <strong>Continue where you left off</strong>
+          </summary>
           <p>
             {(() => {
               const w = WORKOUTS.find((x) => x.id === unfinished.workoutId) || (unfinished.workoutId === 'core-balance-mobility' ? CORE_BALANCE_WORKOUT : undefined);
@@ -286,13 +290,13 @@ export default function Today({ ctx }: { ctx: Ctx }) {
               </span>
             )}
           </div>
-        </div>
+        </details>
       )}
 
       {doc.assessmentDone && (
         <details className="card gold-frame">
           <summary>
-            <strong>Where you are</strong>
+            <strong>Show more: Where you are</strong>
           </summary>
           <h3 style={{ margin: 0 }}>Where you are: Week {weekInCycle} · {yearCycle.name}</h3>
           <p className="small">Week {weekInCycle} of this stretch{isReview ? ' · Review stretch' : ''}. This stretch's goal: <strong>{yearCycle.goal}</strong> · {yearCycle.phases} · {yearCycle.track}</p>
@@ -338,8 +342,10 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         <p className="notice">Missed yesterday? No problem, do today's check-in, don't try to catch up.</p>
       )}
 
-      <div className="card" id="today-checkin">
-        <h3 style={{ margin: 0 }}>Daily check-in</h3>
+      <details open className="card" id="today-checkin">
+        <summary>
+          <strong>Daily check-in</strong>
+        </summary>
         <p className="muted small">
           Recovery score from your last check-in: {lastCheckin ? `${rec}/100` : 'not set yet, log your first check-in below'}. Sleep 40, aches 25, energy 25, rest rhythm 10.
         </p>
@@ -424,13 +430,12 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           </button>
           {callMsg && <p className="ok">{callMsg}</p>}
         </div>
-      </div>
+      </details>
 
       <details className="card">
         <summary>
           <strong>2-minute balance quest (+15 XP)</strong>
         </summary>
-        <h3>2-minute balance quest (+15 XP)</h3>
         <p className="small muted">Stand on one leg for 2 minutes, switching sides. Hold a chair or wall if you need it. Once a day.</p>
         {(() => {
           const today = new Date().toISOString().slice(0, 10);
@@ -466,7 +471,6 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         <summary>
           <strong>5-minute stretch</strong>
         </summary>
-        <h3>5-minute stretch</h3>
         <p className="small muted">Five minutes of easy stretching, from your corrective work or any stretch you know. Once a day, +1 attack in boss fights. {dailyUnlocked(doc, 'stretch') ? '' : `Unlocks at Level ${DAILY_UNLOCK_LEVELS.stretch}.`}</p>
         {(() => {
           const today = new Date().toISOString().slice(0, 10);
@@ -501,8 +505,10 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       </details>
 
       {doc.nutritionEnabled && (
-        <div className="card">
-          <h3>Today's food quest</h3>
+        <details open className="card">
+          <summary>
+            <strong>Today's food quest</strong>
+          </summary>
           <p className="small muted">One small food step a day. No calorie counting, no tracking. Skip it any time.</p>
           {(() => {
             const quest = foodQuestForDate(new Date());
@@ -541,14 +547,13 @@ export default function Today({ ctx }: { ctx: Ctx }) {
               </div>
             );
           })()}
-        </div>
+        </details>
       )}
 
       <details className="card" id="today-messages">
         <summary>
           <strong>Message Derek</strong>
         </summary>
-        <h3>Message Derek</h3>
         <p className="small muted">This is not live chat. Derek replies within one business day.</p>
         <div className="row">
           <button onClick={() => setMsgMode('question')} style={msgMode === 'question' ? { background: '#124571', color: '#fff' } : {}}>Ask a question</button>
@@ -635,7 +640,6 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         <summary>
           <strong>My goal</strong>
         </summary>
-        <h3>My goal</h3>
         {doc.goals.length > 0 && (
           <p className="small">Your main goal now: <strong>{doc.goals[0].label}</strong>{doc.goals[0].why ? `, ${doc.goals[0].why}` : ''}.</p>
         )}

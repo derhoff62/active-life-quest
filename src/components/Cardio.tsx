@@ -114,8 +114,8 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
         </details>
       </details>
 
-      <div className="card" id="log-cardio">
-        <h3>Log cardio</h3>
+      <details className="card" id="log-cardio" open>
+        <summary>Log cardio</summary>
         <p><strong>{weekTotal} of 150 to 300 minutes this week.</strong> {cardioMilestone}.</p>
         <div className="progress-bar"><div style={{ width: `${Math.min(100, (weekTotal / 300) * 100)}%` }} /></div>
         <p className="small muted">Milestones at 150, then 200, then 300 minutes. Zone 2, easy enough to talk. High intensity counts double automatically: log your actual minutes and pick HIIT.</p>
@@ -158,7 +158,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
             })}
           </div>
         )}
-      </div>
+      </details>
 
       <div className="card">
         <details>

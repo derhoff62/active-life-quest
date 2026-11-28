@@ -259,7 +259,6 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
 
   return (
     <div className="card">
-      <h3>Metrics</h3>
       <p className="small muted">
         Do not live on the scale. Weight swings a few pounds day to day with water, food, and sleep, and muscle gain can hide fat loss.
         Track measurements, photos, how clothes fit, and strength first. Pick one metric at a time.

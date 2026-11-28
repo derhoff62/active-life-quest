@@ -520,12 +520,15 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
       <p className="small muted">Spells are on Journey, in Combat.</p>
 
       {(equippedWeapon || equippedArmor) && (
-      <div className="card">
+      <details className="card" open>
+        <summary>
+          <strong>Show more: Wearing now</strong>
+        </summary>
         <h3>Wearing now</h3>
         <p className="small muted">What your guardian has on. Tap Details on a piece to see how you earned it and what it does.</p>
         {equippedWeapon && <GearCard key={equippedWeapon.id} piece={equippedWeapon} {...gearCardProps(equippedWeapon)} />}
         {equippedArmor && <GearCard key={equippedArmor.id} piece={equippedArmor} {...gearCardProps(equippedArmor)} />}
-      </div>
+      </details>
       )}
 
       {/* Collapse (Derek, Nov 28, 2026): "All gear" starts collapsed

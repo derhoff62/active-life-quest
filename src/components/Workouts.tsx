@@ -992,7 +992,6 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               <summary>
                 <strong>{wCycle.name} · Week {wWeekInCycle}</strong>
               </summary>
-              <h3 style={{ margin: 0 }}>{wCycle.name} · Week {wWeekInCycle}</h3>
               {pending && <p className="small">Your plan is provisional until Derek reviews your assessment.</p>}
               <p className="small">{wCycle.track}: {wCycle.trackDetail}</p>
               <p className="small"><strong>How to progress this cycle:</strong> {wCycle.progression}</p>
@@ -1025,7 +1024,6 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <summary>
           <strong>Your equipment</strong>
         </summary>
-        <h3>Your equipment</h3>
         <div className="equip-list">
           {effectiveEquipment(doc.equipment).map((e) => (
             <label key={e}>
@@ -1040,8 +1038,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <button onClick={() => ctx.go('train')}>Change my equipment in the assessment</button>
       </details>
 
-      <div className="card gold-frame" id="best-workout">
-        <h3>Best for you today</h3>
+      <details open className="card gold-frame" id="best-workout">
+        <summary>
+          <strong>Best for you today</strong>
+        </summary>
         <p className="small">How much time do you have today?</p>
         <div className="row">
           {([15, 30, 45, 60] as const).map((t) => (
@@ -1115,10 +1115,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         {doc.assessmentDone && !isRestDay && !best && vol.tier !== 'pain' && (
           <p>No workout fits right now. Pick one from the list below.</p>
         )}
-      </div>
+      </details>
 
-      <div className="card">
-        <h3>Log a workout I did</h3>
+      <details open className="card">
+        <summary>
+          <strong>Log a workout I did</strong>
+        </summary>
         <p className="small">Did a workout that was not on the plan? Pick the moves you did, and log the weight, sets, reps, and rest for each one. It counts toward your week, your streak, and your sets per muscle, just like a planned workout. It does not replace your planned workout or move your phase forward.</p>
         {!showCustom && (
           <>
@@ -1231,7 +1233,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             </div>
           </div>
         )}
-      </div>
+      </details>
 
       {doc.sessions && (() => {
         const sid = doc.sessions?.workoutId || '';
@@ -1265,7 +1267,6 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <summary>
           <strong>Cardio this week</strong>
         </summary>
-        <h3>Cardio this week</h3>
         <p>{cardioWeek} of 150 to 300 minutes this week. <button className="primary" onClick={() => go('health', 'cardio')}>Log cardio in Health</button></p>
       </details>
 
@@ -1309,7 +1310,6 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <summary>
           <strong>My week: training days and splits</strong>
         </summary>
-        <h3>My week: training days and splits</h3>
         <p className="small">How many days a week do you train?</p>
         <div className="row">
           {[2, 3, 4, 5, 6].map((d) => (
@@ -1376,14 +1376,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <summary>
           <strong>Reference tracks</strong>
         </summary>
-        <h3>Reference tracks</h3>
         <p className="small muted">Extra tracks to try, built from the same moves. No brand credit, just the workout.</p>
         {classFocus && (
           <p className="small"><strong>{classFocus.line}</strong></p>
         )}
-        <details>
-          <summary>Show reference tracks</summary>
-          {REFERENCE_TRACKS.map((t) => {
+        {REFERENCE_TRACKS.map((t) => {
             const trackWorkout: Workout = { id: t.id, title: t.name, phase: t.phase ?? phase, day: 'Reference track', minutes: t.minutes, exercises: t.exercises, note: t.blurb };
             const trackReason = lockReason(trackWorkout);
             return (
@@ -1401,14 +1398,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               </div>
             );
           })}
-        </details>
       </details>
 
       <details className="card">
         <summary>
           <strong>Find a workout</strong>
         </summary>
-        <h3>Find a workout</h3>
         <div className="row">
           <div>
             <label htmlFor="wk-muscle">Muscle group</label>
@@ -1449,7 +1444,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         )}
       </details>
 
-      {currentPhaseWorkouts.map(workoutCard)}
+      <details open>
+        <summary>
+          <strong>Workouts for Phase {phase}</strong>
+        </summary>
+        {currentPhaseWorkouts.map(workoutCard)}
+      </details>
 
       {otherPhaseWorkouts.length > 0 && (
         <details>
@@ -1462,7 +1462,6 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <summary>
           <strong>Workout history</strong>
         </summary>
-        <h3>Workout history</h3>
         {doc.workouts.length === 0 && <p className="muted">No workouts logged yet.</p>}
         {[...doc.workouts].reverse().slice(0, 10).map((w) => (
           <div key={w.id as string} style={{ borderTop: '1px solid #d7e3ee', padding: '8px 0' }}>

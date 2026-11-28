@@ -168,13 +168,20 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
   };
   return (
     <div>
+      {/* Collapse (Derek, Nov 28, 2026): "Your journey" (the map) is
+          collapsible but open by default. Combat stays open and is
+          not wrapped. */}
+      <details open>
+        <summary>
+          <strong>Your journey</strong>
+        </summary>
       <div className="card gold-frame">
-        <h2>Your journey</h2>
         <p><strong>Next: {nextRetestLabel(journeyNextRetest)} {nextBossLabel(journeyNextBoss)}</strong></p>
         <JourneyMap currentWeek={currentWeekForDoc(doc)} met={met} bossHp={doc.bossHp || {}} />
         <p className="small muted">Boss rounds at Weeks 4, 8, and 12 of every cycle, plus a review round at the end of the road. Win the round with your class moves and mana, then do the retest to open the next land. The map above shows the first stretch, Weeks 1 to 12. The road continues below.</p>
         <p className="small"><a href="#companions-top">See companions</a> The portraits on the map are the companions you meet on that step. A ? is someone you have not met yet. Companions live on this tab, just below the map.</p>
       </div>
+      </details>
 
       {/* Collapse (Derek, Nov 27, 2026): "Your road ahead" starts
           collapsed behind Show more. The map and Combat stay open. */}

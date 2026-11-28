@@ -106,8 +106,8 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
 
   return (
     <div>
-      <div className="card">
-        <h2>Progress</h2>
+      <details className="card" open>
+        <summary>Progress</summary>
         <p>Level {level} · {titleForLevel(level)} · {doc.xp} XP · Streak {streak} {streak === 1 ? 'day' : 'days'}</p>
         <p>Week {yearWeekInCycle} · {yearCycle.name} · {yearCycle.goal}</p>
         <p className="small">{nextRetestLabel(yearNextRetest)} {nextBossLabel(yearNextBoss)}</p>
@@ -115,7 +115,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
         <p className="small"><strong>What changed since last week:</strong> {changedParts.join(' · ')}.</p>
         <p className="small muted">Results so far: {prs.length} personal record{prs.length === 1 ? '' : 's'} · {cardioTotal.toLocaleString()} cardio minutes total{yearWaistChange !== null ? ` · Waist ${yearWaistChange > 0 ? '+' : ''}${yearWaistChange} in since your first measurement` : ''} · {badges.length} badges · {workouts.length} workouts total</p>
         {last && <p className="muted small">Last workout: {last.title} on {new Date(String(last.date)).toLocaleDateString()}.</p>}
-      </div>
+      </details>
 
       <details className="card">
         <summary>This month</summary>
@@ -196,7 +196,10 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
       {/* Metrics tracker: one metric at a time, with a trend line.
           Measurements (waist, chest, hips, arms, thighs) and the once-a-week
           weigh-in are logged here. The old waist-only form lived here. */}
-      <Metrics doc={doc} update={update} toast={toast} />
+      <details className="card" open>
+        <summary>Metrics</summary>
+        <Metrics doc={doc} update={update} toast={toast} />
+      </details>
 
       <details className="card">
         <summary>Progress photos (optional)</summary>

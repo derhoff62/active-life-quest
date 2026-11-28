@@ -121,8 +121,8 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
         )}
       </div>
 
-      <div className="card" id="log-sleep">
-        <h3>Log sleep</h3>
+      <details className="card" id="log-sleep" open>
+        <summary>Log sleep</summary>
         {loggedToday(doc.sleep) ? (
           <div>
             <p className="small ok">Sleep logged today. Log again tomorrow morning.</p>
@@ -163,7 +163,7 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
             ))}
           </div>
         )}
-      </div>
+      </details>
 
       <div className="card">
         <details>
