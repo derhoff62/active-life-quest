@@ -249,6 +249,17 @@ export default function Today({ ctx }: { ctx: Ctx }) {
 
   return (
     <div>
+      {/* Avatar visible (Derek, Nov 28, 2026): the guardian stays
+          visible at the top of Today even when every section is
+          collapsed. Small card, avatar + name and level only. The
+          hero below stays collapsed by default with its badge. */}
+      <div className="card gold-frame">
+        <GuardianAvatar guardian={doc.guardian} level={level} size="compact" face={moodToday?.face} />
+        <p className="small muted" style={{ textAlign: 'center' }}>
+          {doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level {level} {titleForLevel(level)} · {doc.xp} XP
+        </p>
+      </div>
+
       {/* Collapse (Derek, Nov 28, 2026): every section starts closed.
           The hero is a section too, so it starts closed and carries a
           badge when the assessment or a retest is waiting, or the
@@ -258,7 +269,6 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           <strong>{doc.guardian ? `${doc.guardian.name} is ready` : 'Your next step'}</strong>
           {heroAttention && <AttentionBadge />}
         </summary>
-        <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={moodToday?.face} />
         {moodToday && (
           <p className="small muted" style={{ textAlign: 'center' }}>
             Your guardian looks {moodToday.label} — {moodToday.reason}.
