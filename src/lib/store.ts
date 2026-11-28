@@ -579,6 +579,16 @@ export function hasCleanApprovedRetest(doc: ProfileDoc): boolean {
   return approvedRetests(doc).some((r) => (r as { clean?: boolean }).clean === true);
 }
 
+/** True when the client has an APPROVED retest for this week that they
+ * called clean. Phase 4 needs a clean approved Week 12 retest, the
+ * same as Phase 5 needs a clean approved retest: an approved retest
+ * the client did not call clean never unlocks the next phase. */
+export function hasCleanApprovedRetestWeek(doc: ProfileDoc, week: number): boolean {
+  return approvedRetests(doc).some(
+    (r) => Number((r as { week?: number }).week || 0) === week && (r as { clean?: boolean }).clean === true,
+  );
+}
+
 /** Phase a retest week moves to, once Derek approves it. Weeks 4, 8 and
  * 12 move the phase; later retests keep the phase the client is in
  * (later cycles build on what they have, and Week 13 plans move phases). */
@@ -1124,9 +1134,10 @@ export function earnedArmorIds(doc: ProfileDoc): string[] {
   const bossesBeaten = Object.values(doc.bossHp || {}).filter((hp) => hp <= 0).length;
   const balanceBest = Math.max(doc.balanceBaseline?.left || 0, doc.balanceBaseline?.right || 0);
   const checkinStreak = checkins.length;
-  // Only Derek-approved retests count for gear: a pending retest has
-  // not been reviewed yet, so it earns nothing.
-  const hasRetest = (w: number) => hasApprovedRetest(doc, w);
+  // Only Derek-approved CLEAN retests count for gear: a pending retest
+  // has not been reviewed yet, and an approved retest the client did
+  // not call clean never finishes the cycle, so neither earns anything.
+  const hasRetest = (w: number) => hasCleanApprovedRetestWeek(doc, w);
   const bossBeaten = (id: string) => (doc.bossHp || {})[id] !== undefined && (doc.bossHp || {})[id]! <= 0;
   const cardioTotal = cardioCreditedSum(cardio);
   const out = new Set<string>();
@@ -1227,9 +1238,12 @@ export function awardBadges(doc: ProfileDoc): string[] {
   add('balance-breakthrough', approvedRetests(doc).length >= 1 && retestBest > baseBest);
   add('phase-1-finisher', phaseForDoc(doc) >= 2);
   add('phase-2-finisher', phaseForDoc(doc) >= 3);
-  add('phase-3-finisher', hasApprovedRetest(doc, 12));
+  add('phase-3-finisher', hasCleanApprovedRetestWeek(doc, 12));
   // Year badges: one per cycle milestone, plus monthly result badges.
-  const hasRetest = (w: number) => hasApprovedRetest(doc, w);
+  // A cycle finisher needs a clean approved retest, the same as the
+  // server awards: an approved retest the client did not call clean
+  // never finishes the cycle.
+  const hasRetest = (w: number) => hasCleanApprovedRetestWeek(doc, w);
   add('cycle-1-finisher', hasRetest(12));
   add('cycle-2-finisher', hasRetest(24));
   add('cycle-3-finisher', hasRetest(36));

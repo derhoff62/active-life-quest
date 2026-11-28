@@ -132,6 +132,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
         <p><strong>{c.name} (Weeks {c.weeks[0]} to {c.weeks[1]}) · {state}</strong></p>
         <p className="small">Goal: {c.goal} · {c.phases} · {c.lands}</p>
         <p className="small">{c.story}</p>
+        <p className="small"><strong>Deload:</strong> {c.deload}</p>
         <p className="small muted">Boss rounds: Weeks {shownBossWeeks.join(', ')}{beaten > 0 ? ` · ${beaten} beaten` : ''} · {c.track}</p>
       </div>
     );

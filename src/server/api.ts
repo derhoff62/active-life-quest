@@ -1391,6 +1391,38 @@ app.post("/api/coach/phase5", async (c) => {
   return c.json({ ok: true, approved });
 });
 
+// Coach-only: remove a move flag. The client flagged a move as hurting
+// or as one they do not like, and Derek decides it is back in the plan.
+// Removes the flag from both lists and the feedback note, so the move
+// is swapped back in on the client's next workout.
+app.post("/api/coach/unflag-exercise", async (c) => {
+  const db = getDb(c);
+  if (!db) {
+    return dbMissing(c);
+  }
+  if (!(await hasCoachSession(c, db))) {
+    return c.json({ error: "Coach sign-in is required." }, 401);
+  }
+  const body = await readJson(c);
+  const userId = body && typeof body.userId === "string" ? body.userId : "";
+  const exerciseId = body && typeof body.exerciseId === "string" ? body.exerciseId : "";
+  if (!userId || !exerciseId) {
+    return c.json({ error: "Pick a client and a move." }, 400);
+  }
+  const doc = await getProfileDoc(db, userId);
+  if (!doc) {
+    return c.json({ error: "Client not found." }, 404);
+  }
+  const drop = (arr: unknown) => (Array.isArray(arr) ? (arr as unknown[]).filter((x) => x !== exerciseId) : []);
+  doc.hurtExercises = drop(doc.hurtExercises) as string[];
+  doc.dislikedExercises = drop(doc.dislikedExercises) as string[];
+  doc.exerciseFeedback = (Array.isArray(doc.exerciseFeedback) ? (doc.exerciseFeedback as Record<string, unknown>[]) : []).filter(
+    (fb) => fb.exerciseId !== exerciseId,
+  );
+  await saveProfileDoc(db, userId, doc);
+  return c.json({ ok: true, exerciseId });
+});
+
 
 // Coach-only: review one pending retest. A client cannot always see
 // their own imbalance, so no retest moves a phase until Derek reviews

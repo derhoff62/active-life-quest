@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ctx } from '../App';
-import { WORKOUTS, CORE_BALANCE_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, VOLUME_MUSCLES, weeklyVolumeForSplit, filterGroupForExercise, exerciseNeeds, daysForTime, splitForDays, TRAINING_STYLES, CES_TEMPLATES, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, findExerciseByName, CLASS_WORKOUT_FOCUS, applyClassFocus, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog } from '../lib/data';
+import { WORKOUTS, CORE_BALANCE_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, weeklyVolumeDetailForSplit, LEG_SUBGROUPS, filterGroupForExercise, exerciseNeeds, daysForTime, splitForDays, TRAINING_STYLES, CES_TEMPLATES, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, findExerciseByName, CLASS_WORKOUT_FOCUS, applyClassFocus, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, workoutSplitLine } from '../lib/data';
 import type { TrainingStyle, FilterGroup } from '../lib/data';
 import type { ExerciseFeedback } from '../lib/store';
-import { phaseForDoc, hasFullAccess, metCompanionIds, lastTimeFor, awardBadges, currentWeekForDoc, hasApprovedRetest, hasCleanApprovedRetest, assessmentApproved, assessmentPending, volumeTierForDoc, volumeSetsFor, latestWorkoutDate, lastSplitIndex, latestWorkoutSplitGroups, clampWorkoutDate, workoutDateIso, workoutDateRange, todayDayKey, yesterdayDayKey } from '../lib/store';
+import { phaseForDoc, hasFullAccess, metCompanionIds, lastTimeFor, awardBadges, currentWeekForDoc, hasCleanApprovedRetest, hasCleanApprovedRetestWeek, assessmentApproved, assessmentPending, volumeTierForDoc, volumeSetsFor, latestWorkoutDate, lastSplitIndex, latestWorkoutSplitGroups, clampWorkoutDate, workoutDateIso, workoutDateRange, todayDayKey, yesterdayDayKey } from '../lib/store';
 import { cardioThisWeek } from '../lib/badges';
 import BackToTop from './BackToTop';
 import { cycleForWeek, nextRetestWeek, nextRetestLabel, isDeloadWeek } from '../lib/yearPlan';
@@ -13,15 +13,30 @@ import ExampleVideo from './ExampleVideo';
 function resolveForDoc(ex: Parameters<typeof resolveExercise>[0], doc: { equipment: string[]; dislikedExercises?: string[]; hurtExercises?: string[] }) {
   const disliked = (doc.dislikedExercises || []).includes(ex.id) || (doc.hurtExercises || []).includes(ex.id);
   if (!disliked) return resolveExercise(ex, doc.equipment);
+  // A move the client marked as disliked or hurting is swapped out.
+  // Try the move's own swap first, then its fallback list, in order,
+  // the same as resolveExercise does for gear. A swap that is itself
+  // flagged, or that the client has no gear for, is skipped.
   const candidates: string[] = [];
   if (ex.swap) candidates.push(ex.swap);
+  candidates.push(...(EXERCISE_FALLBACKS[ex.id] ?? []));
   for (const name of candidates) {
     const c = findExerciseByName(name);
-    if (c && !resolveExercise(c, doc.equipment).unavailable) {
-      return { exercise: { ...c, sets: ex.sets, reps: ex.reps, restSec: ex.restSec, tempo: ex.tempo ?? c.tempo }, swappedFrom: ex.name, missingEquipment: 'you marked it', unavailable: false };
-    }
+    if (!c) continue;
+    if ((doc.dislikedExercises || []).includes(c.id) || (doc.hurtExercises || []).includes(c.id)) continue;
+    if (resolveExercise(c, doc.equipment).unavailable) continue;
+    return { exercise: { ...c, sets: ex.sets, reps: ex.reps, restSec: ex.restSec, tempo: ex.tempo ?? c.tempo }, swappedFrom: ex.name, missingEquipment: 'you marked it', unavailable: false };
   }
   return { exercise: ex, swappedFrom: null, missingEquipment: 'you marked it', unavailable: true };
+}
+
+/** Plain-words reason a move was swapped, for the player and the list.
+ * The old wording read "you do not have a you marked it", which is
+ * not a sentence. */
+function swapBecause(r: { missingEquipment: string | null }): string {
+  return r.missingEquipment === 'you marked it'
+    ? 'because you marked it as one you do not like or that hurts'
+    : `because you do not have a ${r.missingEquipment}`;
 }
 
 export default function Workouts({ ctx }: { ctx: Ctx }) {
@@ -59,6 +74,13 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const [editMinutes, setEditMinutes] = useState('');
   const [regressionPick, setRegressionPick] = useState<Record<string, string>>({});
   const [finisherDone, setFinisherDone] = useState(false);
+  const [warmupDone, setWarmupDone] = useState(false);
+  const [cooldownDone, setCooldownDone] = useState(false);
+  // "This hurts" shows the resolved replacement right away (see the
+  // player below). "Just for today" swaps a move for this session only,
+  // without flagging it, and the move is back next time.
+  const [hurtsReplacement, setHurtsReplacement] = useState<{ name: string; replacement: string } | null>(null);
+  const [todayOnlySwap, setTodayOnlySwap] = useState<Record<string, string>>({});
   const [feedbackFor, setFeedbackFor] = useState<{ kind: 'dislike' | 'hurts'; exerciseId: string; exerciseName: string } | null>(null);
   const [muscleFilter, setMuscleFilter] = useState<'all' | FilterGroup>('all');
   const [equipFilter, setEquipFilter] = useState<string>('all');
@@ -70,6 +92,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   // shortened, bad is the short session or Zone 2, pain blocks the
   // workout. See volumeTierForDoc in store.ts.
   const vol = volumeTierForDoc(doc);
+  // Deload weeks (12, 24, 36, 48, 52) cap the best workout at a short
+  // session and drop one set per move in the player, below.
+  const deloadWeek = isDeloadWeek(currentWeekForDoc(doc));
   // Class workout focus: Guardian, Ranger, and Spellweaver change volume,
   // not just spells and looks. The focus line is shown in Best for you
   // today, in the workout list, and in the player. Focus never overrides
@@ -161,10 +186,49 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     : '';
   const unlocked = (w: Workout) =>
     w.phase <= phase &&
-    !(w.phase === 4 && !hasApprovedRetest(doc, 12)) &&
+    !(w.phase === 4 && !hasCleanApprovedRetestWeek(doc, 12)) &&
     !(w.phase === 5 && !(hasCleanApprovedRetest(doc) && doc.phase5Approved)) &&
     (full || w.id === 'day1-first') &&
     w.exercises.every((e) => !resolveExercise(e, doc.equipment).unavailable);
+
+  // Why a Start button is disabled, in plain words. Same rules as
+  // unlocked(), plus the assessment, pain, and trial gates that
+  // startWorkout enforces, so a button never looks clickable and then
+  // refuses. Phase 4 needs a clean approved Week 12 retest, the same
+  // as Phase 5 needs a clean approved retest.
+  const lockReason = (w: Workout): string | null => {
+    if (!doc.assessmentDone) return 'Do the assessment first. It sets your starting phase.';
+    if (!assessmentApproved(doc)) return 'Locked until Derek reviews your assessment';
+    if (volumeTierForDoc(doc).tier === 'pain') return 'You noted sharp, new, or worsening pain. See a doctor or physical therapist. No workout today.';
+    if (w.phase > phase) return `Phase ${w.phase}. You are on Phase ${phase} right now.`;
+    if (w.phase === 4 && !hasCleanApprovedRetestWeek(doc, 12)) return 'Locked until your Week 12 retest is approved with clean form.';
+    if (w.phase === 5 && !(hasCleanApprovedRetest(doc) && doc.phase5Approved)) return 'Locked until a clean form retest and Derek approval in Coach.';
+    if (!full && w.id !== 'day1-first') return 'Week 2 and later workouts need the trial or beta access. Start the trial or enter your beta code on Today.';
+    if (w.exercises.some((e) => resolveExercise(e, doc.equipment).unavailable)) return 'Some moves need gear you do not have. Change your equipment in the assessment.';
+    return null;
+  };
+
+  // Remove a flag the client (or Derek) no longer wants: the move comes
+  // back, and the feedback note goes with it. Used in the workout list
+  // card; Coach has the same control on its side.
+  function unflagExercise(exerciseId: string) {
+    update((d) => {
+      d.hurtExercises = (d.hurtExercises || []).filter((id) => id !== exerciseId);
+      d.dislikedExercises = (d.dislikedExercises || []).filter((id) => id !== exerciseId);
+      d.exerciseFeedback = (d.exerciseFeedback || []).filter((x) => x.exerciseId !== exerciseId);
+    });
+    toast('Flag removed. That move is back in your workouts.');
+  }
+
+  // The custom log must not open the form and then refuse the save.
+  // Same gates as saveCustomWorkout, checked before the form opens.
+  function customLogBlockedReason(): string | null {
+    if (!doc.assessmentDone) return 'Do the assessment first. It sets your starting phase.';
+    if (!assessmentApproved(doc)) return 'Assessment waiting for Derek to review. Your workouts unlock once he approves it.';
+    if (volumeTierForDoc(doc).tier === 'pain') return 'You noted sharp, new, or worsening pain. See a doctor or physical therapist. No workout today.';
+    if (!full) return 'Week 2 and later workouts need the trial or beta access. Start the trial or enter your beta code on Today.';
+    return null;
+  }
   const best: Workout | null = useMemo(() => {
     if (!assessmentApproved(doc) || isRestDay) return null;
     // Pain in the last check-in: no workout is prescribed.
@@ -176,8 +240,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     }
     // Adaptive volume caps the session length: ok caps at 30 minutes
     // (fewer accessories, same main lifts), bad is the short session
-    // only. The player then also drops sets (see volumeSetsFor).
-    const cap = vol.tier === 'bad' ? 15 : vol.tier === 'ok' ? Math.min(timeMin, 30) : timeMin;
+    // only. A deload week caps at 30 minutes too, however good recovery
+    // looks. The player then also drops sets (see volumeSetsFor).
+    const baseCap = vol.tier === 'bad' ? 15 : vol.tier === 'ok' ? Math.min(timeMin, 30) : timeMin;
+    const cap = deloadWeek ? Math.min(baseCap, 30) : baseCap;
     if (cap === 15) {
       return candidates.find((w) => w.id === 'track-block-1') || [...candidates].sort((a, b) => a.minutes - b.minutes)[0];
     }
@@ -193,7 +259,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const pool = fits.length ? fits : candidates;
     return [...pool].sort((a, b) => (b.phase - a.phase) || (b.minutes - a.minutes))[0];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc.assessmentDone, doc.assessmentStatus, isRestDay, timeMin, phase, full, doc.workouts.length, doc.equipment, daysPerWeek, planned, vol.tier]);
+  }, [doc.assessmentDone, doc.assessmentStatus, isRestDay, timeMin, phase, full, doc.workouts.length, doc.equipment, daysPerWeek, planned, vol.tier, deloadWeek]);
   const myTemplates = CES_TEMPLATES.filter((t) => doc.assessment?.findings.includes(t.id));
   const startedAt = useRef(Date.now());
 
@@ -216,7 +282,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const found = ALL_WORKOUTS.find((w) => w.id === activeId);
     if (found) return found;
     const track = REFERENCE_TRACKS.find((t) => t.id === activeId);
-    return track ? { id: track.id, title: track.name, phase, day: 'Reference track', minutes: track.minutes, exercises: track.exercises, note: track.blurb } : undefined;
+    return track ? { id: track.id, title: track.name, phase: track.phase ?? phase, day: 'Reference track', minutes: track.minutes, exercises: track.exercises, note: track.blurb } : undefined;
   }, [activeId, ALL_WORKOUTS, phase]);
 
   function startWorkout(w: Workout) {
@@ -232,8 +298,8 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       setNotice('You noted sharp, new, or worsening pain. See a doctor or physical therapist. No workout today.');
       return;
     }
-    if (w.phase === 4 && !hasApprovedRetest(doc, 12)) {
-      setNotice('Phase 4 unlocks after Phase 3 and your Week 12 retest is approved by Derek.');
+    if (w.phase === 4 && !hasCleanApprovedRetestWeek(doc, 12)) {
+      setNotice('Phase 4 unlocks after Phase 3 and your Week 12 retest is approved by Derek with clean form.');
       return;
     }
     if (w.phase === 5) {
@@ -256,6 +322,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       return;
     }
     setNotice('');
+    setWarmupDone(false);
+    setCooldownDone(false);
+    setHurtsReplacement(null);
     // Resume where the client left off: keep the saved step and the
     // weights and reps already logged, instead of starting over.
     const saved = doc.sessions?.workoutId === w.id ? doc.sessions : null;
@@ -380,6 +449,13 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   // obvious more than one move can be logged. Built in one setState
   // call so the three picks do not collide on the same first move.
   function openCustom() {
+    // The form must not open and then refuse the save: the same gates
+    // as saveCustomWorkout are checked here, before any row is shown.
+    const blocked = customLogBlockedReason();
+    if (blocked) {
+      setNotice(blocked);
+      return;
+    }
     setShowCustom(true);
     setCustomDate(todayDayKey());
     if (customRows.length > 0) return;
@@ -500,20 +576,38 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
 
   if (active) {
     const rawEx0 = active.exercises[step];
-    // Regression pick wins for this move: if the client tapped "Use the
-    // easier version", the easier move is the one they do. Then the
-    // equipment, dislike, and hurt swaps are resolved (the swap wins over
-    // class focus), and only then does class focus adjust the sets of the
-    // move that is actually done.
+    // "Just for today" wins for this move: a swap for this session
+    // only, without flagging the move. Then the regression pick wins,
+    // if the client tapped "Use the easier version".
+    const todaySwapName = todayOnlySwap[rawEx0.id];
     const regressionName = regressionPick[rawEx0.id];
-    const rawEx = regressionName ? (findExerciseByName(regressionName) || rawEx0) : rawEx0;
+    const rawEx = todaySwapName
+      ? (findExerciseByName(todaySwapName) || rawEx0)
+      : regressionName ? (findExerciseByName(regressionName) || rawEx0) : rawEx0;
     const resolved = resolveForDoc(rawEx, doc);
     const focused = applyClassFocus(resolved.exercise, classId, active.phase);
-    // Adaptive volume: the check-in drops sets on each move (ok: 1
-    // fewer, bad: 2 fewer, never below 1). The reason is shown above
-    // the move so the client knows why it is shorter today.
-    const ex = { ...focused.exercise, sets: volumeSetsFor(focused.exercise.sets, vol.tier) };
-    const last = lastTimeFor(doc, ex.id);
+    // Week stepping, inside each 4-week block: Week 2 adds a rep on
+    // main lifts, Week 3 adds a set on main lifts, Week 4 is the
+    // retest week as written. Adaptive volume drops sets when recovery
+    // is low, and a deload week drops one more set on every move.
+    const { cycle: playerCycle, weekInCycle: playerWeekInCycle } = cycleForWeek(currentWeekForDoc(doc));
+    const playerStep = weekStepFor(playerWeekInCycle);
+    const playerDeload = isDeloadWeek(currentWeekForDoc(doc));
+    const isMainLift = MAIN_LIFT_IDS.includes(focused.exercise.id);
+    const steppedSets = focused.exercise.sets + (isMainLift ? playerStep.setsDelta : 0);
+    const steppedReps = isMainLift ? addReps(focused.exercise.reps, playerStep.repsDelta) : focused.exercise.reps;
+    const volSets = volumeSetsFor(steppedSets, vol.tier);
+    const ex = { ...focused.exercise, sets: playerDeload ? Math.max(1, volSets - 1) : volSets, reps: steppedReps };
+    // Logging stays under the original exercise, even when the client
+    // is doing the easier version or a just-for-today swap, so Last
+    // time and PRs always read against the planned move.
+    const logKey = rawEx0.id;
+    const last = lastTimeFor(doc, logKey);
+    const progLine = progressionLineFor(rawEx0, active.phase, last);
+    // The warm-up uses one light set of the first main lift, or the
+    // first move when the workout has no main lift.
+    const warmupFirst = active.exercises.find((e) => MAIN_LIFT_IDS.includes(e.id)) || active.exercises[0];
+    const warmupFirstName = resolveForDoc(warmupFirst, doc).exercise.name;
     const isLast = step >= active.exercises.length - 1;
     return (
       <div>
@@ -522,12 +616,29 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           <p className="muted small">
             Exercise {step + 1} of {active.exercises.length} · About {active.minutes} minutes · {active.note || ''}
           </p>
+          <p className="small">{workoutSplitLine(active.minutes)}</p>
+          <p className="small"><strong>How to progress:</strong> {playerCycle.progression}</p>
           {classFocus && (
             <p className="small"><strong>{classFocus.line}</strong></p>
+          )}
+          {playerStep.microWeek !== 1 && (
+            <p className="small">{playerStep.line}</p>
+          )}
+          {playerDeload && (
+            <p className="notice" style={{ marginTop: 10 }}>{DELOAD_LINE}</p>
           )}
           {(vol.tier === 'ok' || vol.tier === 'bad') && (
             <p className="notice" style={{ marginTop: 10 }}>
               Shortened because recovery is low today: {vol.setsDrop} fewer {vol.setsDrop === 1 ? 'set' : 'sets'} on each move. {vol.line}
+            </p>
+          )}
+          {todaySwapName && (
+            <p className="notice" style={{ marginTop: 10 }}>
+              Swapped just for today: {todaySwapName}, instead of {rawEx0.name}. It will be back next time.
+              {' '}
+              <button onClick={() => setTodayOnlySwap((s) => { const n = { ...s }; delete n[rawEx0.id]; return n; })}>
+                Back to the planned move
+              </button>
             </p>
           )}
           {regressionName && (
@@ -542,12 +653,14 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           <div className="progress-bar"><div style={{ width: `${((step + 1) / active.exercises.length) * 100}%` }} /></div>
           {resolved.swappedFrom && (
             <p className="notice" style={{ marginTop: 10 }}>
-              Swapped in: {ex.name} instead of {resolved.swappedFrom}, because you do not have a {resolved.missingEquipment}. Same sets and reps.
+              Swapped in: {ex.name} instead of {resolved.swappedFrom}, {swapBecause(resolved)}. Same sets and reps.
             </p>
           )}
           {resolved.unavailable && (
             <p className="notice" style={{ marginTop: 10 }}>
-              You do not have a {resolved.missingEquipment} for {rawEx.name}, and no swap fits your gear. Do the easier version below instead, or change your equipment in the assessment.
+              {resolved.missingEquipment === 'you marked it'
+                ? `You marked ${rawEx.name} as one you do not like or that hurts, and no swap fits your gear. Do the easier version below instead, or change your equipment in the assessment.`
+                : `You do not have a ${resolved.missingEquipment} for ${rawEx.name}, and no swap fits your gear. Do the easier version below instead, or change your equipment in the assessment.`}
             </p>
           )}
         </div>
@@ -570,21 +683,42 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             })}
           </div>
         )}
+        {step === 0 && (
+          <div className="card gold-frame">
+            <h3>Warm up first</h3>
+            <p>Warm up first. 5 minutes easy movement, then 1 light set of your first move. Then start your working sets.</p>
+            <p className="small">First move: {warmupFirstName}. Use a light weight you could lift for 3 more reps.</p>
+            {warmupDone ? (
+              <p className="small ok" style={{ margin: 0 }}>Warm-up done.</p>
+            ) : (
+              <button className="primary" onClick={() => setWarmupDone(true)}>I did the warm-up</button>
+            )}
+          </div>
+        )}
         <div className="card">
           <h3>{ex.name}</h3>
-          <p>{ex.sets} sets x {ex.reps}{ex.tempo ? ` · Tempo ${ex.tempo}` : ''} · Rest {ex.restSec}s</p>
+          <p>{repRangeLabel(ex, active.phase)}{ex.tempo ? ` · Tempo ${ex.tempo}` : ''} · Rest {ex.restSec}s</p>
           <details open={showHow === ex.id} onToggle={(e) => setShowHow((e.target as HTMLDetailsElement).open ? ex.id : null)}>
             <summary>How to do it</summary>
             <ol>{ex.howTo.map((h, i) => <li key={i}>{h}</li>)}</ol>
             <p><strong>Easier version:</strong> {ex.regression}</p>
-            {findExerciseByName(ex.regression) && findExerciseByName(ex.regression)!.id !== ex.id && !regressionName && (
-              <button onClick={() => setRegressionPick((p) => ({ ...p, [rawEx0.id]: ex.regression }))}>
-                Use the easier version: {ex.regression}
-              </button>
-            )}
-            {findExerciseByName(ex.regression) && findExerciseByName(ex.regression)!.id !== ex.id && regressionName && (
-              <p className="small muted">You are doing the easier version now. Tap "Back to the full move" above to go back.</p>
-            )}
+            {(() => {
+              // The button switches to the easier move by id. The old
+              // check looked the regression text up by name, so it only
+              // worked when the text happened to be a move name.
+              const regressionEx = ex.regressionId
+                ? EXERCISE_BY_ID.get(ex.regressionId)
+                : findExerciseByName(ex.regression);
+              if (!regressionEx || regressionEx.id === ex.id) return null;
+              if (regressionName) {
+                return <p className="small muted">You are doing the easier version now. Tap "Back to the full move" above to go back.</p>;
+              }
+              return (
+                <button onClick={() => setRegressionPick((p) => ({ ...p, [rawEx0.id]: regressionEx.name }))}>
+                  Use the easier version: {regressionEx.name}
+                </button>
+              );
+            })()}
             {ex.swap && <p><strong>Swap:</strong> {ex.swap}</p>}
             {ex.videoUrl && (
               <ExampleVideo src={ex.videoUrl} label={ex.videoLabel} />
@@ -597,6 +731,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             )}
           </details>
           {last && <p className="small">Last time: {last.w ? `${last.w} lb` : ''}{last.w && last.r ? ' x ' : ''}{last.r ? `${last.r} reps` : ''}</p>}
+          {progLine && <p className="small">{progLine}</p>}
+          {hurtsReplacement && hurtsReplacement.name === rawEx.name && (
+            <p className="notice" style={{ marginTop: 10 }}>
+              Stop this move. {hurtsReplacement.replacement ? `Do ${hurtsReplacement.replacement} instead today. ` : ''}Tell Derek what happened.
+            </p>
+          )}
           <div className="row" style={{ marginTop: 6 }}>
             <button onClick={() => setFeedbackFor({ kind: 'dislike', exerciseId: rawEx.id, exerciseName: rawEx.name })}>
               I don&apos;t like this move
@@ -630,6 +770,15 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                         d.exerciseFeedback = [...(d.exerciseFeedback || []).filter((x) => x.exerciseId !== feedbackFor.exerciseId), fb];
                       });
                       if (feedbackFor.kind === 'hurts') {
+                        // Show the resolved replacement for this session
+                        // right away: the move is swapped out from now
+                        // on, and the player shows what to do instead.
+                        const nextDoc = { ...doc, hurtExercises: [...(doc.hurtExercises || []), feedbackFor.exerciseId] };
+                        const repl = resolveForDoc(rawEx, nextDoc);
+                        setHurtsReplacement({
+                          name: feedbackFor.exerciseName,
+                          replacement: repl.exercise.name === feedbackFor.exerciseName ? '' : repl.exercise.name,
+                        });
                         setNotice(`${feedbackFor.exerciseName} flagged as hurting. It will be swapped out. Sharp, new, or worsening pain: see a doctor or physical therapist, and tell Derek.`);
                         toast(`${feedbackFor.exerciseName} flagged. It will be swapped out.`);
                       } else {
@@ -644,16 +793,37 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                 ))}
               </div>
               <button style={{ marginTop: 8 }} onClick={() => setFeedbackFor(null)}>Cancel</button>
+              <button
+                style={{ marginTop: 8 }}
+                onClick={() => {
+                  // Just for today: swap the move for this session only,
+                  // without flagging it. It is back next time.
+                  const nextDoc = feedbackFor.kind === 'hurts'
+                    ? { ...doc, hurtExercises: [...(doc.hurtExercises || []), feedbackFor.exerciseId] }
+                    : { ...doc, dislikedExercises: [...(doc.dislikedExercises || []), feedbackFor.exerciseId] };
+                  const repl = resolveForDoc(rawEx, nextDoc);
+                  if (repl.exercise.name === rawEx.name) {
+                    setNotice(`No swap fits your gear for ${rawEx.name} today. Tell Derek what happened.`);
+                  } else {
+                    setTodayOnlySwap((s) => ({ ...s, [feedbackFor.exerciseId]: repl.exercise.name }));
+                    setNotice(`Swapped just for today: ${repl.exercise.name} instead of ${rawEx.name}. It will be back next time.`);
+                    toast(`Swapped just for today: ${repl.exercise.name}.`);
+                  }
+                  setFeedbackFor(null);
+                }}
+              >
+                Just for today
+              </button>
             </div>
           )}
           <div className="grid2" style={{ marginTop: 10 }}>
             <div>
-              <label htmlFor={`w-${ex.id}`}>Weight (lb)</label>
-              <input id={`w-${ex.id}`} inputMode="decimal" value={log[ex.id]?.w || ''} onChange={(e) => setLog((p) => ({ ...p, [ex.id]: { ...(p[ex.id] || { w: '', s: '', r: '' }), w: e.target.value } }))} placeholder={last?.w ? `Last: ${last.w} lb` : 'lb'} />
+              <label htmlFor={`w-${logKey}`}>Weight (lb)</label>
+              <input id={`w-${logKey}`} inputMode="decimal" value={log[logKey]?.w || ''} onChange={(e) => setLog((p) => ({ ...p, [logKey]: { ...(p[logKey] || { w: '', s: '', r: '' }), w: e.target.value } }))} placeholder={last?.w ? `Last: ${last.w} lb` : 'lb'} />
             </div>
             <div>
-              <label htmlFor={`r-${ex.id}`}>Reps done</label>
-              <input id={`r-${ex.id}`} inputMode="numeric" value={log[ex.id]?.r || ''} onChange={(e) => setLog((p) => ({ ...p, [ex.id]: { ...(p[ex.id] || { w: '', s: '', r: '' }), r: e.target.value } }))} placeholder={ex.reps} />
+              <label htmlFor={`r-${logKey}`}>Reps done</label>
+              <input id={`r-${logKey}`} inputMode="numeric" value={log[logKey]?.r || ''} onChange={(e) => setLog((p) => ({ ...p, [logKey]: { ...(p[logKey] || { w: '', s: '', r: '' }), r: e.target.value } }))} placeholder={ex.reps} />
             </div>
           </div>
           <div className="card" style={{ marginTop: 12 }}>
@@ -684,6 +854,15 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             )}
             {isLast && (
               <>
+                <div className="card gold-frame" style={{ marginTop: 12 }}>
+                  <h3>Cool down</h3>
+                  <p>5 minutes easy walk plus 2 minutes stretching the tightest area.</p>
+                  {cooldownDone ? (
+                    <p className="small ok" style={{ margin: 0 }}>Cool-down done.</p>
+                  ) : (
+                    <button className="primary" onClick={() => setCooldownDone(true)}>I did the cool-down</button>
+                  )}
+                </div>
                 {(() => {
                   const finisher = GOAL_FINISHERS[doc.goals[0]?.type || ''];
                   if (!finisher) return null;
@@ -753,11 +932,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   // One card for both lists, so the current-phase list and the
   // Show more list always show the same card.
   const workoutCard = (w: Workout) => {
-    const locked =
-      (w.phase === 4 && !hasApprovedRetest(doc, 12)) ||
-      (w.phase === 5 && !(hasCleanApprovedRetest(doc) && doc.phase5Approved));
+    const reason = lockReason(w);
     const resolved = w.exercises.map((e) => resolveForDoc(e, doc));
     const swapped = resolved.filter((r) => r.swappedFrom);
+    const flagged = w.exercises.filter((e) => (doc.dislikedExercises || []).includes(e.id) || (doc.hurtExercises || []).includes(e.id));
     return (
       <div className="card" key={w.id}>
         <div className="row space">
@@ -765,12 +943,20 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           <span className="pill">Phase {w.phase} · ~{w.minutes} min</span>
         </div>
         <p className="muted small">{w.day}{w.note ? ` · ${w.note}` : ''}</p>
+        <p className="small muted">{workoutSplitLine(w.minutes)}</p>
         <p>{resolved.map((r) => r.exercise.name).join(' · ')}</p>
         {swapped.length > 0 && (
           <p className="small muted">
-            Swapped for your gear: {swapped.map((r) => `${r.exercise.name} in for ${r.swappedFrom}`).join('; ')}.
+            Swapped: {swapped.map((r) => `${r.exercise.name} in for ${r.swappedFrom} (${swapBecause(r)})`).join('; ')}.
           </p>
         )}
+        {flagged.length > 0 && flagged.map((e) => (
+          <p key={e.id} className="small" style={{ margin: '4px 0' }}>
+            You flagged {e.name} ({(doc.hurtExercises || []).includes(e.id) ? 'hurts' : 'do not like'}). It is swapped out.
+            {' '}
+            <button onClick={() => unflagExercise(e.id)}>Unflag</button>
+          </p>
+        ))}
         {classFocus && focusFor(w) && (
           <p className="small"><strong>{classFocus.line}</strong></p>
         )}
@@ -783,10 +969,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           ))}
           <p className="small muted">In the workout, tap "Use the easier version" on any move to switch to it. Tap "I don&apos;t like this move" or "This hurts" and it is swapped out from now on.</p>
         </details>
-        <button className="primary" disabled={locked} onClick={() => startWorkout(w)}>
-          {locked ? 'Locked' : 'Start workout'}
+        <button className="primary" disabled={!!reason} onClick={() => startWorkout(w)}>
+          {reason ? 'Locked' : 'Start workout'}
         </button>
-        {w.phase === 5 && <p className="small muted">Phase 5 is locked until a clean form retest AND Derek approves it in Coach.</p>}
+        {reason && <p className="small muted">{reason}</p>}
       </div>
     );
   };
@@ -794,18 +980,20 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   return (
     <div>
       <div className="card">
-        <h2>Workouts</h2>
+        <h2>Workouts{assessmentPending(doc) ? ' (provisional)' : ''}</h2>
         <p>Phase {phase}: {PHASES.find((p) => p.phase === phase)?.name}. Take 1 to 2 rest days between strength days.</p>
         {doc.assessmentDone && (() => {
           const wWeek = currentWeekForDoc(doc);
           const { cycle: wCycle, weekInCycle: wWeekInCycle } = cycleForWeek(wWeek);
           const wNextRetest = nextRetestWeek(wWeek, new Set(doc.retests.map((r) => (r as { week?: number }).week || 0)));
+          const pending = assessmentPending(doc);
           return (
-            <div className="card gold-frame" style={{ marginTop: 10 }}>
+            <div className="card gold-frame" style={{ marginTop: 10, ...(pending ? { opacity: 0.55 } : {}) }}>
               <h3 style={{ margin: 0 }}>{wCycle.name} · Week {wWeekInCycle}</h3>
+              {pending && <p className="small">Your plan is provisional until Derek reviews your assessment.</p>}
               <p className="small">{wCycle.track}: {wCycle.trackDetail}</p>
               <p className="small"><strong>How to progress this cycle:</strong> {wCycle.progression}</p>
-              {isDeloadWeek(wWeek) && <p className="small"><strong>Deload week.</strong> Lighter loads this week, then your retest.</p>}
+              {isDeloadWeek(wWeek) && <p className="small"><strong>{DELOAD_LINE}</strong></p>}
               <p className="small muted">{nextRetestLabel(wNextRetest)} Short daily sessions stay available when time is tight.</p>
             </div>
           );
@@ -869,6 +1057,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         {!doc.assessmentDone && <p>Do the assessment first. It sets your starting phase, and then your best workout shows here.</p>}
         {assessmentPending(doc) && <p>Assessment waiting for Derek to review. Your workouts unlock once he approves it.</p>}
         {doc.assessmentDone && vol.tier !== 'none' && <p className="small"><strong>{vol.line}</strong></p>}
+        {doc.assessmentDone && deloadWeek && <p className="small"><strong>{DELOAD_LINE}</strong> Best workout is capped at 30 minutes this week.</p>}
         {doc.assessmentDone && vol.tier === 'bad' && <p className="small">Or take it easy today: a Zone 2 walk instead of strength. Log it on the Cardio tab.</p>}
         {doc.assessmentDone && isRestDay && (
           <div>
@@ -899,6 +1088,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         {doc.assessmentDone && !isRestDay && best && (
           <div>
             <p><strong>{best.title}</strong> · Phase {best.phase} · about {best.minutes} minutes</p>
+            <p className="small muted">{workoutSplitLine(best.minutes)}</p>
             <p className="small">Picked for your goal ({goalLabel}), your gear ({effectiveEquipment(doc.equipment).join(', ')}), and {timeMin === 45 ? '45 or more' : timeMin} minutes. {goalNote}</p>
             {classFocus && (
               <p className="small"><strong>{classFocus.line}</strong></p>
@@ -925,9 +1115,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <h3>Log a workout I did</h3>
         <p className="small">Did a workout that was not on the plan? Pick the moves you did, and log the weight, sets, reps, and rest for each one. It counts toward your week, your streak, and your sets per muscle, just like a planned workout. It does not replace your planned workout or move your phase forward.</p>
         {!showCustom && (
-          <button className="primary" onClick={openCustom}>
-            Log a workout I did
-          </button>
+          <>
+            <button className="primary" disabled={!!customLogBlockedReason()} onClick={openCustom}>
+              Log a workout I did
+            </button>
+            {customLogBlockedReason() && <p className="small muted">{customLogBlockedReason()}</p>}
+          </>
         )}
         {showCustom && (
           <div style={{ marginTop: 10 }}>
@@ -1034,27 +1227,29 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         )}
       </div>
 
-      {doc.sessions && (
-        <div className="card gold-frame">
-          <h3>Resume your workout</h3>
-          <p>You left {(() => {
-            const sid = doc.sessions?.workoutId || '';
-            return ALL_WORKOUTS.find((w) => w.id === sid)?.title || REFERENCE_TRACKS.find((t) => t.id === sid)?.name || 'a workout';
-          })()} partway.</p>
-          <button
-            className="primary"
-            onClick={() => {
-              const sid = doc.sessions?.workoutId || '';
-              const w = ALL_WORKOUTS.find((x) => x.id === sid);
-              if (w) { startWorkout(w); return; }
-              const track = REFERENCE_TRACKS.find((t) => t.id === sid);
-              if (track) startWorkout({ id: track.id, title: track.name, phase, day: 'Reference track', minutes: track.minutes, exercises: track.exercises, note: track.blurb });
-            }}
-          >
-            Resume
-          </button>
-        </div>
-      )}
+      {doc.sessions && (() => {
+        const sid = doc.sessions?.workoutId || '';
+        const resumeW = ALL_WORKOUTS.find((x) => x.id === sid)
+          || (() => {
+            const track = REFERENCE_TRACKS.find((t) => t.id === sid);
+            return track ? { id: track.id, title: track.name, phase: track.phase ?? phase, day: 'Reference track', minutes: track.minutes, exercises: track.exercises, note: track.blurb } as Workout : undefined;
+          })();
+        const resumeReason = resumeW ? lockReason(resumeW) : 'That workout is no longer available.';
+        return (
+          <div className="card gold-frame">
+            <h3>Resume your workout</h3>
+            <p>You left {resumeW ? resumeW.title : 'a workout'} partway.</p>
+            <button
+              className="primary"
+              disabled={!!resumeReason || !resumeW}
+              onClick={() => { if (resumeW) startWorkout(resumeW); }}
+            >
+              {resumeReason ? 'Locked' : 'Resume'}
+            </button>
+            {resumeReason && <p className="small muted">{resumeReason}</p>}
+          </div>
+        );
+      })()}
 
       <p className="small muted">Workouts this week: {doc.workouts.filter((w) => new Date(String(w.date)).getTime() >= weekAgo).length}.</p>
 
@@ -1077,20 +1272,27 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <h3>Sets per muscle this week</h3>
         <p className="small muted">From your current split, not from what you logged. Phase {phase} target: {PHASE_VOLUME_RANGE[phase] ? `${PHASE_VOLUME_RANGE[phase][0]} to ${PHASE_VOLUME_RANGE[phase][1]}` : '6 to 10'} sets per muscle per week.</p>
         {(() => {
-          const vol = weeklyVolumeForSplit(split, ALL_WORKOUTS);
+          const vol = weeklyVolumeDetailForSplit(split, ALL_WORKOUTS);
           const [lo, hi] = PHASE_VOLUME_RANGE[phase] || [6, 10];
-          return VOLUME_MUSCLES.map((m) => {
-            const v = vol[m.id];
+          const rows: { label: string; v: number }[] = [
+            { label: 'Chest', v: vol.chest },
+            { label: 'Back', v: vol.back },
+            { label: 'Shoulders', v: vol.shoulders },
+            ...LEG_SUBGROUPS.map((g) => ({ label: g.label, v: g.id === 'squat' ? vol.squat : g.id === 'hinge' ? vol.hinge : vol.singleLeg })),
+            { label: 'Core', v: vol.core },
+          ];
+          return rows.map((m) => {
+            const v = m.v;
             const verdict = v < lo ? 'under target' : v > hi ? 'over target' : 'on target';
             return (
-              <div key={m.id} style={{ margin: '6px 0' }}>
+              <div key={m.label} style={{ margin: '6px 0' }}>
                 <p className="small" style={{ margin: '2px 0' }}>{m.label}: {v} sets a week · {verdict}</p>
                 <div className="progress-bar"><div style={{ width: `${Math.min(100, (v / hi) * 100)}%` }} /></div>
               </div>
             );
           });
         })()}
-        <p className="small muted">Legs run high on purpose: squats, hinges, and single-leg moves all count toward legs, so being over on legs is normal.</p>
+        <p className="small muted">Legs are split into squat, hinge, and single-leg, so one big legs total never hides which pattern is light. Each pattern is judged against the same Phase {phase} target ({PHASE_VOLUME_RANGE[phase] ? `${PHASE_VOLUME_RANGE[phase][0]} to ${PHASE_VOLUME_RANGE[phase][1]}` : '6 to 10'} sets a week).</p>
       </div>
       </details>
 
@@ -1167,19 +1369,20 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <details>
           <summary>Show reference tracks</summary>
           {REFERENCE_TRACKS.map((t) => {
-            const locked = !!t.locked && phase < 5;
-            const trackWorkout: Workout = { id: t.id, title: t.name, phase, day: 'Reference track', minutes: t.minutes, exercises: t.exercises, note: t.blurb };
+            const trackWorkout: Workout = { id: t.id, title: t.name, phase: t.phase ?? phase, day: 'Reference track', minutes: t.minutes, exercises: t.exercises, note: t.blurb };
+            const trackReason = lockReason(trackWorkout);
             return (
               <div key={t.id} style={{ borderTop: '1px solid #d7e3ee', padding: '8px 0' }}>
                 <p><strong>{t.name}</strong> · about {t.minutes} min</p>
                 <p className="small muted">{t.blurb}</p>
+                <p className="small muted">{workoutSplitLine(t.minutes)}</p>
                 {t.advancedOnly && <p className="small muted">Advanced clients only. Stop if form slips.</p>}
                 <p className="small">{t.exercises.map((e2) => e2.name).join(' · ')}</p>
-                {locked ? (
-                  <p className="small muted">{t.locked}</p>
-                ) : (
-                  <button className="primary" onClick={() => startWorkout(trackWorkout)}>Start this track</button>
-                )}
+                <button className="primary" disabled={!!trackReason} onClick={() => startWorkout(trackWorkout)}>
+                  {trackReason ? 'Locked' : 'Start this track'}
+                </button>
+                {trackReason && <p className="small muted">{trackReason}</p>}
+                {!trackReason && t.locked && <p className="small muted">{t.locked}</p>}
               </div>
             );
           })}

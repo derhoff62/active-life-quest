@@ -42,6 +42,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
   const [cesSaved, setCesSaved] = useState('');
   const [videoMsg, setVideoMsg] = useState('');
   const [nudgeMsg, setNudgeMsg] = useState('');
+  const [unflagMsg, setUnflagMsg] = useState('');
   const [callTime, setCallTime] = useState('');
   const [prefMsg, setPrefMsg] = useState('');
   const [callFor, setCallFor] = useState('');
@@ -954,11 +955,42 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
             <div className="card">
               <h4 style={{ margin: '0 0 4px' }}>Moves the client flagged</h4>
               {selected.data.exerciseFeedback.map((fb, i) => (
-                <p key={i} className="small" style={{ margin: '4px 0' }}>
-                  <strong>{fb.exerciseName}</strong> · {fb.kind === 'hurts' ? 'This hurts' : "Doesn't like it"} · {fb.reason === 'too-hard' ? 'too hard' : fb.reason === 'hurts' ? 'hurts' : fb.reason === 'no-equipment' ? 'no equipment' : "doesn't like it"} · {new Date(fb.date).toLocaleDateString()}
-                  {fb.kind === 'hurts' && <span style={{ color: '#a11', fontWeight: 700 }}> · PAIN FLAG: check in before it is swapped again.</span>}
-                </p>
+                <div key={i} style={{ borderTop: '1px solid #d7e3ee', padding: '8px 0' }}>
+                  <p className="small" style={{ margin: '4px 0' }}>
+                    <strong>{fb.exerciseName}</strong> · {fb.kind === 'hurts' ? 'This hurts' : "Doesn't like it"} · {fb.reason === 'too-hard' ? 'too hard' : fb.reason === 'hurts' ? 'hurts' : fb.reason === 'no-equipment' ? 'no equipment' : "doesn't like it"} · {new Date(fb.date).toLocaleDateString()}
+                    {fb.kind === 'hurts' && <span style={{ color: '#a11', fontWeight: 700 }}> · PAIN FLAG: check in before it is swapped again.</span>}
+                  </p>
+                  <button
+                    disabled={busy === `unflag-${fb.exerciseId}`}
+                    onClick={() => withBusy(`unflag-${fb.exerciseId}`, async () => {
+                      try {
+                        if (api.getMode() === 'server') await api.coachUnflagExercise(selected.id, fb.exerciseId);
+                        if (api.getMode() === 'local') {
+                          update((d) => {
+                            d.hurtExercises = (d.hurtExercises || []).filter((id) => id !== fb.exerciseId);
+                            d.dislikedExercises = (d.dislikedExercises || []).filter((id) => id !== fb.exerciseId);
+                            d.exerciseFeedback = (d.exerciseFeedback || []).filter((x) => x.exerciseId !== fb.exerciseId);
+                          });
+                        }
+                        const patch = (d: ProfileDoc) => {
+                          const next = JSON.parse(JSON.stringify(d)) as ProfileDoc;
+                          next.hurtExercises = (next.hurtExercises || []).filter((id) => id !== fb.exerciseId);
+                          next.dislikedExercises = (next.dislikedExercises || []).filter((id) => id !== fb.exerciseId);
+                          next.exerciseFeedback = (next.exerciseFeedback || []).filter((x) => x.exerciseId !== fb.exerciseId);
+                          return next;
+                        };
+                        setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
+                        setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
+                        setUnflagMsg(`${fb.exerciseName} unflagged. It is back in the client's workouts.`);
+                        toast(`${fb.exerciseName} unflagged.`);
+                      } catch { setUnflagMsg('That could not be saved. Try again.'); }
+                    })}
+                  >
+                    {busy === `unflag-${fb.exerciseId}` ? 'Saving…' : 'Unflag'}
+                  </button>
+                </div>
               ))}
+              {unflagMsg && <p className="ok">{unflagMsg}</p>}
             </div>
           )}
 

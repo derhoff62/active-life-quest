@@ -225,6 +225,14 @@ export async function coachSetPhase5(userId: string, approved: boolean) {
   });
 }
 
+// Coach-only: remove a move flag, so the move comes back in the plan.
+export async function coachUnflagExercise(userId: string, exerciseId: string) {
+  return req<{ ok: boolean; exerciseId: string }>('/api/coach/unflag-exercise', {
+    method: 'POST',
+    body: JSON.stringify({ userId, exerciseId }),
+  });
+}
+
 // Coach-only: review one pending retest. Approved and clean moves the
 // client's phase, corrective steps and XP on the server, the same as
 // the local applyRetestReview helper. Not approved leaves the phase put.

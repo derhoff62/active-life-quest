@@ -55,6 +55,12 @@ export interface Exercise {
   tempo?: string;
   howTo: string[];
   regression: string;
+  /** Id of the easier move the "Use the easier version" button switches
+   * to. Must be an exercise that exists in the app. When there is no
+   * easier move, only the regression text above, the button stays hidden:
+   * some regressions are a shorter range or a lighter load on the same
+   * move, not a different move. */
+  regressionId?: string;
   swap?: string;
   videoLabel?: string;
   videoUrl?: string;
