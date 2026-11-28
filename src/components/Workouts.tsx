@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ctx } from '../App';
-import { WORKOUTS, CORE_BALANCE_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, weeklyVolumeDetailForSplit, LEG_SUBGROUPS, filterGroupForExercise, exerciseNeeds, daysForTime, splitForDays, TRAINING_STYLES, CES_TEMPLATES, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, findExerciseByName, CLASS_WORKOUT_FOCUS, applyClassFocus, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, workoutSplitLine } from '../lib/data';
+import { WORKOUTS, PPL_WORKOUTS, UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, weeklyVolumeDetailForSplit, LEG_SUBGROUPS, filterGroupForExercise, exerciseNeeds, daysForTime, splitForDays, TRAINING_STYLES, CES_TEMPLATES, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, findExerciseByName, CLASS_WORKOUT_FOCUS, applyClassFocus, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, workoutSplitLine } from '../lib/data';
 import type { TrainingStyle, FilterGroup } from '../lib/data';
 import type { ExerciseFeedback } from '../lib/store';
 import { phaseForDoc, hasFullAccess, metCompanionIds, lastTimeFor, awardBadges, currentWeekForDoc, hasCleanApprovedRetest, hasCleanApprovedRetestWeek, assessmentApproved, assessmentPending, volumeTierForDoc, volumeSetsFor, latestWorkoutDate, lastSplitIndex, latestWorkoutSplitGroups, clampWorkoutDate, workoutDateIso, workoutDateRange, todayDayKey, yesterdayDayKey } from '../lib/store';
@@ -85,6 +85,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const [feedbackFor, setFeedbackFor] = useState<{ kind: 'dislike' | 'hurts'; exerciseId: string; exerciseName: string } | null>(null);
   const [muscleFilter, setMuscleFilter] = useState<'all' | FilterGroup>('all');
   const [equipFilter, setEquipFilter] = useState<string>('all');
+  // "Workouts for Phase {phase}" (Derek, Nov 28, 2026): style tabs, no
+  // cards until one is tapped. No style is pre-selected on arrival,
+  // even when the client has a saved style; the saved style tab is
+  // only pre-highlighted. Tapping the open tab again closes it.
+  const [listStyle, setListStyle] = useState<TrainingStyle | null>(null);
   const timerRef = useRef<number | null>(null);
 
   const phase = phaseForDoc(doc);
@@ -288,7 +293,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     return undefined;
   }, [restRunning, restLeft]);
 
-  const ALL_WORKOUTS: Workout[] = useMemo(() => [...WORKOUTS, CORE_BALANCE_WORKOUT], []);
+  // Every planned workout, all styles: the player, resume, the split
+  // display, and the "Workouts for Phase {phase}" list all look a
+  // workout up here by id. Push / Pull / Legs and Upper / Lower live
+  // in their own arrays in data.ts, so they must be included here or
+  // a workout started from its style tab would have no player.
+  const ALL_WORKOUTS: Workout[] = useMemo(() => [...WORKOUTS, ...PPL_WORKOUTS, ...UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT], []);
   const active: Workout | undefined = useMemo(() => {
     const found = ALL_WORKOUTS.find((w) => w.id === activeId);
     if (found) return found;
@@ -926,10 +936,25 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     );
   }
 
-  // Workout list, split by phase: only the client's current phase
-  // shows up front. Other phases sit behind one Show more below.
-  // The muscle and equipment filters apply to both lists.
-  const filteredWorkouts = WORKOUTS.filter((w) => {
+  // "Workouts for Phase {phase}", style tabs (Derek, Nov 28, 2026):
+  // only the client's current phase, and only one style at a time.
+  // Every workout sits under exactly one style tab: Push / Pull /
+  // Legs days, Upper / Lower days, and the 15-minute track blocks
+  // each have their own tab; everything else is Full-body, including
+  // Your First Workout, the 60-minute workout, and the Core, Balance
+  // and Mobility day. The muscle and equipment filters from "Find a
+  // workout" still apply inside a tab. Other phases are not listed
+  // here at all: the old "Show more workouts" block is gone, so no
+  // later-phase workout is reachable from this section.
+  function styleOfWorkout(w: Workout): TrainingStyle {
+    if (/^p\d+(push|pull|legs)$/.test(w.id)) return 'ppl';
+    if (/^p\d+(upper|lower)-[ab]$/.test(w.id)) return 'upper-lower';
+    if (w.id.startsWith('track-block-')) return 'short';
+    return 'full-body';
+  }
+  const STYLE_TAB_ORDER: TrainingStyle[] = ['full-body', 'ppl', 'upper-lower', 'short'];
+  const phaseListWorkouts = ALL_WORKOUTS.filter((w) => {
+    if (w.phase !== phase) return false;
     const byMuscle = muscleFilter === 'all' || w.exercises.some((e) => filterGroupForExercise(e.name) === muscleFilter);
     const byEquip = equipFilter === 'all'
       ? true
@@ -938,8 +963,13 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         : w.exercises.some((e) => (exerciseNeeds(e) || '').includes(equipFilter));
     return byMuscle && byEquip;
   });
-  const currentPhaseWorkouts = filteredWorkouts.filter((w) => w.phase === phase);
-  const otherPhaseWorkouts = filteredWorkouts.filter((w) => w.phase !== phase);
+  const listStyles = TRAINING_STYLES
+    .filter((s) => phaseListWorkouts.some((w) => styleOfWorkout(w) === s.id))
+    .sort((a, b) => STYLE_TAB_ORDER.indexOf(a.id) - STYLE_TAB_ORDER.indexOf(b.id));
+  const effectiveListStyle = listStyle && listStyles.some((s) => s.id === listStyle) ? listStyle : null;
+  const shownListWorkouts = effectiveListStyle
+    ? phaseListWorkouts.filter((w) => styleOfWorkout(w) === effectiveListStyle)
+    : [];
   // One card for both lists, so the current-phase list and the
   // Show more list always show the same card.
   const workoutCard = (w: Workout) => {
@@ -1462,15 +1492,30 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           <strong>Workouts for Phase {phase}</strong>
           {workoutAttention && <AttentionBadge />}
         </summary>
-        {currentPhaseWorkouts.map(workoutCard)}
+        <p className="small">Pick a style to see its workouts. Only Phase {phase} workouts are shown here.</p>
+        <div className="row">
+          {listStyles.map((s) => (
+            <button
+              key={s.id}
+              onClick={() => setListStyle(effectiveListStyle === s.id ? null : s.id)}
+              style={effectiveListStyle === s.id
+                ? { background: '#124571', color: '#fff' }
+                : s.id === style
+                  ? { border: '2px solid #124571' }
+                  : {}}
+            >
+              {s.name}
+            </button>
+          ))}
+        </div>
+        {effectiveListStyle && (
+          <p className="small muted">{TRAINING_STYLES.find((s) => s.id === effectiveListStyle)?.blurb}</p>
+        )}
+        {!effectiveListStyle && (
+          <p className="small muted">No workouts shown until you pick a style above.</p>
+        )}
+        {shownListWorkouts.map(workoutCard)}
       </details>
-
-      {otherPhaseWorkouts.length > 0 && (
-        <details>
-          <summary>Show more workouts</summary>
-          {otherPhaseWorkouts.map(workoutCard)}
-        </details>
-      )}
 
       <details className="card">
         <summary>

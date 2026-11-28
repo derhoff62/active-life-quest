@@ -179,8 +179,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
     <div>
       {/* Collapse (Derek, Nov 28, 2026): "Your journey" (the map)
           starts closed like every other section, with a badge when
-          a boss round or retest needs doing. Combat stays open and
-          is not wrapped. */}
+          a boss round or retest needs doing. Combat starts closed too. */}
       <details>
         <summary>
           <strong>Your journey</strong>
@@ -195,7 +194,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
       </details>
 
       {/* Collapse (Derek, Nov 27, 2026): "Your road ahead" starts
-          collapsed behind Show more. Combat stays open; the map starts closed too (Nov 28, 2026). */}
+          collapsed behind Show more. Combat starts closed too (Nov 28, 2026). */}
       <details className="card">
         <summary>
           <strong>Show more: Your road ahead</strong>
@@ -207,8 +206,11 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
         {showMoreCycles && otherCycles.map((c) => cycleBlock(c))}
       </details>
 
-      <div className="card gold-frame" id="combat">
-        <h2>Combat {combatAttention && <AttentionBadge />}</h2>
+      <details className="card gold-frame" id="combat">
+        <summary>
+          <strong>Combat</strong>
+          {combatAttention && <AttentionBadge />}
+        </summary>
         {(() => {
           const earned = dailyAttacks(doc);
           const charge = powerCharge(doc);
@@ -283,7 +285,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
         <p className="small muted">Your class: {doc.guardian?.classId || 'not picked yet'}. {CLASSES.find((c) => c.id === doc.guardian?.classId)?.description || ''}</p>
         <button onClick={() => setShowAllBosses((v) => !v)}>{showAllBosses ? 'Hide boss rounds' : 'Show all boss rounds'}</button>
         {showAllBosses && otherBosses.map((r) => bossRow(r))}
-      </div>
+      </details>
 
 
       {/* Tier 3, item 26: the "Your guardian" card is deleted. It was
@@ -292,7 +294,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
           footer above and in the Armor vault. */}
 
       {/* Collapse (Derek, Nov 27, 2026): "The story" starts collapsed
-          behind Show more. Combat stays open; the map starts closed too (Nov 28, 2026). */}
+          behind Show more. Combat starts closed too (Nov 28, 2026). */}
       <details className="card">
         <summary>
           <strong>Show more: The story</strong>
@@ -334,7 +336,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
       </details>
 
       {/* Collapse (Derek, Nov 28, 2026): "How it all fits together"
-          starts collapsed behind Show more. Combat stays open; the map starts closed too (Nov 28, 2026). */}
+          starts collapsed behind Show more. Combat starts closed too (Nov 28, 2026). */}
       <details className="card">
         <summary>
           <strong>Show more: How it all fits together</strong>
