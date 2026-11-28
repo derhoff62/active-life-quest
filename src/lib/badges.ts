@@ -6,7 +6,7 @@
 // section badge of its own. The helper rules below (workout due,
 // retest due, weigh-in due, boss ready, and the rest) stay: the
 // section badges and the remaining notices still use them.
-import { ARMOR, BOSS_ROUNDS, CREATURES, SPELLS } from './data';
+import { ARMOR, BOSS_ROUNDS, CREATURES, GOAL_TYPES, SPELLS } from './data';
 import { RETEST_WEEKS } from './yearPlan';
 import {
   currentWeekForDoc,
@@ -104,7 +104,36 @@ const ALL_METRIC_KEYS: GoalMetricKey[] = [
 ];
 
 export function mainGoalType(doc: ProfileDoc): string | null {
-  return (doc.goals && doc.goals[0] && doc.goals[0].type) || null;
+  const g = doc.goals && doc.goals[0];
+  const raw = g ? String((g as { type?: unknown }).type || '') : '';
+  // The stored type is the source of truth when it is a known goal id.
+  if (raw && GOAL_TYPES.some((x) => x.id === raw)) return raw;
+  // Older accounts can hold a stored type that is not a known id (a
+  // legacy id, or the label saved in the type field). The label is
+  // stored alongside it, so resolve from the label before giving up:
+  // without this, goalMetricPlan falls through to the no-goal branch
+  // and Metrics offers all 10 metrics with Weight as the default,
+  // even though the goal label shows fine everywhere else.
+  const label = String((g as { label?: unknown })?.label || doc.mainGoal || '').trim().toLowerCase();
+  if (label) {
+    const byLabel = GOAL_TYPES.find((x) => x.label.toLowerCase() === label);
+    if (byLabel) return byLabel.id;
+  }
+  // Legacy ids that predate the current GOAL_TYPES list.
+  const alias: Record<string, string> = {
+    strength: 'stronger',
+    'get-stronger': 'stronger',
+    'get stronger': 'stronger',
+    'lose-weight': 'weight-loss',
+    'improve-balance': 'balance',
+    'improve-cardio': 'cardio',
+    'build-endurance': 'endurance',
+    'stay-consistent': 'consistency',
+    'sleep-better': 'sleep',
+  };
+  const hit = alias[raw.trim().toLowerCase()];
+  if (hit) return hit;
+  return null;
 }
 
 /** Metrics the client picked for an own-words goal, at most 2. */

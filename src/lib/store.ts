@@ -2,7 +2,7 @@
 // It is saved to the server (Neon profiles.data) when the API is available,
 // and always to localStorage so the app works offline and before deploy.
 import type { AssessmentResult, FindingId, GoalType } from './types';
-import { ARMOR, CES_TEMPLATES, CREATURES, CUSTOM_WORKOUT_ID, customGroupsForLog, splitGroupForFilterGroup } from './data';
+import { ARMOR, CES_TEMPLATES, CREATURES, CUSTOM_WORKOUT_ID, GOAL_TYPES, customGroupsForLog, splitGroupForFilterGroup } from './data';
 import type { SplitDay, TrainingStyle } from './data';
 import { HAIR_OPTIONS, SKIN_TONES } from './guardianOptions';
 
@@ -319,6 +319,24 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
     if (!Array.isArray((r as Record<string, unknown>)[f])) (out as unknown as Record<string, unknown>)[f] = [];
   }
   if (!Array.isArray((r as Record<string, unknown>).goalMetrics)) out.goalMetrics = [];
+  // Migrate stored goal types (Derek, Nov 28, 2026): an older account
+  // can hold a goal type that is not a current goal id, so every
+  // goal-gated read (Metrics, badges, notices) fell through to the
+  // no-goal branch even though the goal label showed fine. Resolve
+  // from the stored label and rewrite the type in place, so the stored
+  // doc is fixed once instead of worked around on every read.
+  for (const g of out.goals as Record<string, unknown>[]) {
+    if (!g || typeof g !== 'object') continue;
+    const t = typeof g.type === 'string' ? g.type : '';
+    if (t && GOAL_TYPES.some((x) => x.id === t)) continue;
+    const label = typeof g.label === 'string' ? g.label.trim().toLowerCase() : '';
+    const byLabel = label ? GOAL_TYPES.find((x) => x.label.toLowerCase() === label) : undefined;
+    if (byLabel) {
+      g.type = byLabel.id;
+    } else if (t.trim().toLowerCase() === 'strength') {
+      g.type = 'stronger';
+    }
+  }
   // First assessment saved before coach review existed has no status:
   // it was saved under the old instant-place system, so it counts as
   // approved. A status that is not one of the three known values is

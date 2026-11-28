@@ -1390,7 +1390,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                   key={s.id}
                   onClick={() => {
                     update((doc2) => { doc2.trainingStyle = s.id; });
-                    toast(`${s.name} picked. ${s.id === 'ppl' || s.id === 'upper-lower' ? 'Each muscle rests 2 to 3 days between sessions.' : s.id === 'short' ? '15 minutes a day, small dose.' : 'Take 1 to 2 rest days between strength days.'}`);
+                    toast(`${s.name} picked. ${s.id === 'ppl' || s.id === 'upper-lower' ? 'Each muscle rests 2 to 3 days between sessions.' : s.id === 'short' ? '15 minutes a day, 5 or 6 days a week. Shorter workouts mean more days a week.' : 'Take 1 to 2 rest days between strength days.'}`);
                   }}
                   style={style === s.id ? { background: '#124571', color: '#fff' } : {}}
                 >
@@ -1399,6 +1399,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               ))}
             </div>
             <p className="small muted">{TRAINING_STYLES.find((s) => s.id === style)?.blurb}</p>
+            {style === 'short' && <p className="small"><strong>Shorter workouts mean more days a week: short sessions run 5 or 6 days a week, while a 45 minute session needs 2 or 3 days a week.</strong></p>}
             {style === 'full-body' && <p className="small muted">Full-body trains the same muscles on back-to-back days. It is not offered at 6 days a week.</p>}
             {style === 'upper-lower' && <p className="small muted">Upper days work chest, back, shoulders, arms, and core. Lower days work legs, glutes, and core. Each muscle rests 2 to 3 days before its next session.</p>}
           </div>
@@ -1412,7 +1413,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             </p>
           );
         })}
-        <p className="small muted">{style === 'ppl' ? 'Each muscle rests 2 to 3 days between its sessions. Day 7 is a full rest day.' : style === 'short' ? 'Small daily dose. Day 7 is a full rest day. If you are sore or tired, take the day off instead.' : 'Take 1 to 2 rest days between strength days. The other days are active rest days.'}</p>
+        <p className="small muted">{style === 'ppl' ? 'Each muscle rests 2 to 3 days between its sessions. Day 7 is a full rest day.' : style === 'short' ? 'Small daily dose, 5 or 6 days a week. Shorter workouts mean more days a week. Day 7 is a full rest day. If you are sore or tired, take the day off instead.' : 'Take 1 to 2 rest days between strength days. The other days are active rest days.'}</p>
       </details>
 
       <details className="card">

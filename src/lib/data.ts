@@ -984,7 +984,7 @@ export const WORKOUTS: Workout[] = [  {
     phase: 1,
     day: '15-minute track',
     minutes: 15,
-    note: 'The short track for busy days. About 15 minutes, start to finish. Do one block, or stack blocks when you have more time.',
+    note: 'The short track for busy days. About 15 minutes, start to finish. Shorter workouts need more days a week to hit the same weekly total. Do one block, or stack blocks when you have more time.',
     exercises: [
       e('goblet-squat', 'Dumbbell Goblet Squat', 2, '12 reps', 45,
         ['Hold one dumbbell at your chest.', 'Sit back and down, chest up.', 'Push through your whole foot to stand.'],
@@ -1014,7 +1014,7 @@ export const WORKOUTS: Workout[] = [  {
     phase: 1,
     day: '15-minute track',
     minutes: 15,
-    note: 'The short track for busy days. About 15 minutes, start to finish. Do one block, or stack blocks when you have more time.',
+    note: 'The short track for busy days. About 15 minutes, start to finish. Shorter workouts need more days a week to hit the same weekly total. Do one block, or stack blocks when you have more time.',
     exercises: [
       e('split-squat', 'Split Squat', 2, '12 reps each leg', 45,
         ['Take a long step forward.', 'Lower straight down.', 'Push through your front foot to stand.'],
@@ -1044,7 +1044,7 @@ export const WORKOUTS: Workout[] = [  {
     phase: 1,
     day: '15-minute track',
     minutes: 20,
-    note: 'Circuit block. No rest inside a round, 3 minutes of rest between rounds. About 20 minutes for 3 rounds.',
+    note: 'Circuit block. No rest inside a round, 3 minutes of rest between rounds. About 20 minutes for 3 rounds. Shorter workouts need more days a week to hit the same weekly total.',
     exercises: [
       e('goblet-squat', 'Dumbbell Goblet Squat', 3, '12 reps', 0,
         ['Hold one dumbbell at your chest.', 'Sit back and down, chest up.', 'Push through your whole foot to stand.'],
@@ -1136,7 +1136,7 @@ export type TrainingStyle = 'full-body' | 'ppl' | 'short' | 'upper-lower';
 export const TRAINING_STYLES: { id: TrainingStyle; name: string; blurb: string }[] = [
   { id: 'upper-lower', name: 'Upper / Lower', blurb: 'Upper days work chest, back, shoulders, arms, and core. Lower days work legs, glutes, and core. Each muscle rests 2 to 3 days before its next session. Day 7 is a full rest day.' },
   { id: 'ppl', name: 'Push / Pull / Legs', blurb: 'One muscle group a day, each group twice a week. Each muscle rests 2 to 3 days before its next session. Day 7 is a full rest day.' },
-  { id: 'short', name: 'Short daily sessions', blurb: '15 minutes a day, small dose, not a full strength session. Day 7 is a full rest day. If you are sore or tired, take the day off instead.' },
+  { id: 'short', name: 'Short daily sessions', blurb: '15 minutes a day, 5 or 6 days a week. Shorter workouts mean more days a week, so you still hit the same weekly total. Small dose, not a full strength session. Day 7 is a full rest day. If you are sore or tired, take the day off instead.' },
   { id: 'full-body', name: 'Full-body A/B', blurb: 'The same muscles every strength day, so take 1 to 2 rest days between strength days. Not offered at 6 days a week.' },
 ];
 

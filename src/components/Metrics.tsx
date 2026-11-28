@@ -153,6 +153,19 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
   // an own-words goal with nothing picked, shows everything as before.
   const plan = goalMetricPlan(doc);
   const [metric, setMetric] = useState<MetricKey>(plan.core[0] ?? plan.optional[0] ?? 'weight');
+  // The picked metric is state, so it only initialises once. If the
+  // component mounts before the profile loads (no goal yet, default
+  // Weight) or the goal changes, the default would stay stuck on
+  // Weight even though the goal's first core metric is now Strength
+  // or Sleep. Reset to the goal's first core metric whenever the
+  // resolved goal type changes. A tap the client makes is kept until
+  // the goal itself changes.
+  const goalType = mainGoalType(doc);
+  const [metricGoal, setMetricGoal] = useState<string | null>(goalType);
+  if (metricGoal !== goalType) {
+    setMetricGoal(goalType);
+    setMetric(plan.core[0] ?? plan.optional[0] ?? 'weight');
+  }
   // The picked metric may stop being offered if the goal changes, so
   // the view falls back to the goal's first core metric.
   const effectiveMetric: MetricKey = plan.core.includes(metric) || plan.optional.includes(metric)
