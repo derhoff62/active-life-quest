@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Ctx } from '../App';
 import { CREATURES, STORY, SPELLS, CLASSES, BOSS_ROUNDS } from '../lib/data';
 import { YEAR_CYCLES, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
-import { phaseForDoc, levelForXp, metCompanionIds, currentWeekForDoc, dailyAttacks, powerCharge, powerCharged, rollDamage, damageRange, todayDayKey, DAILY_UNLOCK_LEVELS, lockedDailyThings } from '../lib/store';
+import { phaseForDoc, levelForXp, metCompanionIds, currentWeekForDoc, dailyAttacks, powerCharge, powerCharged, powerChargeUsedToday, rollDamage, damageRange, todayDayKey, DAILY_UNLOCK_LEVELS, lockedDailyThings } from '../lib/store';
 import JourneyMap from './JourneyMap';
 import CompanionAvatar, { BossAvatar } from './CompanionAvatar';
 import BackToTop from './BackToTop';
@@ -190,7 +190,6 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
 
       <div className="card gold-frame" id="combat">
         <h2>Combat</h2>
-        <p>A boss round is a practice fight at the end of a land, at Weeks 4, 8, and 12 of every cycle, plus a review round when you get there. You attack with your class spells, and each spell costs mana. Win the round, do the retest, and the next land opens. Bosses are challenges you beat, not friends.</p>
         {(() => {
           const earned = dailyAttacks(doc);
           const charge = powerCharge(doc);
@@ -200,17 +199,22 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
           const earnedText = earned.total > 0
             ? `You earned ${earned.total} attack${earned.total === 1 ? '' : 's'} today from ${earned.items.map((i) => i.label).join(', ')}.`
             : 'Log a check-in, sleep, cardio, a balance hold, a daily quest, a rest day, or a workout to earn attacks today.';
-          // Tier 3, item 23: the mana, attacks-earned, charge, and
-          // lock status used to be three paragraphs. They are now
-          // two short lines. All wording kept: mana and daily refill,
-          // attacks earned today, Power Strike charge meter and its
-          // Level lock, and every other daily level lock. Damage
-          // still varies a little each time, and spells still never
-          // block a workout, quest, check-in, or retest.
+          // Combat cut (Derek, Nov 28, 2026): the Combat explainer is
+          // exactly two lines. Line 1 is the boss round, the spells
+          // with their mana costs and damage ranges, and the mana pool.
+          // Line 2 is attacks earned today, the Power Strike charge
+          // meter with its Level lock, and every other daily level
+          // lock. Damage still varies a little each time, and spells
+          // still never block a workout, quest, check-in, or retest.
+          // Power Strike is named in line 1 at every level because
+          // the charge meter in line 2 already talks about it.
+          const spellList = SPELLS.filter((s) => s.id === 'second-wind' || mySpells.some((m) => m.id === s.id))
+            .map((s) => `${s.name} (${s.cost} mana, ${damageRange(s.damage)} damage)`)
+            .join(', ');
           return (
             <>
-              <p className="small muted">Mana: {doc.mana}/10, refills daily. {earnedText} Damage varies a little each time. Spells never block a workout, quest, check-in, or retest.</p>
-              <p className="small"><strong>{chargeOpen ? `Power Strike charge: ${charge} of 5.` : `Power Strike charge unlocks at Level ${DAILY_UNLOCK_LEVELS.charge}.`}</strong> {chargeOpen ? (charged ? 'Power Strike is charged, free to use once.' : 'Each daily thing adds charge. At 5, Power Strike costs no mana.') : 'Daily things still earn attacks and mana. They just do not fill a charge meter yet.'}{locked.length > 0 ? ` ${locked.map((t) => `${t.label} unlocks at Level ${t.level}`).join('. ')}.` : ''}</p>
+              <p>A boss round is a practice fight at the end of a land, at Weeks 4, 8, and 12 of every cycle, plus a review round when you get there. Win the round, do the retest, and the next land opens. Attack with your class spells: {spellList}. Mana: {doc.mana}/10, refills daily. Damage varies a little each time.</p>
+              <p className="small"><strong>{chargeOpen ? `Power Strike charge: ${charge} of 5.` : `Power Strike charge unlocks at Level ${DAILY_UNLOCK_LEVELS.charge}.`}</strong> {earnedText} {chargeOpen ? (charged ? 'Power Strike is charged, free to use once.' : charge === 5 && powerChargeUsedToday(doc) >= 1 ? 'The free hit is used for today. The meter keeps filling.' : 'Each daily thing adds charge. At 5, Power Strike costs no mana.') : 'Daily things still earn attacks and mana. They just do not fill a charge meter yet.'}{locked.length > 0 ? ` ${locked.map((t) => `${t.label} unlocks at Level ${t.level}`).join('. ')}.` : ''} Spells never block a workout, quest, check-in, or retest.</p>
             </>
           );
         })()}

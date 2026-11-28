@@ -140,9 +140,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       // so "rest logged today" reads the local day, not the UTC date.
       d.quests.push({ id: `q${Date.now()}`, date: workoutDateIso(todayDayKey()), kind: 'rest-day' });
       d.xp += xp;
+      // Rest day adds +1 mana, like cardio, balance, and quest,
+      // capped at 10. Its attack is counted in dailyAttacks.
+      d.mana = Math.min(10, d.mana + 1);
     });
-    setNotice(`Rest day logged. +${xp} XP.${names.length ? ` Includes +5 XP from ${names.join(' and ')}.` : ''}`);
-    toast(`Rest day logged. +${xp} XP.`);
+    setNotice(`Rest day logged. +${xp} XP. Mana +1.${names.length ? ` Includes +5 XP from ${names.join(' and ')}.` : ''}`);
+    toast(`Rest day logged. +${xp} XP. Mana +1.`);
   }
 
   const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
@@ -932,11 +935,13 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               const opt = customOptions.find((o) => o.id === row.exerciseId);
               const used = new Set(customRows.map((r) => r.exerciseId));
               const last = lastTimeFor(doc, row.exerciseId);
-              // Search filters the picker by name as they type. The move
-              // already picked on this row always stays in the list, even
-              // when it does not match the search text.
+              // Search is filter-only: typing filters the list, it never
+              // changes the picked move. The move already picked on this
+              // row always stays in the list, even when it does not match
+              // the search text. Nothing is selected until the user taps
+              // a move in the picker.
               const q = (customSearch[row.key] || '').trim().toLowerCase();
-              const visibleOptions = customOptions.filter((o) => (o.id === row.exerciseId || !used.has(o.id)) && (!q || o.name.toLowerCase().includes(q)));
+              const visibleOptions = customOptions.filter((o) => o.id === row.exerciseId || (!used.has(o.id) && (!q || o.name.toLowerCase().includes(q))));
               return (
                 <div key={row.key} style={{ borderTop: '1px solid #d7e3ee', padding: '8px 0' }}>
                   <div>
@@ -961,6 +966,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                           setCustomRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, exerciseId: e.target.value, rest: String(next?.restSec ?? 60) } : r)));
                         }}
                       >
+                        <option value="" disabled>Pick a move</option>
                         {visibleOptions.map((o) => (
                           <option key={o.id} value={o.id}>{o.name}</option>
                         ))}

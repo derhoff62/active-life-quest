@@ -156,7 +156,8 @@ export interface ProfileDoc {
   // Protein meals logged (see ProteinMealEntry above) and the Power
   // Strike charge meter: how many charged hits were used on a day, so
   // the meter can be worked out from today's daily things without
-  // storing a separate count that could drift.
+  // storing a separate count that could drift. Only one charged hit
+  // is free per day (see powerCharged), so this count also caps it.
   proteinMeals: ProteinMealEntry[];
   powerChargeUsed: number;
   powerChargeUsedDay: string;
@@ -780,11 +781,9 @@ export interface DailyAttack {
  * meal (up to 4). The balance quest counts as the quest, not as the
  * balance hold, so one action never earns twice. Mana already granted
  * at the log (check-in, sleep, workout) IS that thing's attack;
- * cardio, balance, quest, water, walk, stretch, and protein add their
- * +1 mana at their own log, capped at 10. The rest-day log is the one
- * exception: its attack counts here and toward the charge meter, but
- * no mana is added at its log, because that log lives in Workouts and
- * this build does not touch that file. */
+ * cardio, balance, quest, water, walk, stretch, protein, and rest day
+ * add their +1 mana at their own log, capped at 10. The rest-day
+ * grant lives in Workouts (logRestDay), like the other logs. */
 export function dailyAttacks(doc: ProfileDoc): { items: DailyAttack[]; total: number } {
   const today = todayDayKey();
   const items: DailyAttack[] = [];
@@ -829,21 +828,34 @@ export function dailyAttacks(doc: ProfileDoc): { items: DailyAttack[]; total: nu
   return { items, total: items.reduce((s, i) => s + i.attacks, 0) };
 }
 
+/** Charged hits used today, 0 on any other day. The day key keeps
+ * the count from carrying over: a hit used yesterday never blocks
+ * a free hit today. */
+export function powerChargeUsedToday(doc: ProfileDoc): number {
+  return doc.powerChargeUsedDay === todayDayKey() ? doc.powerChargeUsed || 0 : 0;
+}
+
 /** Power Strike charge, 0 to 5, filled by today's daily attacks.
  * It is worked out from the attacks earned today minus 5 per charged
  * hit already used today, so after a charged hit the meter starts
- * again at 0 and fills from the next daily thing. The charge meter
+ * again at 0 and fills from the next daily thing. The meter keeps
+ * showing charges earned after a hit is used. The charge meter
  * unlocks at Level 4: below that it stays at 0, and daily things
  * still earn mana and attacks, they just do not fill a charge meter. */
 export function powerCharge(doc: ProfileDoc): number {
   if (levelForXp(doc.xp) < DAILY_UNLOCK_LEVELS.charge) return 0;
-  const usedToday = doc.powerChargeUsedDay === todayDayKey() ? doc.powerChargeUsed || 0 : 0;
+  const usedToday = powerChargeUsedToday(doc);
   return Math.max(0, Math.min(5, dailyAttacks(doc).total - 5 * usedToday));
 }
 
-/** True when the charge meter is full and Power Strike is free. */
+/** True when the charge meter is full and Power Strike is free.
+ * One charged hit per day (Derek, Nov 28, 2026): once a free
+ * charged hit is used today, no second one is free that day, even
+ * if the meter refills from more daily things. The meter still
+ * shows the refill (see powerCharge), but this stays false until
+ * tomorrow. */
 export function powerCharged(doc: ProfileDoc): boolean {
-  return powerCharge(doc) >= 5;
+  return powerChargeUsedToday(doc) < 1 && powerCharge(doc) >= 5;
 }
 
 /** Protein meals logged today, in meal order. */
