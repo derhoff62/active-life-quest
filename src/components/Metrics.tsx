@@ -10,6 +10,7 @@
 import { useState } from 'react';
 import type { ProfileDoc } from '../lib/store';
 import { metCompanionIds, cardioCreditMinutes, loggedToday, lastLoggedLabel, DAILY_UNLOCK_LEVELS, dailyUnlocked } from '../lib/store';
+import { goalMetricPlan, goalMetricsForDoc, mainGoalType } from '../lib/badges';
 
 type MetricKey =
   | 'weight' | 'waist' | 'chest' | 'hips' | 'arms' | 'thighs'
@@ -146,7 +147,24 @@ interface MetricsProps {
 
 export default function Metrics({ doc, update, toast }: MetricsProps) {
   const readOnly = !update || !toast;
-  const [metric, setMetric] = useState<MetricKey>('weight');
+  // Goal-aware metrics (Derek, Nov 28, 2026): only the metrics that
+  // matter for the client's main goal are offered. Core first, optional
+  // behind Show more, hidden not offered at all. No goal set yet, or
+  // an own-words goal with nothing picked, shows everything as before.
+  const plan = goalMetricPlan(doc);
+  const [metric, setMetric] = useState<MetricKey>(plan.core[0] ?? plan.optional[0] ?? 'weight');
+  // The picked metric may stop being offered if the goal changes, so
+  // the view falls back to the goal's first core metric.
+  const effectiveMetric: MetricKey = plan.core.includes(metric) || plan.optional.includes(metric)
+    ? metric
+    : (plan.core[0] ?? plan.optional[0] ?? 'weight');
+  // Body fields offered in the log form: core and optional only, so a
+  // hidden measurement can never be logged from here.
+  const visibleBodyFields = BODY_FIELDS.filter((f) => plan.core.includes(f.key) || plan.optional.includes(f.key));
+  const isOwnWords = mainGoalType(doc) === 'own-words';
+  const pickedGoalMetrics = goalMetricsForDoc(doc);
+  const [pickMetrics, setPickMetrics] = useState<string[]>([]);
+  const [showMetricPick, setShowMetricPick] = useState(false);
   const [exercise, setExercise] = useState('');
   const [measure, setMeasure] = useState<Record<string, string>>({});
   const [clothes, setClothes] = useState('');
@@ -162,19 +180,19 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
 
   const exercises = [...new Set((doc.prs || []).map((p) => p.exercise))].sort();
   const pickedExercise = exercise || exercises[0] || '';
-  const points = metricSeries(doc, metric, pickedExercise);
-  const meta = METRICS.find((m) => m.key === metric)!;
+  const points = metricSeries(doc, effectiveMetric, pickedExercise);
+  const meta = METRICS.find((m) => m.key === effectiveMetric)!;
   const latest = points.length ? points[points.length - 1] : null;
   const first = points.length ? points[0] : null;
   const change = latest && first && points.length >= 2 ? latest.value - first.value : null;
-  const cardioWeek = metric === 'cardio'
+  const cardioWeek = effectiveMetric === 'cardio'
     ? (doc.cardio || [])
       .filter((c) => Date.now() - new Date(String(c.date)).getTime() < 7 * 24 * 60 * 60 * 1000)
       .reduce((s, c) => s + cardioCreditMinutes(c as { minutes?: unknown; zone?: unknown }), 0)
     : null;
   const cardioTotal = (doc.cardio || [])
     .reduce((s, c) => s + cardioCreditMinutes(c as { minutes?: unknown; zone?: unknown }), 0);
-  const stepsWeek = metric === 'steps'
+  const stepsWeek = effectiveMetric === 'steps'
     ? (doc.steps || [])
       .filter((s) => Date.now() - new Date(String(s.date)).getTime() < 7 * 24 * 60 * 60 * 1000)
       .reduce((t, s) => t + Number((s as { steps?: number }).steps || 0), 0)
@@ -202,7 +220,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
   function logMeasurement() {
     if (!update || !toast || measureBusy) return;
     const filled: Record<string, string> = {};
-    for (const f of BODY_FIELDS) {
+    for (const f of visibleBodyFields) {
       const raw = (measure[f.key] || '').trim();
       if (!raw) continue;
       const n = Number(raw);
@@ -255,7 +273,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
     toast('Weigh-in logged.');
   }
 
-  const isBody = BODY_FIELDS.some((f) => f.key === metric);
+  const isBody = BODY_FIELDS.some((f) => f.key === effectiveMetric);
 
   return (
     <div className="card">
@@ -263,20 +281,87 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
         Do not live on the scale. Weight swings a few pounds day to day with water, food, and sleep, and muscle gain can hide fat loss.
         Track measurements, photos, how clothes fit, and strength first. Pick one metric at a time.
       </p>
+      {doc.goals.length > 0 && (
+        <p className="small muted">Shown for your goal: <strong>{doc.goals[0].label}</strong>. These are the metrics that matter for it. The rest are optional or not shown.</p>
+      )}
+      {plan.coreNote && <p className="small">{plan.coreNote}</p>}
+      {isOwnWords && !readOnly && (pickedGoalMetrics.length === 0 || showMetricPick) && (
+        <div style={{ marginTop: 10 }}>
+          <p><strong>Pick 1 or 2 metrics that matter for your goal.</strong></p>
+          {METRICS.map((m) => {
+            const checked = pickMetrics.includes(m.key);
+            const atMax = pickMetrics.length >= 2 && !checked;
+            return (
+              <label key={m.key} style={{ display: 'block', margin: '4px 0' }}>
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={atMax}
+                  onChange={() => setPickMetrics((prev) => checked ? prev.filter((k) => k !== m.key) : [...prev, m.key])}
+                />{' '}
+                {m.label}
+              </label>
+            );
+          })}
+          <button
+            className="primary"
+            style={{ marginTop: 8 }}
+            disabled={pickMetrics.length === 0}
+            onClick={() => {
+              if (!update || !toast) return;
+              const picked = pickMetrics.slice(0, 2);
+              update((d) => { d.goalMetrics = picked; });
+              setShowMetricPick(false);
+              setMetric(picked[0] as MetricKey);
+              toast('Metrics picked for your goal.');
+            }}
+          >
+            Save my metrics
+          </button>
+        </div>
+      )}
+      {isOwnWords && pickedGoalMetrics.length > 0 && !showMetricPick && !readOnly && (
+        <p className="small muted">
+          Tracking {pickedGoalMetrics.map((k) => METRICS.find((m) => m.key === k)?.label).join(' and ')} for your goal.{' '}
+          <button
+            onClick={() => { setPickMetrics(pickedGoalMetrics); setShowMetricPick(true); }}
+          >
+            Change
+          </button>
+        </p>
+      )}
       <div className="row" role="group" aria-label="Pick a metric">
-        {METRICS.map((m) => (
+        {METRICS.filter((m) => plan.core.includes(m.key)).map((m) => (
           <button
             key={m.key}
             type="button"
             onClick={() => setMetric(m.key)}
-            style={metric === m.key ? { background: '#124571', color: '#fff' } : {}}
+            style={effectiveMetric === m.key ? { background: '#124571', color: '#fff' } : {}}
           >
             {m.label}
           </button>
         ))}
       </div>
+      {plan.optional.length > 0 && (
+        <details style={{ marginTop: 8 }}>
+          <summary>Show more metrics (optional)</summary>
+          <div className="row" role="group" aria-label="More metrics, optional" style={{ marginTop: 8 }}>
+            {METRICS.filter((m) => plan.optional.includes(m.key)).map((m) => (
+              <button
+                key={m.key}
+                type="button"
+                onClick={() => setMetric(m.key)}
+                style={effectiveMetric === m.key ? { background: '#124571', color: '#fff' } : {}}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <p className="small muted">Optional. No reminder for these, log them only if you want to.</p>
+        </details>
+      )}
 
-      {metric === 'strength' && exercises.length > 0 && (
+      {effectiveMetric === 'strength' && exercises.length > 0 && (
         <div style={{ marginTop: 10 }}>
           <label htmlFor="metric-exercise">Which lift?</label>
           <select id="metric-exercise" value={pickedExercise} onChange={(e) => setExercise(e.target.value)}>
@@ -288,12 +373,12 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
       <div style={{ marginTop: 10 }}>
         {points.length === 0 ? (
           <p className="muted">
-            {metric === 'weight' && 'No weigh-ins yet. Log one below, once a week, same day and time.'}
+            {effectiveMetric === 'weight' && 'No weigh-ins yet. Log one below, once a week, same day and time.'}
             {isBody && 'No measurements for this one yet. Log one below.'}
-            {metric === 'strength' && 'No personal records yet. Log a heavier weight or more reps than last time in a workout and it shows here.'}
-            {metric === 'sleep' && 'No sleep logged yet. Log it in the Sleep tab.'}
-            {metric === 'steps' && 'No steps logged yet. Log them below.'}
-            {metric === 'cardio' && 'No cardio logged yet. Log it in the Cardio tab. Target 150 to 300 minutes a week, Zone 2.'}
+            {effectiveMetric === 'strength' && 'No personal records yet. Log a heavier weight or more reps than last time in a workout and it shows here.'}
+            {effectiveMetric === 'sleep' && 'No sleep logged yet. Log it in the Sleep tab.'}
+            {effectiveMetric === 'steps' && 'No steps logged yet. Log them below.'}
+            {effectiveMetric === 'cardio' && 'No cardio logged yet. Log it in the Cardio tab. Target 150 to 300 minutes a week, Zone 2.'}
           </p>
         ) : (
           <>
@@ -303,9 +388,9 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
                 <> · Change since first: {change > 0 ? '+' : ''}{change} {meta.unit} (first {first!.label}, {fmtDate(first!.date)})</>
               )}
             </p>
-            {metric === 'weight' && <p className="small muted">Only the trend over weeks matters, not one weigh-in.</p>}
-            {metric === 'cardio' && cardioWeek !== null && <p className="small">Last 7 days: {cardioWeek} minutes of the 150 to 300 target. Total logged: {cardioTotal} minutes.</p>}
-            {metric === 'steps' && stepsWeek !== null && <p className="small">Last 7 days: {stepsWeek.toLocaleString()} steps.</p>}
+            {effectiveMetric === 'weight' && <p className="small muted">Only the trend over weeks matters, not one weigh-in.</p>}
+            {effectiveMetric === 'cardio' && cardioWeek !== null && <p className="small">Last 7 days: {cardioWeek} minutes of the 150 to 300 target. Total logged: {cardioTotal} minutes.</p>}
+            {effectiveMetric === 'steps' && stepsWeek !== null && <p className="small">Last 7 days: {stepsWeek.toLocaleString()} steps.</p>}
             <TrendChart points={points} unit={meta.unit} />
             <p className="small muted">{points.length} {points.length === 1 ? 'entry' : 'entries'} logged.</p>
             {points.slice(-5).reverse().map((p, i) => (
@@ -320,7 +405,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
           <h4 style={{ margin: '0 0 6px' }}>Log measurements (inches, optional)</h4>
           <p className="small muted">Log them together, once a week if you like. Leave any blank you do not want to track.</p>
           <div className="grid2">
-            {BODY_FIELDS.map((f) => (
+            {visibleBodyFields.map((f) => (
               <div key={f.key}>
                 <label htmlFor={`metric-${f.key}`}>{f.label} (in)</label>
                 <input
@@ -342,7 +427,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
         </div>
       )}
 
-      {!readOnly && metric === 'weight' && (
+      {!readOnly && effectiveMetric === 'weight' && (
         <div id="weigh-in" style={{ marginTop: 12 }}>
           <label htmlFor="metric-weigh">Once-a-week weigh-in (lb, same day and time)</label>
           {(() => {
@@ -355,13 +440,13 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
         </div>
       )}
 
-      {!readOnly && metric === 'strength' && (
+      {!readOnly && effectiveMetric === 'strength' && (
         <p className="small muted" style={{ marginTop: 12 }}>Personal records are recorded when you finish a workout. Log a heavier weight or more reps than last time and it counts here.</p>
       )}
-      {!readOnly && metric === 'sleep' && (
+      {!readOnly && effectiveMetric === 'sleep' && (
         <p className="small muted" style={{ marginTop: 12 }}>Sleep is logged in the Sleep tab.</p>
       )}
-      {!readOnly && metric === 'steps' && (
+      {!readOnly && effectiveMetric === 'steps' && (
         <div style={{ marginTop: 12 }}>
           <h4 style={{ margin: '0 0 6px' }}>Steps (optional)</h4>
           <p className="small muted">Steps are optional. Log today's count if you track them.{dailyUnlocked(doc, 'walk') ? '' : ` Walk attacks unlock at Level ${DAILY_UNLOCK_LEVELS.walk}.`}</p>
@@ -374,7 +459,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
           </div>
         </div>
       )}
-      {!readOnly && metric === 'cardio' && (
+      {!readOnly && effectiveMetric === 'cardio' && (
         <p className="small muted" style={{ marginTop: 12 }}>Log cardio in the Cardio tab. It shows up here. Target 150 to 300 minutes a week, Zone 2, easy enough to talk. High intensity counts double automatically when you log it as HIIT.</p>
       )}
 

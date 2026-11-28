@@ -6,7 +6,7 @@ import Community from './Community';
 import { GOAL_TYPES, BADGES } from '../lib/data';
 import { cycleForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
 import { levelForXp, titleForLevel, daysInMonthSet, streakDaysForDoc, currentWeekForDoc, cardioCreditedSum, latestWorkout, assessmentPending } from '../lib/store';
-import { retestDue, weighInDue } from '../lib/badges';
+import { retestDue, weighInDue, mainGoalType } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
 import BackToTop from './BackToTop';
 
@@ -211,6 +211,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
       <details className="card">
         <summary>Progress photos (optional)</summary>
         <p className="small muted">Private photos, only you and Derek see them. Same day and time each week works best. Only with your okay first, and only if you turned social permission on in the assessment.</p>
+        {mainGoalType(doc) === 'weight-loss' && <p className="small">For your goal, a weekly photo can show change the scale misses.</p>}
         <label>
           <input
             type="file"

@@ -135,6 +135,9 @@ export interface ProfileDoc {
   body: { sex: string; heightIn: number | null; weightLb: number | null; goalWeightLb: number | null; age: number | null; activity: string };
   equipment: string[];
   goals: { type: GoalType; label: string; why: string; started: string }[];
+  // Metrics picked for an own-words goal, at most 2 metric keys
+  // (Derek, Nov 28, 2026). Empty until the client picks in Metrics.
+  goalMetrics?: string[];
   mainGoal: string;
   xp: number;
   level: number;
@@ -229,6 +232,7 @@ export function defaultProfile(email = '', displayName = ''): ProfileDoc {
     body: { sex: '', heightIn: null, weightLb: null, goalWeightLb: null, age: null, activity: '' },
     equipment: [],
     goals: [],
+    goalMetrics: [],
     mainGoal: '',
     xp: 0,
     level: 1,
@@ -314,6 +318,7 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
   for (const f of arrFields) {
     if (!Array.isArray((r as Record<string, unknown>)[f])) (out as unknown as Record<string, unknown>)[f] = [];
   }
+  if (!Array.isArray((r as Record<string, unknown>).goalMetrics)) out.goalMetrics = [];
   // First assessment saved before coach review existed has no status:
   // it was saved under the old instant-place system, so it counts as
   // approved. A status that is not one of the three known values is

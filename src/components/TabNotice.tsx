@@ -1,8 +1,10 @@
-// The "what needs doing" notice at the top of a tab: what the gold badge
-// on that tab means, in plain words, with a button that takes you to the
-// thing to do. Only renders when the tab has a badge; it disappears the
-// moment the thing is done, because the notice is recomputed from the
-// profile on every render.
+// A notice at the top of a tab, in plain words, with a button that
+// takes you to the thing to do. Only two notices remain (Nov 28,
+// 2026, Derek: keep only the "Needs you" badge): Week 13 ready to
+// pick, and unread messages for Derek in Coach. Everything else the
+// banner used to repeat is now signalled only by the "Needs you"
+// badge on its section. It disappears the moment the thing is done,
+// because the notice is recomputed from the profile on every render.
 import type { NoticeAction, TabNotice } from '../lib/tabNotices';
 
 export default function TabNoticeCard({

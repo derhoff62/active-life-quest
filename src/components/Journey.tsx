@@ -185,7 +185,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
           <strong>Your journey</strong>
           {mapAttention && <AttentionBadge />}
         </summary>
-      <div className="card gold-frame">
+      <div className="card">
         <p><strong>Next: {nextRetestLabel(journeyNextRetest)} {nextBossLabel(journeyNextBoss)}</strong></p>
         <JourneyMap currentWeek={currentWeekForDoc(doc)} met={met} bossHp={doc.bossHp || {}} />
         <p className="small muted">Boss rounds at Weeks 4, 8, and 12 of every cycle, plus a review round at the end of the road. Win the round with your class moves and mana, then do the retest to open the next land. The map above shows the first stretch, Weeks 1 to 12. The road continues below.</p>
@@ -206,7 +206,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
         {showMoreCycles && otherCycles.map((c) => cycleBlock(c))}
       </details>
 
-      <details className="card gold-frame" id="combat">
+      <details className="card" id="combat">
         <summary>
           <strong>Combat</strong>
           {combatAttention && <AttentionBadge />}

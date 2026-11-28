@@ -7,6 +7,7 @@
 import { useState } from 'react';
 import type { Ctx } from '../App';
 import { metCompanionIds, loggedToday, recoveryScore, lastLoggedLabel } from '../lib/store';
+import { sleepIsCoreForGoal } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
 import { metricSeries, TrendChart } from './Metrics';
 
@@ -109,8 +110,10 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
 
   return (
     <div>
-      <div className="card">
-        <h2>Sleep and recovery</h2>
+      {/* Collapse (Derek, Nov 28, 2026): the intro starts closed,
+          like every other section in this tab. */}
+      <details className="card">
+        <summary>Sleep and recovery</summary>
         <p>Recovery is part of training. The gym gives the stimulus, recovery builds on it.</p>
         <p>
           Recovery score from your last check-in: {lastCheckin ? `${rec}/100` : 'not set yet, log your first check-in on Today'}. Sleep 40, aches 25, energy 25, rest rhythm 10.
@@ -120,12 +123,14 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
         {!lastCheckin && (
           <button onClick={() => go('today')}>Log today&apos;s check-in on Today</button>
         )}
-      </div>
+      </details>
 
       {/* Collapse (Derek, Nov 28, 2026): the log form starts closed,
           with a badge when sleep is not logged today. */}
       <details className="card" id="log-sleep">
-        <summary>Log sleep {!loggedToday(doc.sleep) && <AttentionBadge />}</summary>
+        {/* Goal-aware (Derek, Nov 28, 2026): the sleep badge only
+            fires for Sleep and recover better, or when no goal is set. */}
+        <summary>Log sleep {sleepIsCoreForGoal(doc) && !loggedToday(doc.sleep) && <AttentionBadge />}</summary>
         {loggedToday(doc.sleep) ? (
           <div>
             <p className="small ok">Sleep logged today. Log again tomorrow morning.</p>

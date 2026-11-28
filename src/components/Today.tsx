@@ -8,7 +8,7 @@ import { cycleForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLa
 import type { AssessmentVideo } from '../lib/store';
 import GuardianAvatar from './GuardianAvatar';
 import AttentionBadge from './AttentionBadge';
-import { retestDue, unreadCount } from '../lib/badges';
+import { retestDue, unreadCount, mainGoalType } from '../lib/badges';
 import GuardianEmote, { EMOTES } from './GuardianEmote';
 import Faq from './Faq';
 import { autoMood } from '../lib/mood';
@@ -138,6 +138,13 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   const heroAttention = assessmentPending(doc) || pendingRetests(doc).length > 0 || retestDue(doc) || !loggedToday(doc.checkins);
   const checkinAttention = !loggedToday(doc.checkins);
   const balanceDoneToday = loggedToday(doc.quests, 'balance-quest');
+  // Goal-aware (Derek, Nov 28, 2026): the daily balance quest badge
+  // only fires for balance / move-better goals, or when no goal is
+  // set yet. Other goals never name balance, so no badge for them.
+  // The quest itself, its XP/mana, and the retest balance
+  // measurement are unchanged.
+  const balanceGoal = mainGoalType(doc);
+  const balanceAttention = !balanceDoneToday && (!balanceGoal || balanceGoal === 'balance' || balanceGoal === 'move-better');
   const stretchDoneToday = loggedToday(doc.quests, 'stretch-quest');
   // Stretch only signals when it can actually be done: below its
   // unlock level the button is disabled, so a badge would point at
@@ -264,7 +271,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           The hero is a section too, so it starts closed and carries a
           badge when the assessment or a retest is waiting, or the
           check-in is not done today. */}
-      <details className="card gold-frame guardian-hero">
+      <details className="card guardian-hero">
         <summary>
           <strong>{doc.guardian ? `${doc.guardian.name} is ready` : 'Your next step'}</strong>
           {heroAttention && <AttentionBadge />}
@@ -303,7 +310,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       </details>
 
       {unfinished && (
-        <details className="card gold-frame" id="resume-workout">
+        <details className="card" id="resume-workout">
           <summary>
             <strong>Continue where you left off</strong>
             <AttentionBadge />
@@ -330,7 +337,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       )}
 
       {doc.assessmentDone && (
-        <details className="card gold-frame">
+        <details className="card">
           <summary>
             <strong>Show more: Where you are</strong>
             {whereAttention && <AttentionBadge />}
@@ -473,7 +480,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       <details className="card">
         <summary>
           <strong>2-minute balance quest (+15 XP)</strong>
-          {!balanceDoneToday && <AttentionBadge />}
+          {balanceAttention && <AttentionBadge />}
         </summary>
         <p className="small muted">Stand on one leg for 2 minutes, switching sides. Hold a chair or wall if you need it. Once a day.</p>
         {(() => {

@@ -1029,7 +1029,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           const wNextRetest = nextRetestWeek(wWeek, new Set(doc.retests.map((r) => (r as { week?: number }).week || 0)));
           const pending = assessmentPending(doc);
           return (
-            <details className="card gold-frame" style={{ marginTop: 10, ...(pending ? { opacity: 0.55 } : {}) }}>
+            <details className="card" style={{ marginTop: 10, ...(pending ? { opacity: 0.55 } : {}) }}>
               <summary>
                 <strong>{wCycle.name} · Week {wWeekInCycle}</strong>
                 {cycleAttention && <AttentionBadge />}
@@ -1080,7 +1080,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <button onClick={() => ctx.go('train')}>Change my equipment in the assessment</button>
       </details>
 
-      <details className="card gold-frame" id="best-workout">
+      <details className="card" id="best-workout">
         <summary>
           <strong>Best for you today</strong>
           {workoutAttention && <AttentionBadge />}
@@ -1287,7 +1287,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           })();
         const resumeReason = resumeW ? lockReason(resumeW) : 'That workout is no longer available.';
         return (
-          <div className="card gold-frame">
+          <div className="card">
             <h3>Resume your workout</h3>
             <p>You left {resumeW ? resumeW.title : 'a workout'} partway.</p>
             <button

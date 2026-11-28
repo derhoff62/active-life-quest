@@ -1,47 +1,19 @@
-// Tab badges: a gold light / number on a bottom-nav tab when something in
-// that tab needs doing. One place, so every rule is easy to check and
-// every badge clears when the thing is done.
-//
-// Rules (all from data already on the profile doc):
-// - Today: a NUMBER = check-in not logged today (1) + workout due today
-//   (1) + unread messages/nudges from Derek. Clears as each is done.
-// - Train: a dot when the assessment itself is not done yet, when a
-//   retest is due (Week 4/8/12 of any cycle, plus the Week 52 review),
-//   when Week 13 is available (Week 12 retest saved, no Week 13 goal
-//   yet), or when today's workout is not done yet. Rest is per muscle
-//   group, not per day: after a full-body day yesterday, today is a
-//   rest day and there is no badge; after a Push/Pull/Legs or short
-//   session yesterday, a different group is due today.
-// - Health: a dot while this week's cardio is under 150 minutes, or
-//   when sleep has not been logged today. Food (Nutrition) never gets
-//   a badge: it is education only, nothing actionable, so badging it
-//   would just be noise.
-// - Journey: a dot when a boss round is ready (unlocked, unbeaten, and
-//   enough mana for the cheapest spell) or when the journey has moved to
-//   a later week than the last Journey visit (a new companion / land).
-// - Progress: a dot when a weigh-in is due (none in the last 6 days).
-// - Gear: a dot when gear has been earned since the last Armor visit.
-//   armorSeenCount is the count the client had seen; it is only ever
-//   raised when the client opens the Armor tab.
-// - Coach: a NUMBER = unread nudges + replies from Derek. Coach is not
-//   a bottom tab any more (Nov 25, 2026): its count shows on the
-//   Coach sign-in button in the footer instead.
-// - Today: a NUMBER = check-in not logged today (1) + workout due today
-//   (1) + unread messages/nudges from Derek. Clears as each is done.
-//
-// Fresh accounts only ever see Today (check-in) and Train (do the
-// assessment): Health, Journey, Train workouts and Progress badges are
-// all gated on the assessment being done first.
+// Tab badges: removed Nov 28, 2026 (Derek: keep only the "Needs you"
+// badge). The gold light / number on a bottom-nav tab used to repeat
+// the same items the "Needs you" section badges already show, so the
+// nav dots are gone. The only count left is Coach, on the Coach
+// sign-in button in the footer, which is not a nav tab and has no
+// section badge of its own. The helper rules below (workout due,
+// retest due, weigh-in due, boss ready, and the rest) stay: the
+// section badges and the remaining notices still use them.
 import { ARMOR, BOSS_ROUNDS, CREATURES, SPELLS } from './data';
 import { RETEST_WEEKS } from './yearPlan';
 import {
   currentWeekForDoc,
   earnedArmorIds,
-  loggedToday,
   phaseForDoc,
   cardioCreditedSum,
   assessmentApproved,
-  assessmentPending,
   todayDayKey,
   yesterdayDayKey,
   type ProfileDoc,
@@ -104,24 +76,151 @@ export function nextRetestDueWeek(doc: ProfileDoc): number | null {
 
 export function weighInDue(doc: ProfileDoc): boolean {
   if (!doc.assessmentDone) return false;
+  // Goal-aware (Derek, Nov 28, 2026): the weekly weigh-in is only a
+  // reminder for Lose weight. Every other goal never names weight, so
+  // no weigh-in badge, notice, or tab badge fires for it. No goal set
+  // yet means no gating, the old behaviour.
+  const goal = mainGoalType(doc);
+  if (goal && goal !== 'weight-loss') return false;
   const sixDaysAgo = Date.now() - 6 * DAY;
   return !(doc.measurements || []).some(
     (m) => (m as { kind?: string }).kind === 'weigh-in' && new Date(String(m.date)).getTime() >= sixDaysAgo,
   );
 }
 
-function journeyNeedsAttention(doc: ProfileDoc): boolean {
-  if (!doc.assessmentDone) return false;
-  const phase = phaseForDoc(doc);
-  const cheapestSpell = Math.min(...SPELLS.map((s) => s.cost));
-  const bossReady = BOSS_ROUNDS.some((r) => {
-    const hp = (doc.bossHp || {})[r.id] ?? r.maxHp;
-    return phase >= r.unlockPhase && hp > 0 && doc.mana >= cheapestSpell;
-  });
-  if (bossReady) return true;
-  // The journey has moved on since the client last looked at it: a new
-  // companion or land is waiting.
-  return currentWeekForDoc(doc) > (doc.journeySeenWeek || 0);
+// Goal-aware metrics (Derek, Nov 28, 2026): Metrics only offers the
+// metrics that matter for the client's main goal (doc.goals[0]).
+// Core metrics are reminded about, optional ones can be logged with no
+// reminder, hidden ones are not offered in Metrics at all. The data
+// stays on the doc and in Coach, only the offer and the reminder change.
+// No goal set yet means no gating, everything shows as before.
+export type GoalMetricKey =
+  | 'weight' | 'waist' | 'chest' | 'hips' | 'arms' | 'thighs'
+  | 'strength' | 'sleep' | 'steps' | 'cardio';
+
+const ALL_METRIC_KEYS: GoalMetricKey[] = [
+  'weight', 'waist', 'chest', 'hips', 'arms', 'thighs',
+  'strength', 'sleep', 'steps', 'cardio',
+];
+
+export function mainGoalType(doc: ProfileDoc): string | null {
+  return (doc.goals && doc.goals[0] && doc.goals[0].type) || null;
+}
+
+/** Metrics the client picked for an own-words goal, at most 2. */
+export function goalMetricsForDoc(doc: ProfileDoc): GoalMetricKey[] {
+  const picked = (doc as { goalMetrics?: unknown }).goalMetrics;
+  if (!Array.isArray(picked)) return [];
+  return picked.filter((k): k is GoalMetricKey => typeof k === 'string' && (ALL_METRIC_KEYS as string[]).includes(k)).slice(0, 2);
+}
+
+export interface GoalMetricPlan {
+  core: GoalMetricKey[];
+  optional: GoalMetricKey[];
+  hidden: GoalMetricKey[];
+  /** Core work that is not a Metrics metric, e.g. the balance hold. */
+  coreNote: string | null;
+}
+
+export function goalMetricPlan(doc: ProfileDoc): GoalMetricPlan {
+  const goal = mainGoalType(doc);
+  const all = ALL_METRIC_KEYS;
+  if (!goal) return { core: all, optional: [], hidden: [], coreNote: null };
+  if (goal === 'own-words') {
+    const picked = goalMetricsForDoc(doc);
+    if (picked.length === 0) return { core: all, optional: [], hidden: [], coreNote: null };
+    return {
+      core: picked,
+      optional: all.filter((k) => !picked.includes(k)),
+      hidden: [],
+      coreNote: null,
+    };
+  }
+  switch (goal) {
+    case 'weight-loss':
+      return {
+        core: ['weight', 'waist'],
+        optional: ['chest', 'hips', 'arms', 'thighs', 'strength', 'sleep', 'cardio'],
+        hidden: ['steps'],
+        coreNote: null,
+      };
+    case 'stronger':
+      return {
+        core: ['strength', 'sleep'],
+        optional: ['weight', 'arms', 'chest', 'thighs', 'cardio'],
+        hidden: ['waist', 'hips', 'steps'],
+        coreNote: null,
+      };
+    case 'move-better':
+      return {
+        core: [],
+        optional: ['sleep', 'strength'],
+        hidden: ['weight', 'waist', 'chest', 'hips', 'arms', 'thighs', 'steps', 'cardio'],
+        coreNote: 'Your balance hold is tracked in the daily balance quest on Today, and at your retests.',
+      };
+    case 'balance':
+      return {
+        core: [],
+        optional: ['sleep'],
+        hidden: ['weight', 'waist', 'chest', 'hips', 'arms', 'thighs', 'steps', 'cardio'],
+        coreNote: 'Your balance hold is tracked in the daily balance quest on Today, and at your retests.',
+      };
+    case 'cardio':
+      return {
+        core: ['cardio'],
+        optional: ['steps'],
+        hidden: ['weight', 'waist', 'chest', 'hips', 'arms', 'thighs', 'strength', 'sleep'],
+        coreNote: null,
+      };
+    case 'endurance':
+      return {
+        core: ['cardio', 'steps'],
+        optional: ['sleep'],
+        hidden: ['weight', 'waist', 'chest', 'hips', 'arms', 'thighs', 'strength'],
+        coreNote: null,
+      };
+    case 'consistency':
+      return {
+        core: [],
+        optional: ['sleep', 'cardio'],
+        hidden: ['weight', 'waist', 'chest', 'hips', 'arms', 'thighs', 'strength', 'steps'],
+        coreNote: 'Workouts finished per week and your check-in streak are shown in Per-goal progress.',
+      };
+    case 'sleep':
+      return {
+        core: ['sleep'],
+        optional: ['cardio', 'steps'],
+        hidden: ['weight', 'waist', 'chest', 'hips', 'arms', 'thighs', 'strength'],
+        coreNote: null,
+      };
+    case 'eat-better':
+      return {
+        core: [],
+        optional: ['weight', 'waist'],
+        hidden: ['chest', 'hips', 'arms', 'thighs', 'strength', 'steps', 'cardio', 'sleep'],
+        coreNote: 'Protein and water are logged in Health, under Food.',
+      };
+    default:
+      return { core: all, optional: [], hidden: [], coreNote: null };
+  }
+}
+
+/** True when the goal names cardio as a core metric. */
+export function cardioIsCoreForGoal(doc: ProfileDoc): boolean {
+  const goal = mainGoalType(doc);
+  return !goal || goal === 'cardio' || goal === 'endurance';
+}
+
+/** True when the goal names sleep as a core metric. */
+export function sleepIsCoreForGoal(doc: ProfileDoc): boolean {
+  const goal = mainGoalType(doc);
+  return !goal || goal === 'sleep';
+}
+
+/** True when the goal names protein as a core metric. */
+export function proteinIsCoreForGoal(doc: ProfileDoc): boolean {
+  const goal = mainGoalType(doc);
+  return !goal || goal === 'eat-better';
 }
 
 /** First boss round that is unlocked, unbeaten, and affordable, or null. */
@@ -157,24 +256,20 @@ export function newGearNames(doc: ProfileDoc): string[] {
 }
 
 export function tabBadges(doc: ProfileDoc): Record<string, TabBadge> {
+  // Nav dots removed Nov 28, 2026 (Derek: keep only the "Needs you"
+  // badge). Every tab used to repeat, as a gold dot or a number, the
+  // same items the "Needs you" section badges already show, so all
+  // six nav tabs now return null. The only count left is Coach: it
+  // shows on the Coach sign-in button in the footer, not on a nav
+  // tab, and it has no section badge of its own.
   const unread = unreadCount(doc);
-  const checkinDue = !loggedToday(doc.checkins);
-  const workoutDue = workoutDueToday(doc);
-  const todayCount = (checkinDue ? 1 : 0) + (workoutDue ? 1 : 0) + unread;
-
-  const week12Done = (doc.retests || []).some((r) => (r as { week?: number }).week === 12);
-  const week13Available = week12Done && !doc.week13Goal;
-
-  const assessmentDue = !doc.assessmentDone || assessmentPending(doc) || retestDue(doc) || week13Available;
-  const healthDue = doc.assessmentDone && (cardioThisWeek(doc) < 150 || !loggedToday(doc.sleep));
-
   return {
-    today: todayCount > 0 ? { count: todayCount } : null,
-    train: assessmentDue || workoutDue ? {} : null,
-    health: healthDue ? {} : null,
-    journey: journeyNeedsAttention(doc) ? {} : null,
-    progress: weighInDue(doc) ? {} : null,
-    gear: earnedArmorIds(doc).length > (doc.armorSeenCount || 0) ? {} : null,
+    today: null,
+    train: null,
+    health: null,
+    journey: null,
+    progress: null,
+    gear: null,
     coach: unread > 0 ? { count: unread } : null,
   };
 }

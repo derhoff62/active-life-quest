@@ -4,6 +4,7 @@ import Switch from './Switch';
 import AttentionBadge from './AttentionBadge';
 import { NUTRITION } from '../lib/data';
 import { proteinRange, fiberTarget, PROTEIN_MEALS, proteinToday, proteinGramsToday, workoutDateIso, todayDayKey, isTodayLocal, DAILY_UNLOCK_LEVELS, dailyUnlocked } from '../lib/store';
+import { proteinIsCoreForGoal } from '../lib/badges';
 
 const RULES = [
   { n: 1, title: 'Eat mostly whole foods', text: 'Food that looks like food, most of the time.' },
@@ -84,12 +85,18 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
             hint="Tap to turn Nutrition on or off"
           />
         </div>
-        <p className="muted" style={{ marginTop: 10 }}>
-          Nutrition is optional and off by default. Turn it on when you want it. No calorie counting unless Derek turns the calculator on for you in Coach.
-        </p>
-        <p style={{ marginBottom: 0 }}>
-          {enabled ? 'Nutrition is on.' : 'Nutrition is off. Turn it on when you want it.'}
-        </p>
+        {/* Collapse (Derek, Nov 28, 2026): only the explanatory
+            paragraphs go behind a collapse. The title and Switch
+            stay visible and usable without opening anything. */}
+        <details>
+          <summary>About Nutrition</summary>
+          <p className="muted" style={{ marginTop: 10 }}>
+            Nutrition is optional and off by default. Turn it on when you want it. No calorie counting unless Derek turns the calculator on for you in Coach.
+          </p>
+          <p style={{ marginBottom: 0 }}>
+            {enabled ? 'Nutrition is on.' : 'Nutrition is off. Turn it on when you want it.'}
+          </p>
+        </details>
       </div>
 
       {/* Protein and water today: NOT behind the Nutrition toggle.
@@ -98,8 +105,11 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
           Nutrition below stays gated, as before. Collapse (Derek,
           Nov 28, 2026): starts closed, with a badge when no protein
           meal is logged today. */}
+      {/* Goal-aware (Derek, Nov 28, 2026): the protein badge only
+          fires for Eat better, or when no goal is set. The card itself
+          stays as-is for everyone. */}
       <details className="card">
-        <summary>Protein and water today {todayProtein.length === 0 && <AttentionBadge />}</summary>
+        <summary>Protein and water today {proteinIsCoreForGoal(doc) && todayProtein.length === 0 && <AttentionBadge />}</summary>
         <p className="small muted">Protein is optional. You do not need Nutrition on to log it. Tick each meal where you had protein. Each meal gives +1 attack in boss fights. {proteinOpen ? '' : `Protein unlocks at Level ${DAILY_UNLOCK_LEVELS.protein}. `}{waterOpen ? '' : `Water unlocks at Level ${DAILY_UNLOCK_LEVELS.water}.`}</p>
         <p><strong>{todayProtein.length} of 4 meals today.</strong>{' '}
           {proteinGrams.total > 0 || proteinHigh
