@@ -2,7 +2,9 @@ import type { Ctx } from '../App';
 import Assessment from './Assessment';
 import Workouts from './Workouts';
 import AttentionBadge from './AttentionBadge';
-import { assessmentPending } from '../lib/store';
+import GuardianAvatar from './GuardianAvatar';
+import { assessmentPending, levelForXp, titleForLevel } from '../lib/store';
+import { autoMood } from '../lib/mood';
 import { nextRetestDueWeek } from '../lib/badges';
 
 // Train: everything about training, in one tab. Workouts first, because
@@ -14,10 +16,20 @@ import { nextRetestDueWeek } from '../lib/badges';
 // Assessment tab lives here, whole.
 export default function Train({ ctx }: { ctx: Ctx }) {
   const { doc } = ctx;
+  const level = levelForXp(doc.xp);
   const retestDue = nextRetestDueWeek(doc) !== null;
   const needsAssessment = !doc.assessmentDone || assessmentPending(doc) || retestDue;
   return (
     <div>
+      {/* Avatar visible (Derek, Dec 1, 2026): the guardian stays
+          visible at the top of Train even when every section is
+          collapsed, same small card as on Today. */}
+      <div className="card gold-frame">
+        <GuardianAvatar guardian={doc.guardian} level={level} size="compact" face={autoMood(doc)?.face} />
+        <p className="small muted" style={{ textAlign: 'center' }}>
+          {doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level {level} {titleForLevel(level)} · {doc.xp} XP
+        </p>
+      </div>
       <Workouts ctx={ctx} />
       <details className="card">
         <summary>

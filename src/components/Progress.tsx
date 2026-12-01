@@ -7,7 +7,9 @@ import { GOAL_TYPES, BADGES } from '../lib/data';
 import { cycleForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
 import { levelForXp, titleForLevel, daysInMonthSet, streakDaysForDoc, currentWeekForDoc, cardioCreditedSum, latestWorkout, assessmentPending } from '../lib/store';
 import { retestDue, weighInDue, mainGoalType } from '../lib/badges';
+import { autoMood } from '../lib/mood';
 import AttentionBadge from './AttentionBadge';
+import GuardianAvatar from './GuardianAvatar';
 import BackToTop from './BackToTop';
 
 // The full badge list lives in ./Badges.tsx now, shown on the Gear tab,
@@ -108,6 +110,15 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
 
   return (
     <div>
+      {/* Avatar visible (Derek, Dec 1, 2026): the guardian stays
+          visible at the top of Progress even when every section is
+          collapsed, same small card as on Today. */}
+      <div className="card gold-frame">
+        <GuardianAvatar guardian={doc.guardian} level={level} size="compact" face={autoMood(doc)?.face} />
+        <p className="small muted" style={{ textAlign: 'center' }}>
+          {doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level {level} {titleForLevel(level)} · {doc.xp} XP
+        </p>
+      </div>
       {/* Collapse (Derek, Nov 28, 2026): the hero summary starts
           closed, with a badge when the assessment is waiting for
           Derek or a retest is due. */}

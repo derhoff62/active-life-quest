@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import type { Ctx } from '../App';
 import { CREATURES, STORY, SPELLS, CLASSES, BOSS_ROUNDS } from '../lib/data';
 import { YEAR_CYCLES, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
-import { phaseForDoc, levelForXp, metCompanionIds, currentWeekForDoc, dailyAttacks, powerCharge, powerCharged, powerChargeUsedToday, rollDamage, damageRange, todayDayKey, DAILY_UNLOCK_LEVELS, lockedDailyThings, pendingRetests } from '../lib/store';
+import { phaseForDoc, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, dailyAttacks, powerCharge, powerCharged, powerChargeUsedToday, rollDamage, damageRange, todayDayKey, DAILY_UNLOCK_LEVELS, lockedDailyThings, pendingRetests } from '../lib/store';
 import { readyBoss, retestDue } from '../lib/badges';
+import { autoMood } from '../lib/mood';
 import AttentionBadge from './AttentionBadge';
+import GuardianAvatar from './GuardianAvatar';
 import JourneyMap from './JourneyMap';
 import CompanionAvatar, { BossAvatar } from './CompanionAvatar';
 import BackToTop from './BackToTop';
@@ -177,6 +179,15 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
   };
   return (
     <div>
+      {/* Avatar visible (Derek, Dec 1, 2026): the guardian stays
+          visible at the top of Journey even when every section is
+          collapsed, same small card as on Today. */}
+      <div className="card gold-frame">
+        <GuardianAvatar guardian={doc.guardian} level={level} size="compact" face={autoMood(doc)?.face} />
+        <p className="small muted" style={{ textAlign: 'center' }}>
+          {doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level {level} {titleForLevel(level)} · {doc.xp} XP
+        </p>
+      </div>
       {/* Collapse (Derek, Nov 28, 2026): "Your journey" (the map)
           starts closed like every other section, with a badge when
           a boss round or retest needs doing. Combat starts closed too. */}
