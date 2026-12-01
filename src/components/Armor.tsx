@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Ctx } from '../App';
 import { ARMOR, CLASSES, CLASS_GOOD_FOR, CLASS_WORKOUT_FOCUS } from '../lib/data';
 import type { ArmorPiece } from '../lib/types';
-import { earnedArmorIds, levelForXp } from '../lib/store';
+import { earnedArmorIds, levelForXp, titleForLevel } from '../lib/store';
 import { newGearIds } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
 import { armorKind, equipSlot, equippedArmorName, equippedWeaponName, weaponKind } from '../lib/equip';
@@ -301,6 +301,12 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           never does. */}
       <div className="card gold-frame">
         <GuardianAvatar guardian={doc.guardian} level={levelForXp(doc.xp)} size="large" />
+        {/* Footer line (Derek, Dec 1, 2026): same line as the avatar card
+            on every other tab, so Gear matches Today, Train, Health,
+            Journey, and Progress. */}
+        <p className="small muted" style={{ textAlign: 'center' }}>
+          {doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level {levelForXp(doc.xp)} {titleForLevel(levelForXp(doc.xp))} · {doc.xp} XP
+        </p>
         <div className="creature">
           <div>
             {doc.guardian && (
