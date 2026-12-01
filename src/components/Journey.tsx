@@ -183,7 +183,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
           visible at the top of Journey even when every section is
           collapsed, same small card as on Today. */}
       <div className="card gold-frame">
-        <GuardianAvatar guardian={doc.guardian} level={level} size="compact" face={autoMood(doc)?.face} />
+        <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={autoMood(doc)?.face} />
         <p className="small muted" style={{ textAlign: 'center' }}>
           {doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level {level} {titleForLevel(level)} · {doc.xp} XP
         </p>

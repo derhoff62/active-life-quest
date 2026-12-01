@@ -261,7 +261,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           collapsed. Small card, avatar + name and level only. The
           hero below stays collapsed by default with its badge. */}
       <div className="card gold-frame">
-        <GuardianAvatar guardian={doc.guardian} level={level} size="compact" face={moodToday?.face} />
+        <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={moodToday?.face} />
         <p className="small muted" style={{ textAlign: 'center' }}>
           {doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level {level} {titleForLevel(level)} · {doc.xp} XP
         </p>
