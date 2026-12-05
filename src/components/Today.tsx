@@ -3,7 +3,7 @@ import type { Ctx } from '../App';
 import * as api from '../lib/api';
 import { PHASES, WORKOUTS, CORE_BALANCE_WORKOUT, WEEK13, CLASS_GOOD_FOR, GOAL_TYPES, splitForDays, foodQuestForDate, DELOAD_LINE } from '../lib/data';
 import type { TrainingStyle } from '../lib/data';
-import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, isTodayLocal, todayDayKey, yesterdayDayKey, awardBadges, streakDaysForDoc, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, volumeTierForDoc, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked } from '../lib/store';
+import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, isTodayLocal, todayDayKey, yesterdayDayKey, awardBadges, streakDaysForDoc, checkinStreakDays, awardStreakBonuses, messageXpEarnedToday, STREAK_BONUSES, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, volumeTierForDoc, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked } from '../lib/store';
 import { cycleForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel, isDeloadWeek, challengeForWeek } from '../lib/yearPlan';
 import type { AssessmentVideo } from '../lib/store';
 import GuardianAvatar from './GuardianAvatar';
@@ -160,6 +160,9 @@ export default function Today({ ctx }: { ctx: Ctx }) {
     const emote = EMOTES.find((e) => e.id === emoteId);
     if (!emote) return;
     const quillBonus = met.has('quill');
+    // Messages and emotes together earn at most +10 XP a day, so
+    // sending emotes all day cannot farm XP. The emote still sends.
+    const gain = Math.max(0, 10 - messageXpEarnedToday(doc, quillBonus ? 10 : 5));
     update((d) => {
       d.messages.unshift({
         id: `m${Date.now()}`,
@@ -168,14 +171,16 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         date: new Date().toISOString(),
         emote: emote.id,
       });
-      d.xp += quillBonus ? 10 : 5;
+      d.xp += gain;
     });
-    toast(quillBonus ? `Emote sent. +10 XP.` : 'Emote sent. +5 XP.');
+    toast(gain > 0 ? `Emote sent. +${gain} XP.` : 'Emote sent.');
   }
 
   function sendMessage() {
     if (!msgBody.trim()) return;
     const quillBonus = met.has('quill');
+    // Same +10 XP a day cap as emotes: the message still sends.
+    const gain = Math.max(0, 10 - messageXpEarnedToday(doc, quillBonus ? 10 : 5));
     update((d) => {
       d.messages.unshift({
         id: `m${Date.now()}`,
@@ -184,9 +189,9 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         date: new Date().toISOString(),
         video: msgVideo || undefined,
       });
-      d.xp += quillBonus ? 10 : 5;
+      d.xp += gain;
     });
-    toast(quillBonus ? 'Message sent. +10 XP.' : 'Message sent. +5 XP.');
+    toast(gain > 0 ? `Message sent. +${gain} XP.` : 'Message sent.');
     setMsgBody('');
     setMsgVideo(null);
   }
@@ -238,6 +243,9 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       setCallMsg('You already have a video call request waiting. Derek will reply within one business day.');
       return;
     }
+    // Call requests share the same +10 XP a day cap as messages and
+    // emotes: the request still sends, it just earns no more XP today.
+    const gain = Math.max(0, 10 - messageXpEarnedToday(doc, 5));
     update((d) => {
       d.messages.unshift({
         id: `m${Date.now()}`,
@@ -246,12 +254,12 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         date: new Date().toISOString(),
         callStatus: 'requested',
       });
-      d.xp += 5;
+      d.xp += gain;
     });
     setCallWhen('');
     setCallTopic('');
     setCallMsg('Request sent. Derek will reply within one business day to set a time and send the call link.');
-    toast('Video call request sent.');
+    toast(gain > 0 ? `Video call request sent. +${gain} XP.` : 'Video call request sent.');
   }
 
   return (
@@ -448,17 +456,26 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                 // logged sleep (Sleep tab), not a slider here: the sleep
                 // slider moved to the Sleep tab. Default 7 until the
                 // first sleep log.
+                // Streak bonus (Dec 5, 2026): this check-in may reach a
+                // 7, 14, or 30-day streak milestone, which pays a small
+                // extra bonus once. Worked out here, before the save, so
+                // the message below can name it.
+                const checkinNow = { id: `c${Date.now()}`, date: new Date().toISOString(), energy, sleepHours: lastSleep?.hours ?? 7, soreness, note: checkinNote };
+                const streakAfter = checkinStreakDays({ ...doc, checkins: [...(doc.checkins || []), checkinNow] });
+                const dueBonuses = STREAK_BONUSES.filter((b) => streakAfter >= b.days && !(doc.streakBonuses || []).includes(b.days));
                 update((d) => {
-                  d.checkins.push({ id: `c${Date.now()}`, date: new Date().toISOString(), energy, sleepHours: lastSleep?.hours ?? 7, soreness, note: checkinNote });
+                  d.checkins.push(checkinNow as never);
                   d.xp += met.has('hoot') ? 15 : 10;
                   d.mana = Math.min(10, d.mana + 1);
                   // Badges fire when the check-in happens, not on the
                   // next workout: a 3-day check-in streak is earned here.
                   awardBadges(d);
+                  awardStreakBonuses(d);
                 });
                 setCheckinNote('');
-                setCheckinMsg('Check-in logged. +10 XP, and +1 mana for checking in.');
-                toast(met.has('hoot') ? 'Check-in logged. +15 XP.' : 'Check-in logged. +10 XP.');
+                const bonusText = dueBonuses.length > 0 ? ` ${dueBonuses.map((b) => `${b.days}-day streak bonus: +${b.xp} XP, +${b.mana} mana.`).join(' ')}` : '';
+                setCheckinMsg(`Check-in logged. +${met.has('hoot') ? 15 : 10} XP, and +1 mana for checking in.${bonusText}`);
+                toast(`Check-in logged. +${met.has('hoot') ? 15 : 10} XP.${bonusText}`);
               }}
             >
               {checkinBusy ? 'Saving…' : `Log check-in (+10 XP${met.has('hoot') ? ', +5 from Hoot' : ''})`}

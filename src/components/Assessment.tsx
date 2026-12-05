@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import type { Ctx } from '../App';
-import * as api from '../lib/api';
 import { ASSESSMENT_EXAMPLES, ASSESSMENT_QUESTIONS, CES_TEMPLATES, CONTRAINDICATIONS, DEFAULT_EQUIPMENT, EQUIPMENT_NOTES, EQUIPMENT_OPTIONS, FOCUS_AREAS, recommendPhase } from '../lib/data';
-import { currentWeekForDoc, bestBalanceSec, lastLoggedLabel, loggedToday, hasApprovedRetest, pendingRetests, retestStatus, retestNextPhase, assessmentStatus } from '../lib/store';
+import { bestBalanceSec, lastLoggedLabel, loggedToday, hasApprovedRetest, pendingRetests, retestStatus, retestNextPhase, assessmentStatus, phaseForDoc } from '../lib/store';
 import { RETEST_WEEKS, weekLabel } from '../lib/yearPlan';
 import { nextRetestDueWeek } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
@@ -45,53 +44,6 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
   const [done, setDone] = useState(false);
   const [retaking, setRetaking] = useState(false);
   const [doctorCleared, setDoctorCleared] = useState(false);
-  const [videoFile, setVideoFile] = useState<File | null>(null);
-  const [videoPreview, setVideoPreview] = useState('');
-  const [videoUploading, setVideoUploading] = useState(false);
-  const [videoMsg, setVideoMsg] = useState('');
-  const [videoError, setVideoError] = useState('');
-  const [videoSkipped, setVideoSkipped] = useState(false);
-
-  function pickVideo(file: File | undefined) {
-    setVideoMsg('');
-    setVideoError('');
-    setVideoSkipped(false);
-    if (!file) return;
-    if (!file.type.startsWith('video/')) {
-      setVideoError('That file is not a video. Pick a video file.');
-      return;
-    }
-    if (file.size > 100 * 1024 * 1024) {
-      setVideoError('That video is over 100 MB. Pick a shorter clip.');
-      return;
-    }
-    if (videoPreview) URL.revokeObjectURL(videoPreview);
-    setVideoFile(file);
-    setVideoPreview(URL.createObjectURL(file));
-  }
-
-  async function uploadVideo() {
-    if (!videoFile || videoUploading) return;
-    setVideoUploading(true);
-    setVideoMsg('');
-    setVideoError('');
-    try {
-      const r = await api.uploadAssessmentVideo(videoFile, 'Assessment video', currentWeekForDoc(doc));
-      update((d) => {
-        const videos = d.assessmentVideos || [];
-        d.assessmentVideos = [r.video, ...videos];
-      });
-      setVideoMsg('Video uploaded. Derek can watch it in Coach.');
-      toast('Video uploaded. Derek can watch it in Coach.');
-      if (videoPreview) URL.revokeObjectURL(videoPreview);
-      setVideoPreview('');
-      setVideoFile(null);
-    } catch (e) {
-      setVideoError(e instanceof Error ? e.message : 'The video could not be uploaded. You can still finish without a video.');
-    } finally {
-      setVideoUploading(false);
-    }
-  }
 
   const toggle = (arr: string[], v: string, set: (a: string[]) => void) =>
     set(arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
@@ -174,9 +126,6 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
     setFocus(doc.focus || {});
     setSocialPerm(doc.socialPermission || false);
     setDoctorCleared(false);
-    setVideoFile(null);
-    setVideoPreview('');
-    setVideoSkipped(false);
     setDone(false);
     setRetaking(true);
     setStep(0);
@@ -199,7 +148,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
             <p className="notice">Keep working on your patterns. Derek will check again. Retake the assessment below when you are ready, and it goes back to Derek for review.</p>
           )}
           <p className="muted small">Total time: 30 to 45 minutes, goals and history plus the movement screen. The first assessment earns 60 XP.</p>
-          <p className="small muted">If Derek asks to see your movement, film your overhead squat and single-leg squat and email the video to activelifepersonal@gmail.com. Put your name and the week in the subject, like: Your Name – Week 1 Assessment.</p>
+          <p className="small muted">If Derek asks to see your movement, email is the way to send video: film your overhead squat and single-leg squat and email the video to activelifepersonal@gmail.com. Put your name and the week in the subject, like: Your Name – Week 1 Assessment.</p>
           {result.findings.length === 0 && <p>Your screen was clean. No corrective templates were flagged.</p>}
           {result.findings.length > 0 && <p>Movement patterns to work on: {result.findings.map((f) => FINDING_LABELS.find((x) => x.id === f)?.label).join(', ')}.</p>}
           <p>Balance baseline: {(result.balanceLeftSec || 0) > 0 || (result.balanceRightSec || 0) > 0 ? `${result.balanceLeftSec}s left, ${result.balanceRightSec}s right. This is a general balance check, not a formal test.` : 'not set yet. This is a general balance check, not a formal test.'}</p>
@@ -250,7 +199,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
             I think my movement looks clean this time.
           </label>
           <p className="small muted">That is your view, not the verdict. Derek reviews every retest, because you cannot always see your own imbalance. For sharp, new, or worsening pain, see a doctor or physical therapist.</p>
-          <p className="small muted">If Derek asks to see your movement, film your overhead squat and single-leg squat and email the video to activelifepersonal@gmail.com. Put your name and the week in the subject, like: Your Name – Week 4 Retest.</p>
+          <p className="small muted">If Derek asks to see your movement, email is the way to send video: film your overhead squat and single-leg squat and email the video to activelifepersonal@gmail.com. Put your name and the week in the subject, like: Your Name – Week 4 Retest.</p>
           {retestMsg && <p className="notice">{retestMsg}</p>}
           <button
             className="primary"
@@ -375,21 +324,14 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
                 Cycle back to Phase {ph}
               </button>
             ))}
-            <button type="button" onClick={() => { update((d) => { d.week13Goal = 'Keep going in Phase 4 or 5'; }); setRetestMsg('Week 13 plan saved. Keep going in Phase 4 or 5.'); toast('Week 13 plan saved. Keep going in Phase 4 or 5.'); }}>Stay in Phase 4 or 5</button>
+            {/* Stay keeps the phase the clean Week 12 retest set: Phase 5
+                when Derek approved it in Coach, Phase 4 otherwise. The
+                label names the real phase, never "4 or 5". */}
+            <button type="button" onClick={() => { const ph = phaseForDoc(doc); update((d) => { d.week13Goal = `Keep going in Phase ${ph}`; }); setRetestMsg(`Week 13 plan saved. Keep going in Phase ${ph}.`); toast(`Week 13 plan saved. Keep going in Phase ${ph}.`); }}>Stay in Phase {phaseForDoc(doc)}</button>
           </div>
           )}
           {doc.week13Goal && <p className="small">Your Week 13 plan: {doc.week13Goal}</p>}
         </div>
-        )}
-        {(doc.assessmentVideos || []).length > 0 && (
-          <div className="card">
-            <h3>Assessment videos you uploaded</h3>
-            {(doc.assessmentVideos || []).map((v) => (
-              <p key={v.id}>
-                {v.label} · Week {v.week} · {new Date(v.date).toLocaleDateString()} · {(v.sizeBytes / 1024 / 1024).toFixed(1)} MB · Derek can watch it in Coach.
-              </p>
-            ))}
-          </div>
         )}
         {templates.map((t) => (
           <details className="card" key={t.id}>
@@ -597,61 +539,6 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
               <label htmlFor="a-bal-r">Right leg (seconds)</label>
               <input id="a-bal-r" inputMode="numeric" value={balR} onChange={(e) => setBalR(e.target.value)} placeholder="e.g. 9" />
             </div>
-          </div>
-          <div className="card">
-            <h3 style={{ marginTop: 0 }}>Upload a video (optional)</h3>
-            <p className="small muted">Filming is never required. If you want, film a short clip of your squat so Derek can see your form. Skipping never blocks you.</p>
-            {!videoSkipped && (
-              <div>
-                <label htmlFor="a-video">Pick a video, or record one on your phone</label>
-                <input
-                  id="a-video"
-                  type="file"
-                  accept="video/*"
-                  onChange={(e) => pickVideo(e.target.files?.[0])}
-                />
-                {videoPreview && videoFile && (
-                  <div style={{ marginTop: 10 }}>
-                    <video src={videoPreview} controls style={{ width: '100%', maxHeight: 240 }} />
-                    <p className="small muted">{videoFile.name} · {(videoFile.size / 1024 / 1024).toFixed(1)} MB</p>
-                    <div className="row">
-                      <button className="primary" disabled={videoUploading} onClick={uploadVideo}>
-                        {videoUploading ? 'Uploading...' : 'Upload this video'}
-                      </button>
-                      <button
-                        onClick={() => {
-                          if (videoPreview) URL.revokeObjectURL(videoPreview);
-                          setVideoPreview('');
-                          setVideoFile(null);
-                          setVideoMsg('');
-                          setVideoError('');
-                        }}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  </div>
-                )}
-                <div className="row" style={{ marginTop: 10 }}>
-                  <button
-                    onClick={() => {
-                      if (videoPreview) URL.revokeObjectURL(videoPreview);
-                      setVideoPreview('');
-                      setVideoFile(null);
-                      setVideoSkipped(true);
-                    }}
-                  >
-                    Skip video
-                  </button>
-                </div>
-              </div>
-            )}
-            {videoSkipped && <p className="small muted">No video added. You can still finish.</p>}
-            {videoMsg && <p className="ok">{videoMsg}</p>}
-            {videoError && <p className="error">{videoError}</p>}
-            {(doc.assessmentVideos || []).length > 0 && (
-              <p className="small muted">Uploaded this assessment: {(doc.assessmentVideos || []).length} video{(doc.assessmentVideos || []).length === 1 ? '' : 's'}.</p>
-            )}
           </div>
           <div className="row" style={{ marginTop: 14 }}>
             <button className="primary" onClick={finish}>Finish my assessment</button>

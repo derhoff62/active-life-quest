@@ -3,6 +3,7 @@
 // and always to localStorage so the app works offline and before deploy.
 import type { AssessmentResult, FindingId, GoalType } from './types';
 import { ARMOR, CES_TEMPLATES, CREATURES, CUSTOM_WORKOUT_ID, GOAL_TYPES, customGroupsForLog, splitGroupForFilterGroup } from './data';
+import { armorKind } from './equip';
 import type { SplitDay, TrainingStyle } from './data';
 import { HAIR_OPTIONS, SKIN_TONES } from './guardianOptions';
 
@@ -27,11 +28,16 @@ export interface GuardianState {
   legColor?: string;
   capeColor?: string;
   // Equipped gear (Derek, Nov 22 8:53 PM: armor and weapons change the
-  // avatar when equipped). One weapon slot + one armor slot, ARMOR ids.
-  // Optional on old profiles: no equipped gear, so the guardian looks
-  // exactly as before (class weapon, no trim) until something is equipped.
+  // avatar when equipped). One weapon slot plus one armor slot PER KIND
+  // (Dec 5, 2026: helm/crown, chest, boots, cloak, hands, belt,
+  // pauldrons, trim), so equipping gloves no longer unequips boots.
+  // equippedArmorByKind maps an armor kind to the ARMOR id in that slot.
+  // Optional on old profiles: normalize migrates the old single
+  // equippedArmorId into its own kind slot, so existing guardians keep
+  // what they were wearing.
   equippedWeaponId?: string;
   equippedArmorId?: string;
+  equippedArmorByKind?: Partial<Record<string, string>>;
   // Default mood / emote face (Derek, Nov 22 9:21 PM: the guardian
   // should not be stuck with the angry Determined look). The client
   // picks it in Customize guardian; Today can override it for the day
@@ -213,6 +219,9 @@ export interface ProfileDoc {
   lastActive: string;
   streakDays: number;
   lastWorkoutDate: string | null;
+  // Streak bonus milestones already paid (7, 14, 30 days), so a bonus
+  // is never paid twice. See STREAK_BONUSES below.
+  streakBonuses?: number[];
 }
 
 export function defaultProfile(email = '', displayName = ''): ProfileDoc {
@@ -295,6 +304,7 @@ export function defaultProfile(email = '', displayName = ''): ProfileDoc {
     lastActive: now,
     streakDays: 0,
     lastWorkoutDate: null,
+    streakBonuses: [],
   };
 }
 
@@ -400,6 +410,25 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
       const v = out.guardian[f];
       if (v && !ARMOR.some((a) => a.id === v)) out.guardian[f] = undefined;
     }
+    // Per-kind armor slots (Dec 5, 2026): migrate the old single
+    // equippedArmorId into its own kind slot, so a guardian who was
+    // wearing boots keeps wearing boots. The old field is cleared
+    // after migration so it never overwrites the map again. Unknown
+    // ids in the map are cleared the same way as above.
+    const byKind = (out.guardian.equippedArmorByKind || {}) as Record<string, string>;
+    const g = out.guardian;
+    if (g.equippedArmorId) {
+      const piece = ARMOR.find((a) => a.id === g.equippedArmorId);
+      if (piece) {
+        const kind = armorKind(piece);
+        if (!byKind[kind]) byKind[kind] = piece.id;
+      }
+      g.equippedArmorId = undefined;
+    }
+    for (const kind of Object.keys(byKind)) {
+      if (!ARMOR.some((a) => a.id === byKind[kind])) delete byKind[kind];
+    }
+    out.guardian.equippedArmorByKind = byKind;
     // Default mood: old profiles have none, so fill in 'determined',
     // the look the avatar shipped with. An unknown value is reset
     // the same way.
@@ -612,10 +641,16 @@ export function hasCleanApprovedRetestWeek(doc: ProfileDoc, week: number): boole
   );
 }
 
-/** Phase a retest week moves to, once Derek approves it. Weeks 4, 8 and
- * 12 move the phase; later retests keep the phase the client is in
- * (later cycles build on what they have, and Week 13 plans move phases). */
+/** Phase a retest week moves to, once Derek approves it. Weeks 4 and 8
+ * move the phase; Week 12 moves to Phase 4, or to Phase 5 when Derek
+ * has approved Phase 5 in Coach (the gate the Coach message promises:
+ * clean retest plus his approval). A later clean retest (Week 24, 36,
+ * 48, 52) also opens Phase 5 for a Phase 4 client when Derek has
+ * approved it, so a client whose approval came after their Week 12
+ * retest is not stuck in Phase 4. Later retests otherwise keep the
+ * phase the client is in. */
 export function retestNextPhase(doc: ProfileDoc, week: number): number {
+  if (week >= 12 && (doc.phase5Approved === true) && phaseForDoc(doc) === 4) return 5;
   return week === 4 ? 2 : week === 8 ? 3 : week === 12 ? 4 : phaseForDoc(doc);
 }
 
@@ -1120,16 +1155,81 @@ export function streakDaysForDoc(doc: ProfileDoc): number {
   return streak;
 }
 
+// ---------- Streak bonuses (Dec 5, 2026) ----------
+// A daily check-in is +10 XP. Sticking with it earns a small extra
+// bonus at 7, 14, and 30 consecutive check-in days, paid once per
+// milestone and never twice (doc.streakBonuses records the milestones
+// already paid). One missed day does not wipe a month: the streak
+// itself allows one grace day (see checkinStreakDays), so a bonus is
+// still reached after a single miss. Amounts are small on purpose:
+// a 7-day bonus is one extra check-in, 14 days is two, 30 days is
+// three, with mana to match.
+export const STREAK_BONUSES: { days: number; xp: number; mana: number }[] = [
+  { days: 7, xp: 10, mana: 1 },
+  { days: 14, xp: 20, mana: 2 },
+  { days: 30, xp: 30, mana: 3 },
+];
+
+/** Milestones the client's current check-in streak has reached but that
+ * have not been paid yet. Call after the check-in is saved. */
+export function unpaidStreakBonuses(doc: ProfileDoc): { days: number; xp: number; mana: number }[] {
+  const paid = new Set(doc.streakBonuses || []);
+  const streak = checkinStreakDays(doc);
+  return STREAK_BONUSES.filter((b) => streak >= b.days && !paid.has(b.days));
+}
+
+/** Pay every unpaid streak milestone: XP and mana, and record the
+ * milestone so it is never paid twice. Returns the bonuses paid. */
+export function awardStreakBonuses(doc: ProfileDoc): { days: number; xp: number; mana: number }[] {
+  const due = unpaidStreakBonuses(doc);
+  if (due.length === 0) return [];
+  const paid = new Set(doc.streakBonuses || []);
+  for (const b of due) {
+    doc.xp += b.xp;
+    doc.mana = Math.min(10, doc.mana + b.mana);
+    paid.add(b.days);
+  }
+  doc.streakBonuses = [...paid].sort((a, b) => a - b);
+  return due;
+}
+
+/** XP already earned today from messages, emotes, and call requests.
+ * Those are capped at +10 XP a day in total (see Today.tsx), so a
+ * client cannot farm XP by messaging all day. perMessage is +5, or
+ * +10 when the Quill companion doubles it. */
+export function messageXpEarnedToday(doc: ProfileDoc, perMessage: number): number {
+  const today = localDayKey();
+  const count = (doc.messages || []).filter(
+    (m) => (m.kind === 'message' || m.kind === 'video-call-request') && localDayKeyOf(m.date) === today,
+  ).length;
+  return Math.min(10, count * perMessage);
+}
+
 /** Consecutive days of check-ins ending today or yesterday. Local days,
- * not UTC, same as streakDaysForDoc. */
+ * not UTC, same as streakDaysForDoc. One missed day does not wipe the
+ * streak (Dec 5, 2026): a single gap day is skipped once, a second gap
+ * ends it. So a 30-day streak survives one missed day, but missing two
+ * days in a row, or two separate days, still breaks it. */
 export function checkinStreakDays(doc: ProfileDoc): number {
   const days = new Set((doc.checkins || []).map((c) => localDayKeyOf(c.date)));
   let streak = 0;
+  let graceUsed = false;
   const d = new Date();
   if (!days.has(localDayKey(d))) d.setDate(d.getDate() - 1);
-  while (days.has(localDayKey(d))) {
-    streak += 1;
-    d.setDate(d.getDate() - 1);
+  if (!days.has(localDayKey(d))) return 0;
+  while (true) {
+    const key = localDayKey(d);
+    if (days.has(key)) {
+      streak += 1;
+      d.setDate(d.getDate() - 1);
+      continue;
+    }
+    if (!graceUsed) {
+      graceUsed = true;
+      d.setDate(d.getDate() - 1);
+      continue;
+    }
+    break;
   }
   return streak;
 }
@@ -1309,11 +1409,23 @@ export function awardBadges(doc: ProfileDoc): string[] {
 // Current journey week, from retests done, or from the phase if no retest yet.
 // Companions are met gradually by this week, and companion effects only
 // apply once the companion is met. One place, so every tab agrees.
+// A retest the client has SAVED but Derek has not reviewed yet means
+// the client is IN that week: approving a Week 12 retest moves the week
+// to 13, so without this the weeks run 1, 5, 9, 13 and a deload week
+// (12, 24, 36, 48, 52) never occurs. A pending retest pins the week
+// at its retest week, so the deload line and 30-minute cap show while
+// the client waits for Derek's review. A retest Derek marked not yet
+// does not pin the week: the client keeps training past it.
 export function currentWeekForDoc(doc: ProfileDoc): number {
   const weeks = approvedRetests(doc).map((r) => (r as { week?: number }).week || 0);
   const max = Math.max(0, ...weeks);
   const phase = phaseForDoc(doc);
-  return max > 0 ? Math.min(52, max + 1) : phase >= 4 ? 13 : phase === 3 ? 9 : phase === 2 ? 5 : 1;
+  const base = max > 0 ? Math.min(52, max + 1) : phase >= 4 ? 13 : phase === 3 ? 9 : phase === 2 ? 5 : 1;
+  const pending = (doc.retests || [])
+    .filter((r) => retestStatus(r as never) === 'pending')
+    .map((r) => (r as { week?: number }).week || 0);
+  const maxPending = Math.max(0, ...pending);
+  return Math.max(base, Math.min(52, maxPending));
 }
 
 export function metCompanionIds(doc: ProfileDoc): Set<string> {

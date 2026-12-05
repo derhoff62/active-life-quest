@@ -223,10 +223,12 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
     const walkOpen = dailyUnlocked(doc, 'walk');
     update((d) => {
       d.steps.push({ id: `s${Date.now()}`, date: new Date().toISOString(), steps: Number(stepsToday) });
-      if (wren) d.xp += 5;
+      // Wren's +5 XP is once a day, on the first steps log: logging
+      // steps again today still adds to the count, never to XP.
+      if (wren && firstWalkToday) d.xp += 5;
       if (firstWalkToday && walkOpen) d.mana = Math.min(10, d.mana + 1);
     });
-    toast(wren ? `Steps logged: ${stepsToday}. +5 XP from Wren.` : `Steps logged: ${stepsToday}.`);
+    toast(wren && firstWalkToday ? `Steps logged: ${stepsToday}. +5 XP from Wren.` : `Steps logged: ${stepsToday}.`);
     setStepsToday('');
   }
 
@@ -251,15 +253,18 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
     window.setTimeout(() => setMeasureBusy(false), 700);
     const entry = { ...filled, clothesFit: clothes.trim() || undefined };
     const fern = metCompanionIds(doc).has('fern');
+    // Fern's +5 XP is once a day, on the first measurement of the day:
+    // logging measurements again today still saves them, never XP.
+    const firstMeasureToday = !loggedToday(doc.measurements);
     update((d) => {
       d.measurements.push({ id: `m${Date.now()}`, date: new Date().toISOString(), ...entry });
-      if (fern) d.xp += 5;
+      if (fern && firstMeasureToday) d.xp += 5;
       // Badges fire when the measurement is saved, not on the next
       // workout: the measurement-tracker badge is earned here.
       awardBadges(d);
     });
-    toast(fern ? 'Measurement saved. +5 XP from Fern.' : 'Measurement saved.');
-    setMeasureMsg(fern ? 'Measurement saved. +5 XP from Fern.' : 'Measurement saved.');
+    toast(fern && firstMeasureToday ? 'Measurement saved. +5 XP from Fern.' : 'Measurement saved.');
+    setMeasureMsg(fern && firstMeasureToday ? 'Measurement saved. +5 XP from Fern.' : 'Measurement saved.');
     setMeasure({});
     setClothes('');
   }

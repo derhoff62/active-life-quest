@@ -1428,7 +1428,8 @@ app.post("/api/coach/unflag-exercise", async (c) => {
 // their own imbalance, so no retest moves a phase until Derek reviews
 // it. This mirrors applyRetestReview in lib/store.ts: approve a clean
 // retest and the phase moves (Week 4 to Phase 2, Week 8 to Phase 3,
-// Week 12 to Phase 4; later retests keep the phase), every corrective
+// Week 12 to Phase 4, or to Phase 5 when Derek has approved it in
+// Coach; later retests keep the phase unless they open Phase 5), every corrective
 // step moves one step forward (all CES progressions are 3 steps, so the
 // cap is index 2), and +20 XP is earned. Approve a retest the client
 // did not call clean, or mark it not yet, and the phase stays put.
@@ -1461,7 +1462,11 @@ app.post("/api/coach/retest", async (c) => {
   entry.status = approved ? "approved" : "not-yet";
   entry.reviewedAt = new Date().toISOString();
   if (approved && entry.clean === true) {
-    const nextPhase = week === 4 ? 2 : week === 8 ? 3 : week === 12 ? 4 : Number(doc.phaseOverride || (doc.assessment as Record<string, unknown> | undefined)?.startingPhase || 1);
+    // Mirror of retestNextPhase in lib/store.ts: Week 12 moves to Phase
+    // 4, or to Phase 5 when Derek has approved Phase 5 in Coach; a later
+    // clean retest also opens Phase 5 for a Phase 4 client with approval.
+    const currentPhase = Number(doc.phaseOverride || (doc.assessment as Record<string, unknown> | undefined)?.startingPhase || 1);
+    const nextPhase = week >= 12 && doc.phase5Approved === true && currentPhase === 4 ? 5 : week === 4 ? 2 : week === 8 ? 3 : week === 12 ? 4 : currentPhase;
     doc.phaseOverride = nextPhase;
     const cesIds = ["feet-turn-out", "heel-rise", "overpronation", "knee-dominance", "knee-valgus", "knee-varus", "asymmetric-weight-shift", "excessive-anterior-pelvic-tilt", "excessive-forward-trunk-lean", "excessive-posterior-pelvic-tilt", "arms-fall-forward", "scapular-winging", "shoulder-elevation-forward-head", "shoulder-elevation-no-forward-head", "elbow-flexion", "non-neutral-wrist", "forward-head-posture"];
     const cesStep = ((doc.cesStep as Record<string, number> | undefined) || {}) as Record<string, number>;

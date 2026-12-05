@@ -58,7 +58,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
       <div className="card">
         <h2>Pick your guardian</h2>
         <p>1. Pick your guardian. 2. Do the assessment. 3. Find your next step on Today. 4. Start your first workout.</p>
-        <p className="small muted">Derek reviews your assessment, usually within a day, then your workouts unlock.</p>
+        <p className="small muted">Derek reviews your assessment, then your workouts unlock.</p>
         <p className="small muted">Nothing here is a test you can fail. The assessment finds where to start, so the plan fits you.</p>
         <p>Your guardian walks the journey with you. Pick a class, then give them a name.</p>
         {CLASSES.map((c) => (

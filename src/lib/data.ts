@@ -262,6 +262,24 @@ const EXERCISE_VIDEOS: Record<string, string> = {
   'Barbell Deadlift': '/videos/barbell-deadlift.mp4',
   'Single-Leg Romanian Deadlift': '/videos/single-leg-rdl-derek.mp4',
   'Step-Up': '/videos/step-up.mp4',
+  // Derek's Nov 25 take of a heel raise: the same movement as a
+  // standing calf raise, so it is the clip for that move.
+  'Standing Calf Raise': '/videos/heel-raise.mp4',
+};
+
+// Derek's corrective clips, by the corrective template whose
+// activation move they show. Shown in the fix-it warm-up card next to
+// the activation line. Only templates whose activation move is named
+// in the clip are listed: the other Nov 25 takes (band-resisted toe
+// raise, box squat to overhead press, seated hip stretch leg lift,
+// seated leg lift with yoga block, single-leg balance reach, standing
+// hamstring raise) have no named move in the app, so they stay
+// unwired rather than being forced onto the wrong move. Filenames
+// match the moves; form was not viewable from source.
+export const CES_TEMPLATE_VIDEOS: Record<string, string> = {
+  'feet-turn-out': '/videos/side-lying-hip-abduction.mp4',
+  'knee-valgus': '/videos/side-lying-hip-abduction.mp4',
+  'heel-rise': '/videos/heel-raise.mp4',
 };
 
 // Demo videos for moves with no Derek clip yet. Curated form demos (slow lowering,
@@ -455,14 +473,14 @@ export const WORKOUTS: Workout[] = [  {
     minutes: 12,
     note: 'Your very first session. Short, gentle, and made to be finished. Rest as long as you need between moves.',
     exercises: [
-      e('glute-bridge', 'Glute Bridge', 2, '12 reps', 30,
-        ['Lie on your back, knees bent, feet flat on the floor.', 'Push through your heels and lift your hips until your body is a straight line from shoulders to knees.', 'Lower slowly for 3 to 4 seconds.'],
-        'Shorten the lift. Raise your hips only halfway.',
-        'Hip thrust with a dumbbell on your lap', '4/2/1'),
       e('goblet-squat', 'Dumbbell Goblet Squat', 2, '12 reps', 60,
         ['Hold one dumbbell at your chest with both hands.', 'Sit back and down until your thighs are about parallel to the floor.', 'Push through your whole foot to stand. Keep your chest up.'],
         'Squat to a chair. Sit down, then stand up.',
         'Bodyweight squat to a chair', '4/2/1', YMOVE, 'bodyweight-squat'),
+      e('glute-bridge', 'Glute Bridge', 2, '12 reps', 30,
+        ['Lie on your back, knees bent, feet flat on the floor.', 'Push through your heels and lift your hips until your body is a straight line from shoulders to knees.', 'Lower slowly for 3 to 4 seconds.'],
+        'Shorten the lift. Raise your hips only halfway.',
+        'Hip thrust with a dumbbell on your lap', '4/2/1'),
       e('seated-cable-row', 'Seated Cable Row', 2, '12 reps', 60,
         ['Sit tall, knees slightly bent, and hold the handle with both hands.', 'Pull the handle to your belly button, squeezing your shoulder blades together.', 'Lower slowly for 3 to 4 seconds.'],
         'Use a lighter weight or a resistance band.',
@@ -505,14 +523,14 @@ export const WORKOUTS: Workout[] = [  {
         ['Sit at the machine, knees under the pad, hands wide on the bar.', 'Pull the bar down to your upper chest.', 'Let it rise slowly for 3 to 4 seconds.'],
         'Use a lighter weight or a resistance band pulldown.',
         'Seated cable row', '4/2/1', YMOVE, 'seated-cable-row'),
-      e('plank', 'Plank', 2, '20 seconds', 30,
-        ['Rest on forearms and toes, body in one straight line.', 'Squeeze your glutes and brace your belly.', 'Breathe steadily. Do not let your hips sag.'],
-        'Plank on knees instead of toes.',
-        'Dead bug', '4/2/1', undefined, 'dead-bug'),
       e('step-up', 'Step-Up', 2, '12 reps each leg', 60,
         ['Stand facing a low step or box.', 'Step up with one foot and drive through that heel.', 'Step down slowly and switch legs.'],
         'Use a lower step, or hold a wall for balance.',
         'Glute bridge', '4/2/1', undefined, 'split-squat'),
+      e('plank', 'Plank', 2, '20 seconds', 30,
+        ['Rest on forearms and toes, body in one straight line.', 'Squeeze your glutes and brace your belly.', 'Breathe steadily. Do not let your hips sag.'],
+        'Plank on knees instead of toes.',
+        'Dead bug', '4/2/1', undefined, 'dead-bug'),
     ],
   },
   {
@@ -577,14 +595,14 @@ export const WORKOUTS: Workout[] = [  {
         ['One hand and knee on a bench, dumbbell in the free hand.', 'Pull the weight to your hip.', 'Lower slowly for 3 seconds.'],
         'Use a lighter dumbbell or a band.',
         'Seated cable row', '3/2/1', YMOVE, 'seated-cable-row'),
-      e('plank', 'Plank', 3, '30 seconds', 30,
-        ['Rest on forearms and toes, body in one straight line.', 'Squeeze your glutes and brace your belly.', 'Breathe steadily.'],
-        'Plank on knees.',
-        'Dead bug', '3/2/1', undefined, 'dead-bug'),
       e('step-up', 'Step-Up', 3, '10 reps each leg', 45,
         ['Stand facing a low step or box.', 'Step up and drive through your heel.', 'Step down slowly and switch legs.'],
         'Use a lower step or hold a wall.',
         'Split squat', '3/2/1', undefined, 'split-squat'),
+      e('plank', 'Plank', 3, '30 seconds', 30,
+        ['Rest on forearms and toes, body in one straight line.', 'Squeeze your glutes and brace your belly.', 'Breathe steadily.'],
+        'Plank on knees.',
+        'Dead bug', '3/2/1', undefined, 'dead-bug'),
     ],
   },
   {
@@ -637,10 +655,10 @@ export const WORKOUTS: Workout[] = [  {
         ['Set the bar across your upper back, feet shoulder width.', 'Sit back and down, chest up, knees tracking over toes.', 'Drive through your whole foot to stand.'],
         'Goblet squat with a dumbbell.',
         'Leg press', '3/1/1', YMOVE, 'goblet-squat'),
-      e('barbell-deadlift', 'Barbell Deadlift', 4, '6 reps', 120,
-        ['Stand with the bar over your mid-foot, shins close to the bar.', 'Grip the bar, chest up, and push the floor away.', 'Stand tall, then lower the bar with control.'],
-        'Romanian deadlift with dumbbells.',
-        'Trap bar deadlift', '3/1/1', YMOVE, 'romanian-deadlift'),
+      e('romanian-deadlift', 'Romanian Deadlift', 3, '8 reps', 90,
+        ['Hold dumbbells in front of your thighs, knees soft.', 'Push your hips back and lower the weights down your legs.', 'Stand tall, squeezing your glutes.'],
+        'Use lighter dumbbells or no weight.',
+        'Glute bridge', '3/1/1', undefined, 'glute-bridge'),
       e('dumbbell-bench-press', 'Dumbbell Bench Press', 4, '8 reps', 90,
         ['Lie on a bench, dumbbells over your chest.', 'Lower the weights to chest level.', 'Press up until your arms are straight.'],
         'Floor press on the floor.',
@@ -649,18 +667,18 @@ export const WORKOUTS: Workout[] = [  {
         ['Hold dumbbells at shoulder height.', 'Press up until your arms are straight.', 'Lower slowly.'],
         'Press one arm at a time while seated.',
         'Push-up on a bench', '3/1/1', undefined, 'seated-dumbbell-overhead-press'),
-      e('seated-cable-row', 'Seated Cable Row', 4, '10 reps', 45,
+      e('seated-cable-row', 'Seated Cable Row', 4, '10 reps', 90,
         ['Sit tall, knees slightly bent.', 'Pull the handle to your belly button.', 'Lower slowly.'],
         'Use a lighter weight or a band.',
         'Single-arm dumbbell row', '3/1/1', YMOVE, 'single-arm-dumbbell-row'),
-      e('plank', 'Plank', 4, '40 seconds', 30,
-        ['Rest on forearms and toes, body in one straight line.', 'Squeeze your glutes and brace your belly.', 'Breathe steadily.'],
-        'Plank on knees.',
-        'Dead bug', '3/1/1', undefined, 'dead-bug'),
       e('step-up', 'Step-Up', 3, '10 reps each leg', 45,
         ['Stand facing a step or box.', 'Step up and drive through your heel.', 'Step down slowly.'],
         'Use a lower step.',
         'Split squat', '3/1/1', undefined, 'split-squat'),
+      e('plank', 'Plank', 4, '40 seconds', 30,
+        ['Rest on forearms and toes, body in one straight line.', 'Squeeze your glutes and brace your belly.', 'Breathe steadily.'],
+        'Plank on knees.',
+        'Dead bug', '3/1/1', undefined, 'dead-bug'),
     ],
   },
   {
@@ -675,19 +693,19 @@ export const WORKOUTS: Workout[] = [  {
         ['Stand with the bar over your mid-foot.', 'Grip the bar, chest up, and push the floor away.', 'Stand tall, then lower with control.'],
         'Romanian deadlift with dumbbells.',
         'Trap bar deadlift', '3/1/1', YMOVE, 'romanian-deadlift'),
-      e('barbell-back-squat', 'Barbell Back Squat', 4, '6 reps', 120,
-        ['Set the bar across your upper back.', 'Sit back and down, chest up.', 'Drive through your whole foot to stand.'],
-        'Goblet squat with a dumbbell.',
-        'Leg press', '3/1/1', YMOVE, 'goblet-squat'),
+      e('dumbbell-goblet-squat', 'Dumbbell Goblet Squat', 3, '8 reps', 90,
+        ['Hold one dumbbell at your chest with both hands.', 'Sit back and down until your thighs are about parallel to the floor.', 'Push through your whole foot to stand.'],
+        'Squat to a chair. Sit down, then stand up.',
+        'Bodyweight squat', '3/1/1', YMOVE, 'bodyweight-squat'),
       e('overhead-press', 'Dumbbell Overhead Press', 4, '8 reps', 90,
         ['Hold dumbbells at shoulder height.', 'Press up until your arms are straight.', 'Lower slowly.'],
         'Press one arm at a time while seated.',
         'Push-up on a bench', '3/1/1', undefined, 'seated-dumbbell-overhead-press'),
-      e('push-up', 'Push-Up', 3, '8 reps', 45,
+      e('push-up', 'Push-Up', 3, '8 reps', 90,
         ['Hands under shoulders, body in one straight line.', 'Lower with control.', 'Push up strong.'],
         'Push-up on a bench.',
         'Dumbbell bench press', '3/1/1', undefined, 'dumbbell-floor-press'),
-      e('single-arm-dumbbell-row', 'Single-Arm Dumbbell Row', 4, '8 reps each arm', 45,
+      e('single-arm-dumbbell-row', 'Single-Arm Dumbbell Row', 4, '8 reps each arm', 90,
         ['One hand and knee on a bench, dumbbell in the free hand.', 'Pull the weight to your hip.', 'Lower slowly.'],
         'Use a lighter dumbbell or a band.',
         'Seated cable row', '3/1/1', YMOVE, 'seated-cable-row'),
@@ -706,25 +724,33 @@ export const WORKOUTS: Workout[] = [  {
     title: 'Phase 4 Workout A',
     phase: 4,
     day: 'Day A',
-    minutes: 50,
+    minutes: 60,
     note: 'Maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest.',
     exercises: [
       e('barbell-back-squat', 'Barbell Back Squat', 5, '3 reps', 240,
         ['Set the bar across your upper back, feet shoulder width.', 'Sit back and down with control, chest up.', 'Drive through your whole foot to stand.'],
         'Drop to a goblet squat at a lighter load.',
         'Leg press', '3/1/1', YMOVE, 'goblet-squat'),
-      e('barbell-deadlift', 'Barbell Deadlift', 5, '3 reps', 240,
-        ['Stand with the bar over your mid-foot.', 'Grip the bar, chest up, and push the floor away.', 'Stand tall, then lower with control.'],
-        'Romanian deadlift with dumbbells.',
-        'Trap bar deadlift', '3/1/1', YMOVE, 'romanian-deadlift'),
+      e('romanian-deadlift', 'Romanian Deadlift', 4, '5 reps', 180,
+        ['Hold dumbbells in front of your thighs, knees soft.', 'Push your hips back and lower the weights down your legs.', 'Stand tall, squeezing your glutes.'],
+        'Use lighter dumbbells or no weight.',
+        'Glute bridge', '3/1/1', undefined, 'glute-bridge'),
       e('dumbbell-bench-press', 'Dumbbell Bench Press', 4, '5 reps', 180,
         ['Lie on a bench, dumbbells over your chest.', 'Lower the weights to chest level.', 'Press up with control.'],
         'Floor press on the floor.',
         'Push-up', '3/1/1', undefined, 'dumbbell-floor-press'),
-      e('seated-cable-row', 'Seated Cable Row', 4, '5 reps', 120,
+      e('overhead-press', 'Dumbbell Overhead Press', 4, '5 reps', 180,
+        ['Hold dumbbells at shoulder height.', 'Press up until your arms are straight.', 'Lower slowly.'],
+        'Press one arm at a time while seated.',
+        'Push-up on a bench', '3/1/1', undefined, 'seated-dumbbell-overhead-press'),
+      e('seated-cable-row', 'Seated Cable Row', 4, '5 reps', 180,
         ['Sit tall, knees slightly bent.', 'Pull the handle to your belly button.', 'Lower slowly.'],
         'Use a lighter weight.',
         'Single-arm dumbbell row', '3/1/1', YMOVE, 'single-arm-dumbbell-row'),
+      e('step-up', 'Step-Up', 4, '5 reps each leg', 120,
+        ['Stand facing a step or box.', 'Step up and drive through your heel.', 'Step down slowly.'],
+        'Use a lower step.',
+        'Split squat', '3/1/1', undefined, 'split-squat'),
       e('plank', 'Plank', 3, '45 seconds', 60,
         ['Rest on forearms and toes, body in one straight line.', 'Squeeze your glutes and brace your belly.', 'Breathe steadily.'],
         'Plank on knees.',
@@ -736,29 +762,41 @@ export const WORKOUTS: Workout[] = [  {
     title: 'Phase 4 Workout B',
     phase: 4,
     day: 'Day B',
-    minutes: 50,
+    minutes: 60,
     note: 'Maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest.',
     exercises: [
       e('barbell-deadlift', 'Barbell Deadlift', 5, '3 reps', 240,
         ['Stand with the bar over your mid-foot.', 'Grip the bar, chest up, and push the floor away.', 'Stand tall, then lower with control.'],
         'Romanian deadlift with dumbbells.',
         'Trap bar deadlift', '3/1/1', YMOVE, 'romanian-deadlift'),
-      e('barbell-back-squat', 'Barbell Back Squat', 5, '3 reps', 240,
-        ['Set the bar across your upper back.', 'Sit back and down with control.', 'Drive through your whole foot to stand.'],
-        'Drop to a goblet squat at a lighter load.',
-        'Leg press', '3/1/1', YMOVE, 'goblet-squat'),
+      e('dumbbell-goblet-squat', 'Dumbbell Goblet Squat', 4, '5 reps', 120,
+        ['Hold one dumbbell at your chest with both hands.', 'Sit back and down until your thighs are about parallel to the floor.', 'Push through your whole foot to stand.'],
+        'Squat to a chair. Sit down, then stand up.',
+        'Bodyweight squat', '3/1/1', YMOVE, 'bodyweight-squat'),
       e('overhead-press', 'Dumbbell Overhead Press', 4, '5 reps', 180,
         ['Hold dumbbells at shoulder height.', 'Press up until your arms are straight.', 'Lower slowly.'],
         'Press one arm at a time while seated.',
         'Push-up on a bench', '3/1/1', undefined, 'seated-dumbbell-overhead-press'),
-      e('lat-pulldown', 'Lat Pulldown', 4, '5 reps', 120,
+      e('push-up', 'Push-Up', 4, '5 reps', 180,
+        ['Hands under shoulders, body in one straight line.', 'Lower with control.', 'Push up strong.'],
+        'Push-up on a bench.',
+        'Dumbbell bench press', '3/1/1', undefined, 'dumbbell-floor-press'),
+      e('lat-pulldown', 'Lat Pulldown', 4, '5 reps', 180,
         ['Sit at the machine, knees under the pad.', 'Pull the bar down to your upper chest.', 'Let it rise slowly.'],
         'Use a lighter weight.',
         'Seated cable row', '3/1/1', YMOVE, 'seated-cable-row'),
-      e('pallof-press', 'Pallof Press', 3, '10 reps each side', 60,
+      e('split-squat', 'Split Squat', 4, '5 reps each leg', 120,
+        ['Take a long step forward, both feet flat on the floor.', 'Lower straight down until your back knee nearly touches the floor.', 'Press through your front foot to stand tall.'],
+        'Hold a chair for balance and shorten the range.',
+        'Glute bridge', '3/1/1', undefined, 'glute-bridge'),
+      e('pallof-press', 'Pallof Press', 3, '5 reps each side', 60,
         ['Stand sideways to a cable or band at chest height.', 'Press the handle straight out and hold.', 'Resist the pull. Return slowly.'],
         'Use a lighter band.',
         'Dead bug', '3/1/1', undefined, 'dead-bug'),
+      e('dead-bug', 'Dead Bug', 4, '5 reps', 60,
+        ['Lie on your back, arms up, knees bent at 90 degrees.', 'Slowly lower one arm and the opposite leg toward the floor.', 'Return and switch sides. Keep your low back pressed gently to the floor.'],
+        'Lower only the arms, or only the legs.',
+        'Plank on knees', '3/1/1', undefined),
     ],
   },
   {
@@ -766,25 +804,33 @@ export const WORKOUTS: Workout[] = [  {
     title: 'Phase 5 Workout A',
     phase: 5,
     day: 'Day A',
-    minutes: 50,
+    minutes: 60,
     note: 'Power. Fast, controlled, explosive reps. Locked until a clean form retest AND Derek Coach approval.',
     exercises: [
       e('barbell-back-squat', 'Barbell Back Squat', 4, '3 reps', 240,
         ['Set the bar across your upper back.', 'Lower with control, then drive up fast.', 'Land the rep with steady feet and a braced core.'],
         'Goblet squat at a lighter load, driven up fast.',
         'Leg press', '3/1/1', YMOVE, 'goblet-squat'),
-      e('push-up', 'Push-Up', 4, '5 reps', 180,
-        ['Hands under shoulders, body in one straight line.', 'Lower with control.', 'Push up fast and strong.'],
-        'Push-up on a bench.',
-        'Dumbbell bench press', '3/1/1', undefined, 'dumbbell-floor-press'),
-      e('barbell-deadlift', 'Barbell Deadlift', 4, '3 reps', 240,
-        ['Stand with the bar over your mid-foot.', 'Push the floor away fast, chest up.', 'Lower with control.'],
-        'Romanian deadlift with dumbbells.',
-        'Trap bar deadlift', '3/1/1', YMOVE, 'romanian-deadlift'),
-      e('single-arm-dumbbell-row', 'Single-Arm Dumbbell Row', 3, '5 reps each arm', 120,
+      e('romanian-deadlift', 'Romanian Deadlift', 3, '5 reps', 180,
+        ['Hold dumbbells in front of your thighs, knees soft.', 'Push your hips back and lower the weights down your legs.', 'Stand tall, squeezing your glutes.'],
+        'Use lighter dumbbells or no weight.',
+        'Glute bridge', '3/1/1', undefined, 'glute-bridge'),
+      e('dumbbell-bench-press', 'Dumbbell Bench Press', 4, '5 reps', 180,
+        ['Lie on a bench, dumbbells over your chest.', 'Lower the weights to chest level.', 'Press up with control.'],
+        'Floor press on the floor.',
+        'Push-up', '3/1/1', undefined, 'dumbbell-floor-press'),
+      e('overhead-press', 'Dumbbell Overhead Press', 5, '5 reps', 180,
+        ['Hold dumbbells at shoulder height.', 'Press up fast and strong.', 'Lower slowly.'],
+        'Press one arm at a time while seated.',
+        'Push-up on a bench', '3/1/1', undefined, 'seated-dumbbell-overhead-press'),
+      e('single-arm-dumbbell-row', 'Single-Arm Dumbbell Row', 3, '5 reps each arm', 180,
         ['One hand and knee on a bench.', 'Pull the weight to your hip with speed and control.', 'Lower slowly.'],
         'Use a lighter dumbbell.',
         'Seated cable row', '3/1/1', YMOVE, 'seated-cable-row'),
+      e('step-up', 'Step-Up', 4, '5 reps each leg', 120,
+        ['Stand facing a step or box.', 'Step up and drive through your heel.', 'Step down slowly.'],
+        'Use a lower step.',
+        'Split squat', '3/1/1', undefined, 'split-squat'),
       e('plank', 'Plank', 3, '30 seconds', 60,
         ['Rest on forearms and toes, body in one straight line.', 'Squeeze your glutes and brace your belly.', 'Breathe steadily.'],
         'Plank on knees.',
@@ -796,13 +842,21 @@ export const WORKOUTS: Workout[] = [  {
     title: 'Phase 5 Workout B',
     phase: 5,
     day: 'Day B',
-    minutes: 50,
+    minutes: 60,
     note: 'Power. Fast, controlled, explosive reps. Locked until a clean form retest AND Derek Coach approval.',
     exercises: [
       e('barbell-deadlift', 'Barbell Deadlift', 4, '3 reps', 240,
         ['Stand with the bar over your mid-foot.', 'Push the floor away fast, chest up.', 'Lower with control.'],
         'Romanian deadlift with dumbbells.',
         'Trap bar deadlift', '3/1/1', YMOVE, 'romanian-deadlift'),
+      e('dumbbell-goblet-squat', 'Dumbbell Goblet Squat', 3, '5 reps', 120,
+        ['Hold one dumbbell at your chest with both hands.', 'Sit back and down until your thighs are about parallel to the floor.', 'Push through your whole foot to stand.'],
+        'Squat to a chair. Sit down, then stand up.',
+        'Bodyweight squat', '3/1/1', YMOVE, 'bodyweight-squat'),
+      e('push-up', 'Push-Up', 3, '5 reps', 180,
+        ['Hands under shoulders, body in one straight line.', 'Lower with control.', 'Push up fast and strong.'],
+        'Push-up on a bench.',
+        'Dumbbell bench press', '3/1/1', undefined, 'dumbbell-floor-press'),
       e('step-up', 'Step-Up', 4, '5 reps each leg', 180,
         ['Stand facing a step or box.', 'Step up fast and strong through your heel.', 'Step down slowly.'],
         'Use a lower step.',
@@ -811,7 +865,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Hold dumbbells at shoulder height.', 'Press up fast and strong.', 'Lower slowly.'],
         'Press one arm at a time while seated.',
         'Push-up on a bench', '3/1/1', undefined, 'seated-dumbbell-overhead-press'),
-      e('lat-pulldown', 'Lat Pulldown', 4, '5 reps', 120,
+      e('lat-pulldown', 'Lat Pulldown', 4, '5 reps', 180,
         ['Sit at the machine, knees under the pad.', 'Pull the bar down to your upper chest.', 'Let it rise slowly.'],
         'Use a lighter weight.',
         'Seated cable row', '3/1/1', YMOVE, 'seated-cable-row'),
@@ -819,6 +873,10 @@ export const WORKOUTS: Workout[] = [  {
         ['Stand on one leg, soft knee.', 'Hinge and reach toward the floor.', 'Drive up fast and stand tall.'],
         'Touch a wall for balance.',
         'Romanian deadlift with two legs', '3/1/1', "Derek's video", 'romanian-deadlift'),
+      e('dead-bug', 'Dead Bug', 4, '5 reps', 60,
+        ['Lie on your back, arms up, knees bent at 90 degrees.', 'Slowly lower one arm and the opposite leg toward the floor.', 'Return and switch sides. Keep your low back pressed gently to the floor.'],
+        'Lower only the arms, or only the legs.',
+        'Plank on knees', '3/1/1', undefined),
     ],
   },
   {
@@ -925,7 +983,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Lie on a bench, dumbbells over your chest.', 'Lower the weights to chest level.', 'Press up until your arms are straight.'],
         'Floor press on the floor.',
         'Push-up', '3/1/1', undefined, 'dumbbell-floor-press'),
-      e('seated-cable-row', 'Seated Cable Row', 3, '10 reps', 45,
+      e('seated-cable-row', 'Seated Cable Row', 3, '10 reps', 90,
         ['Sit tall, knees slightly bent.', 'Pull the handle to your belly button.', 'Lower slowly.'],
         'Use a lighter weight or a band.',
         'Single-arm dumbbell row', '3/1/1', YMOVE, 'single-arm-dumbbell-row'),
@@ -963,11 +1021,11 @@ export const WORKOUTS: Workout[] = [  {
         ['Lie on a bench, dumbbells over your chest.', 'Lower the weights to chest level.', 'Press up with control.'],
         'Floor press on the floor.',
         'Push-up', '3/1/1', undefined, 'dumbbell-floor-press'),
-      e('seated-cable-row', 'Seated Cable Row', 3, '5 reps', 120,
+      e('seated-cable-row', 'Seated Cable Row', 3, '5 reps', 180,
         ['Sit tall, knees slightly bent.', 'Pull the handle to your belly button.', 'Lower slowly.'],
         'Use a lighter weight.',
         'Single-arm dumbbell row', '3/1/1', YMOVE, 'single-arm-dumbbell-row'),
-      e('pallof-press', 'Pallof Press', 3, '10 reps each side', 60,
+      e('pallof-press', 'Pallof Press', 3, '5 reps each side', 60,
         ['Stand sideways to a cable or band at chest height.', 'Press the handle straight out and hold.', 'Resist the pull. Return slowly.'],
         'Use a lighter band.',
         'Dead bug', '3/1/1', undefined, 'dead-bug'),
@@ -1324,50 +1382,50 @@ function pplWorkout(id: string, title: string, phase: number, minutes: number, n
 }
 
 export const PPL_WORKOUTS: Workout[] = [
-  pplWorkout('p1push', 'Phase 1 Push', 1, 30, 'Push day: chest, shoulders, and triceps. Compound lifts first. Lower for 3 to 4 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Push day.', '4/2/1', [
-    ['Dumbbell Bench Press', 2, '12 reps', 60], ['Dumbbell Overhead Press', 2, '12 reps', 60], ['Push-Up', 2, '12 reps', 60], ['Plank', 2, '20 seconds', 30],
+  pplWorkout('p1push', 'Phase 1 Push', 1, 35, 'Push day: chest, shoulders, and triceps. Compound lifts first. Lower for 3 to 4 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Push day.', '4/2/1', [
+    ['Dumbbell Bench Press', 2, '12 reps', 60], ['Dumbbell Overhead Press', 2, '12 reps', 60], ['Seated Dumbbell Overhead Press', 2, '12 reps', 60], ['Push-Up', 2, '12 reps', 60], ['Plank', 2, '20 seconds', 30],
   ]),
   pplWorkout('p1pull', 'Phase 1 Pull', 1, 30, 'Pull day: back and the hinge. Compound lifts first. Lower for 3 to 4 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Pull day.', '4/2/1', [
     ['Lat Pulldown', 2, '12 reps', 60], ['Seated Cable Row', 2, '12 reps', 60], ['Romanian Deadlift', 2, '12 reps', 60], ['Bird Dog', 2, '12 reps each side', 30],
   ]),
-  pplWorkout('p1legs', 'Phase 1 Legs', 1, 30, 'Legs day: squat, single-leg, and hinge. Compound lifts first. Lower for 3 to 4 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '4/2/1', [
-    ['Dumbbell Goblet Squat', 2, '12 reps', 60], ['Split Squat', 2, '12 reps each leg', 60], ['Single-Leg Romanian Deadlift', 2, '12 reps each leg', 60], ['Glute Bridge', 2, '15 reps', 30],
+  pplWorkout('p1legs', 'Phase 1 Legs', 1, 40, 'Legs day: squat, single-leg, and hinge. Compound lifts first. Lower for 3 to 4 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '4/2/1', [
+    ['Dumbbell Goblet Squat', 3, '12 reps', 60], ['Leg Press', 3, '12 reps', 60], ['Split Squat', 2, '12 reps each leg', 60], ['Single-Leg Romanian Deadlift', 2, '12 reps each leg', 60], ['Glute Bridge', 2, '15 reps', 30],
   ]),
-  pplWorkout('p2push', 'Phase 2 Push', 2, 35, 'Push day: chest, shoulders, and triceps. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Push day.', '3/2/1', [
-    ['Dumbbell Bench Press', 3, '10 reps', 45], ['Dumbbell Overhead Press', 3, '10 reps', 45], ['Push-Up', 3, '10 reps', 45], ['Plank', 3, '30 seconds', 30],
+  pplWorkout('p2push', 'Phase 2 Push', 2, 40, 'Push day: chest, shoulders, and triceps. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Push day.', '3/2/1', [
+    ['Dumbbell Bench Press', 3, '10 reps', 45], ['Dumbbell Overhead Press', 3, '10 reps', 45], ['Seated Dumbbell Overhead Press', 3, '10 reps', 45], ['Push-Up', 3, '10 reps', 45], ['Plank', 3, '30 seconds', 30],
   ]),
   pplWorkout('p2pull', 'Phase 2 Pull', 2, 35, 'Pull day: back and the hinge. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Pull day.', '3/2/1', [
     ['Lat Pulldown', 3, '10 reps', 45], ['Seated Cable Row', 3, '10 reps', 45], ['Romanian Deadlift', 3, '10 reps', 45], ['Bird Dog', 3, '8 reps each side', 30],
   ]),
-  pplWorkout('p2legs', 'Phase 2 Legs', 2, 35, 'Legs day: squat, single-leg, and hinge. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '3/2/1', [
-    ['Barbell Back Squat', 3, '8 reps', 60], ['Split Squat', 3, '10 reps each leg', 45], ['Single-Leg Romanian Deadlift', 3, '8 reps each leg', 45], ['Glute Bridge', 3, '12 reps', 30],
+  pplWorkout('p2legs', 'Phase 2 Legs', 2, 45, 'Legs day: squat, single-leg, and hinge. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '3/2/1', [
+    ['Barbell Back Squat', 4, '8 reps', 60], ['Leg Press', 4, '8 reps', 120], ['Split Squat', 3, '10 reps each leg', 45], ['Single-Leg Romanian Deadlift', 3, '8 reps each leg', 45], ['Glute Bridge', 3, '12 reps', 30],
   ]),
-  pplWorkout('p3push', 'Phase 3 Push', 3, 40, 'Push day: chest, shoulders, and triceps. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Push day.', '3/1/1', [
-    ['Dumbbell Bench Press', 3, '8 reps', 90], ['Dumbbell Overhead Press', 3, '8 reps', 90], ['Push-Up', 3, '8 reps', 45], ['Plank', 3, '40 seconds', 30],
+  pplWorkout('p3push', 'Phase 3 Push', 3, 45, 'Push day: chest, shoulders, and triceps. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Push day.', '3/1/1', [
+    ['Dumbbell Bench Press', 3, '8 reps', 90], ['Dumbbell Overhead Press', 3, '8 reps', 90], ['Seated Dumbbell Overhead Press', 3, '8 reps', 90], ['Push-Up', 3, '8 reps', 90], ['Plank', 3, '40 seconds', 30],
   ]),
   pplWorkout('p3pull', 'Phase 3 Pull', 3, 40, 'Pull day: back and the hinge. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Pull day.', '3/1/1', [
-    ['Lat Pulldown', 3, '8 reps', 90], ['Seated Cable Row', 3, '10 reps', 45], ['Romanian Deadlift', 3, '8 reps', 90], ['Bird Dog', 3, '8 reps each side', 30],
+    ['Lat Pulldown', 3, '8 reps', 90], ['Seated Cable Row', 3, '10 reps', 90], ['Romanian Deadlift', 3, '8 reps', 90], ['Bird Dog', 3, '8 reps each side', 30],
   ]),
-  pplWorkout('p3legs', 'Phase 3 Legs', 3, 40, 'Legs day: squat, single-leg, and hinge. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '3/1/1', [
-    ['Barbell Back Squat', 4, '6 reps', 120], ['Split Squat', 3, '10 reps each leg', 45], ['Single-Leg Romanian Deadlift', 3, '8 reps each leg', 45], ['Glute Bridge', 3, '12 reps', 30],
+  pplWorkout('p3legs', 'Phase 3 Legs', 3, 50, 'Legs day: squat, single-leg, and hinge. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '3/1/1', [
+    ['Barbell Back Squat', 5, '6 reps', 120], ['Leg Press', 5, '6 reps', 120], ['Split Squat', 3, '10 reps each leg', 45], ['Single-Leg Romanian Deadlift', 3, '8 reps each leg', 45], ['Glute Bridge', 3, '12 reps', 30],
   ]),
-  pplWorkout('p4push', 'Phase 4 Push', 4, 45, 'Push day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Push day.', '3/1/1', [
-    ['Dumbbell Bench Press', 4, '5 reps', 180], ['Dumbbell Overhead Press', 4, '5 reps', 180], ['Push-Up', 4, '5 reps', 120], ['Plank', 3, '45 seconds', 60],
+  pplWorkout('p4push', 'Phase 4 Push', 4, 50, 'Push day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Push day.', '3/1/1', [
+    ['Dumbbell Bench Press', 4, '5 reps', 180], ['Dumbbell Overhead Press', 4, '5 reps', 180], ['Seated Dumbbell Overhead Press', 4, '5 reps', 180], ['Push-Up', 4, '5 reps', 180], ['Plank', 3, '45 seconds', 60],
   ]),
   pplWorkout('p4pull', 'Phase 4 Pull', 4, 45, 'Pull day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Pull day.', '3/1/1', [
-    ['Lat Pulldown', 4, '5 reps', 180], ['Seated Cable Row', 4, '5 reps', 120], ['Barbell Deadlift', 4, '3 reps', 240], ['Bird Dog', 3, '8 reps each side', 60],
+    ['Lat Pulldown', 4, '5 reps', 180], ['Seated Cable Row', 4, '5 reps', 180], ['Barbell Deadlift', 4, '3 reps', 240], ['Bird Dog', 3, '5 reps each side', 60],
   ]),
-  pplWorkout('p4legs', 'Phase 4 Legs', 4, 45, 'Legs day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '3/1/1', [
-    ['Barbell Back Squat', 5, '3 reps', 240], ['Split Squat', 4, '5 reps each leg', 120], ['Single-Leg Romanian Deadlift', 4, '5 reps each leg', 120], ['Glute Bridge', 3, '12 reps', 60],
+  pplWorkout('p4legs', 'Phase 4 Legs', 4, 60, 'Legs day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '3/1/1', [
+    ['Barbell Back Squat', 6, '3 reps', 240], ['Leg Press', 6, '3 reps', 240], ['Split Squat', 4, '5 reps each leg', 120], ['Single-Leg Romanian Deadlift', 4, '5 reps each leg', 120], ['Glute Bridge', 3, '5 reps', 60],
   ]),
-  pplWorkout('p5push', 'Phase 5 Push', 5, 45, 'Push day: power. Fast, controlled, explosive reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Push day.', '3/1/1', [
-    ['Dumbbell Bench Press', 3, '5 reps', 180], ['Dumbbell Overhead Press', 4, '5 reps', 180], ['Push-Up', 4, '5 reps', 180], ['Plank', 3, '30 seconds', 60],
+  pplWorkout('p5push', 'Phase 5 Push', 5, 50, 'Push day: power. Fast, controlled, explosive reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Push day.', '3/1/1', [
+    ['Dumbbell Bench Press', 3, '5 reps', 180], ['Dumbbell Overhead Press', 4, '5 reps', 180], ['Seated Dumbbell Overhead Press', 3, '5 reps', 180], ['Push-Up', 4, '5 reps', 180], ['Plank', 3, '30 seconds', 60],
   ]),
   pplWorkout('p5pull', 'Phase 5 Pull', 5, 45, 'Pull day: power. Fast, controlled, explosive reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Pull day.', '3/1/1', [
-    ['Lat Pulldown', 4, '5 reps', 120], ['Barbell Deadlift', 4, '3 reps', 240], ['Seated Cable Row', 3, '5 reps', 120], ['Bird Dog', 3, '8 reps each side', 60],
+    ['Lat Pulldown', 4, '5 reps', 180], ['Barbell Deadlift', 4, '3 reps', 240], ['Seated Cable Row', 3, '5 reps', 180], ['Bird Dog', 3, '5 reps each side', 60],
   ]),
-  pplWorkout('p5legs', 'Phase 5 Legs', 5, 45, 'Legs day: power. Fast, controlled, explosive reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '3/1/1', [
-    ['Barbell Back Squat', 4, '3 reps', 240], ['Step-Up', 3, '5 reps each leg', 180], ['Single-Leg Romanian Deadlift', 3, '5 reps each leg', 120], ['Glute Bridge', 3, '12 reps', 60],
+  pplWorkout('p5legs', 'Phase 5 Legs', 5, 60, 'Legs day: power. Fast, controlled, explosive reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '3/1/1', [
+    ['Barbell Back Squat', 5, '3 reps', 240], ['Leg Press', 5, '3 reps', 240], ['Step-Up', 3, '5 reps each leg', 180], ['Single-Leg Romanian Deadlift', 3, '5 reps each leg', 120], ['Glute Bridge', 3, '5 reps', 60],
   ]),
 ];
 
@@ -1399,11 +1457,11 @@ function ulWorkout(id: string, title: string, phase: number, minutes: number, no
 }
 
 export const UPPER_LOWER_WORKOUTS: Workout[] = [
-  ulWorkout('p1upper-a', 'Phase 1 Upper A', 1, 30, 'Upper day: chest, back, shoulders, and core. Compound lifts first. Lower for 3 to 4 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '4/2/1', [
-    ['Dumbbell Bench Press', 2, '12 reps', 60], ['Seated Cable Row', 2, '12 reps', 60], ['Dumbbell Overhead Press', 2, '12 reps', 60], ['Plank', 2, '20 seconds', 30],
+  ulWorkout('p1upper-a', 'Phase 1 Upper A', 1, 35, 'Upper day: chest, back, shoulders, and core. Compound lifts first. Lower for 3 to 4 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '4/2/1', [
+    ['Dumbbell Bench Press', 2, '12 reps', 60], ['Seated Cable Row', 2, '12 reps', 60], ['Dumbbell Overhead Press', 2, '12 reps', 60], ['Seated Dumbbell Overhead Press', 2, '12 reps', 60], ['Plank', 2, '20 seconds', 30],
   ]),
-  ulWorkout('p1upper-b', 'Phase 1 Upper B', 1, 30, 'Upper day: chest, back, shoulders, and core. Compound lifts first. Lower for 3 to 4 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '4/2/1', [
-    ['Push-Up', 2, '12 reps', 60], ['Lat Pulldown', 2, '12 reps', 60], ['Single-Arm Dumbbell Row', 2, '12 reps', 60], ['Side Plank', 2, '15 seconds each side', 30],
+  ulWorkout('p1upper-b', 'Phase 1 Upper B', 1, 35, 'Upper day: chest, back, shoulders, and core. Compound lifts first. Lower for 3 to 4 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '4/2/1', [
+    ['Push-Up', 2, '12 reps', 60], ['Seated Dumbbell Overhead Press', 2, '12 reps', 60], ['Lat Pulldown', 2, '12 reps', 60], ['Single-Arm Dumbbell Row', 2, '12 reps', 60], ['Side Plank', 2, '15 seconds each side', 30],
   ]),
   ulWorkout('p1lower-a', 'Phase 1 Lower A', 1, 30, 'Lower day: legs, glutes, and core. Compound lifts first. Lower for 3 to 4 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '4/2/1', [
     ['Dumbbell Goblet Squat', 2, '12 reps', 60], ['Split Squat', 2, '12 reps each leg', 60], ['Glute Bridge', 2, '15 reps', 30], ['Bird Dog', 2, '12 reps each side', 30],
@@ -1411,11 +1469,11 @@ export const UPPER_LOWER_WORKOUTS: Workout[] = [
   ulWorkout('p1lower-b', 'Phase 1 Lower B', 1, 30, 'Lower day: legs, glutes, and core. Compound lifts first. Lower for 3 to 4 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '4/2/1', [
     ['Romanian Deadlift', 2, '12 reps', 60], ['Step-Up', 2, '12 reps each leg', 60], ['Single-Leg Romanian Deadlift', 2, '12 reps each leg', 60], ['Dead Bug', 2, '12 reps', 30],
   ]),
-  ulWorkout('p2upper-a', 'Phase 2 Upper A', 2, 35, 'Upper day: chest, back, shoulders, and core. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/2/1', [
-    ['Dumbbell Bench Press', 3, '10 reps', 45], ['Seated Cable Row', 3, '10 reps', 45], ['Dumbbell Overhead Press', 3, '10 reps', 45], ['Plank', 3, '30 seconds', 30],
+  ulWorkout('p2upper-a', 'Phase 2 Upper A', 2, 40, 'Upper day: chest, back, shoulders, and core. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/2/1', [
+    ['Dumbbell Bench Press', 3, '10 reps', 45], ['Seated Cable Row', 3, '10 reps', 45], ['Dumbbell Overhead Press', 3, '10 reps', 45], ['Seated Dumbbell Overhead Press', 3, '10 reps', 45], ['Plank', 3, '30 seconds', 30],
   ]),
-  ulWorkout('p2upper-b', 'Phase 2 Upper B', 2, 35, 'Upper day: chest, back, shoulders, and core. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/2/1', [
-    ['Push-Up', 3, '10 reps', 45], ['Lat Pulldown', 3, '10 reps', 45], ['Single-Arm Dumbbell Row', 3, '10 reps each arm', 45], ['Side Plank', 3, '30 seconds each side', 30],
+  ulWorkout('p2upper-b', 'Phase 2 Upper B', 2, 40, 'Upper day: chest, back, shoulders, and core. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/2/1', [
+    ['Push-Up', 3, '10 reps', 45], ['Seated Dumbbell Overhead Press', 3, '10 reps', 45], ['Lat Pulldown', 3, '10 reps', 45], ['Single-Arm Dumbbell Row', 3, '10 reps each arm', 45], ['Side Plank', 3, '30 seconds each side', 30],
   ]),
   ulWorkout('p2lower-a', 'Phase 2 Lower A', 2, 35, 'Lower day: legs, glutes, and core. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/2/1', [
     ['Barbell Back Squat', 3, '8 reps', 60], ['Split Squat', 3, '10 reps each leg', 45], ['Glute Bridge', 3, '12 reps', 30], ['Bird Dog', 3, '8 reps each side', 30],
@@ -1423,11 +1481,11 @@ export const UPPER_LOWER_WORKOUTS: Workout[] = [
   ulWorkout('p2lower-b', 'Phase 2 Lower B', 2, 35, 'Lower day: legs, glutes, and core. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/2/1', [
     ['Romanian Deadlift', 3, '10 reps', 45], ['Step-Up', 3, '10 reps each leg', 45], ['Single-Leg Romanian Deadlift', 3, '8 reps each leg', 45], ['Dead Bug', 3, '8 reps', 30],
   ]),
-  ulWorkout('p3upper-a', 'Phase 3 Upper A', 3, 40, 'Upper day: chest, back, shoulders, and core. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
-    ['Dumbbell Bench Press', 3, '8 reps', 90], ['Seated Cable Row', 3, '10 reps', 45], ['Dumbbell Overhead Press', 3, '8 reps', 90], ['Plank', 3, '40 seconds', 30],
+  ulWorkout('p3upper-a', 'Phase 3 Upper A', 3, 45, 'Upper day: chest, back, shoulders, and core. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
+    ['Dumbbell Bench Press', 3, '8 reps', 90], ['Seated Cable Row', 3, '10 reps', 90], ['Dumbbell Overhead Press', 3, '8 reps', 90], ['Seated Dumbbell Overhead Press', 4, '8 reps', 90], ['Plank', 3, '40 seconds', 30],
   ]),
-  ulWorkout('p3upper-b', 'Phase 3 Upper B', 3, 40, 'Upper day: chest, back, shoulders, and core. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
-    ['Push-Up', 3, '8 reps', 45], ['Lat Pulldown', 3, '8 reps', 90], ['Single-Arm Dumbbell Row', 3, '8 reps each arm', 45], ['Pallof Press', 3, '10 reps each side', 30],
+  ulWorkout('p3upper-b', 'Phase 3 Upper B', 3, 45, 'Upper day: chest, back, shoulders, and core. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
+    ['Push-Up', 3, '8 reps', 90], ['Seated Dumbbell Overhead Press', 4, '8 reps', 90], ['Lat Pulldown', 3, '8 reps', 90], ['Single-Arm Dumbbell Row', 3, '8 reps each arm', 90], ['Pallof Press', 3, '10 reps each side', 30],
   ]),
   ulWorkout('p3lower-a', 'Phase 3 Lower A', 3, 40, 'Lower day: legs, glutes, and core. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/1/1', [
     ['Barbell Back Squat', 4, '6 reps', 120], ['Split Squat', 3, '10 reps each leg', 45], ['Glute Bridge', 3, '12 reps', 30], ['Bird Dog', 3, '8 reps each side', 30],
@@ -1435,29 +1493,29 @@ export const UPPER_LOWER_WORKOUTS: Workout[] = [
   ulWorkout('p3lower-b', 'Phase 3 Lower B', 3, 40, 'Lower day: legs, glutes, and core. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/1/1', [
     ['Barbell Deadlift', 4, '6 reps', 120], ['Step-Up', 3, '10 reps each leg', 45], ['Single-Leg Romanian Deadlift', 3, '8 reps each leg', 45], ['Dead Bug', 3, '8 reps', 30],
   ]),
-  ulWorkout('p4upper-a', 'Phase 4 Upper A', 4, 45, 'Upper day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
-    ['Dumbbell Bench Press', 4, '5 reps', 180], ['Seated Cable Row', 4, '5 reps', 120], ['Dumbbell Overhead Press', 4, '5 reps', 180], ['Plank', 3, '45 seconds', 60],
+  ulWorkout('p4upper-a', 'Phase 4 Upper A', 4, 50, 'Upper day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
+    ['Dumbbell Bench Press', 4, '5 reps', 180], ['Seated Cable Row', 4, '5 reps', 180], ['Dumbbell Overhead Press', 4, '5 reps', 180], ['Seated Dumbbell Overhead Press', 4, '5 reps', 180], ['Plank', 3, '45 seconds', 60],
   ]),
-  ulWorkout('p4upper-b', 'Phase 4 Upper B', 4, 45, 'Upper day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
-    ['Push-Up', 4, '5 reps', 120], ['Lat Pulldown', 4, '5 reps', 180], ['Single-Arm Dumbbell Row', 4, '5 reps each arm', 120], ['Pallof Press', 3, '10 reps each side', 60],
+  ulWorkout('p4upper-b', 'Phase 4 Upper B', 4, 50, 'Upper day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
+    ['Push-Up', 4, '5 reps', 180], ['Seated Dumbbell Overhead Press', 4, '5 reps', 180], ['Lat Pulldown', 4, '5 reps', 180], ['Single-Arm Dumbbell Row', 4, '5 reps each arm', 180], ['Pallof Press', 3, '5 reps each side', 60],
   ]),
   ulWorkout('p4lower-a', 'Phase 4 Lower A', 4, 45, 'Lower day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/1/1', [
-    ['Barbell Back Squat', 5, '3 reps', 240], ['Split Squat', 4, '5 reps each leg', 120], ['Glute Bridge', 3, '12 reps', 60], ['Bird Dog', 3, '8 reps each side', 60],
+    ['Barbell Back Squat', 5, '3 reps', 240], ['Split Squat', 4, '5 reps each leg', 120], ['Glute Bridge', 3, '5 reps', 60], ['Bird Dog', 3, '5 reps each side', 60],
   ]),
   ulWorkout('p4lower-b', 'Phase 4 Lower B', 4, 45, 'Lower day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/1/1', [
-    ['Barbell Deadlift', 5, '3 reps', 240], ['Step-Up', 4, '5 reps each leg', 120], ['Single-Leg Romanian Deadlift', 4, '5 reps each leg', 120], ['Dead Bug', 3, '8 reps', 60],
+    ['Barbell Deadlift', 5, '3 reps', 240], ['Step-Up', 4, '5 reps each leg', 120], ['Single-Leg Romanian Deadlift', 4, '5 reps each leg', 120], ['Dead Bug', 3, '5 reps', 60],
   ]),
-  ulWorkout('p5upper-a', 'Phase 5 Upper A', 5, 45, 'Upper day: power. Fast, controlled, explosive reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
-    ['Dumbbell Bench Press', 3, '5 reps', 180], ['Dumbbell Overhead Press', 4, '5 reps', 180], ['Push-Up', 4, '5 reps', 180], ['Plank', 3, '30 seconds', 60],
+  ulWorkout('p5upper-a', 'Phase 5 Upper A', 5, 50, 'Upper day: power. Fast, controlled, explosive reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
+    ['Dumbbell Bench Press', 3, '5 reps', 180], ['Dumbbell Overhead Press', 4, '5 reps', 180], ['Seated Dumbbell Overhead Press', 4, '5 reps', 180], ['Push-Up', 4, '5 reps', 180], ['Plank', 3, '30 seconds', 60],
   ]),
-  ulWorkout('p5upper-b', 'Phase 5 Upper B', 5, 45, 'Upper day: power. Fast, controlled, explosive reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
-    ['Lat Pulldown', 4, '5 reps', 120], ['Seated Cable Row', 3, '5 reps', 120], ['Single-Arm Dumbbell Row', 3, '5 reps each arm', 120], ['Pallof Press', 3, '10 reps each side', 60],
+  ulWorkout('p5upper-b', 'Phase 5 Upper B', 5, 50, 'Upper day: power. Fast, controlled, explosive reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
+    ['Lat Pulldown', 4, '5 reps', 180], ['Seated Cable Row', 3, '5 reps', 180], ['Single-Arm Dumbbell Row', 3, '5 reps each arm', 180], ['Seated Dumbbell Overhead Press', 4, '5 reps', 180], ['Pallof Press', 3, '5 reps each side', 60],
   ]),
   ulWorkout('p5lower-a', 'Phase 5 Lower A', 5, 45, 'Lower day: power. Fast, controlled, explosive reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/1/1', [
-    ['Barbell Back Squat', 4, '3 reps', 240], ['Step-Up', 3, '5 reps each leg', 180], ['Glute Bridge', 3, '12 reps', 60], ['Bird Dog', 3, '8 reps each side', 60],
+    ['Barbell Back Squat', 4, '3 reps', 240], ['Step-Up', 3, '5 reps each leg', 180], ['Glute Bridge', 3, '5 reps', 60], ['Bird Dog', 3, '5 reps each side', 60],
   ]),
   ulWorkout('p5lower-b', 'Phase 5 Lower B', 5, 45, 'Lower day: power. Fast, controlled, explosive reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/1/1', [
-    ['Barbell Deadlift', 4, '3 reps', 240], ['Single-Leg Romanian Deadlift', 3, '5 reps each leg', 120], ['Split Squat', 3, '5 reps each leg', 120], ['Dead Bug', 3, '8 reps', 60],
+    ['Barbell Deadlift', 4, '3 reps', 240], ['Single-Leg Romanian Deadlift', 3, '5 reps each leg', 120], ['Split Squat', 3, '5 reps each leg', 120], ['Dead Bug', 3, '5 reps', 60],
   ]),
 ];
 

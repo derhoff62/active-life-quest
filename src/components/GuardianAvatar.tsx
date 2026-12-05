@@ -43,7 +43,7 @@
 import { useId } from 'react';
 import type { GuardianMood, GuardianState } from '../lib/store';
 import { ARMOR } from '../lib/data';
-import { armorKind, tierColor, weaponKind } from '../lib/equip';
+import { armorKind, tierColor, weaponKind, equippedArmorPieces, equippedArmorInKind } from '../lib/equip';
 import {
   COLOR_HEX,
   GEM_HEX,
@@ -205,8 +205,14 @@ export default function GuardianAvatar({
   // tier-coloured trim + kind-specific piece (helm band, crown, chest
   // plate tint, boot bands, cape edge). No equipped gear = class weapon
   // and no trim, exactly as before, so old profiles look unchanged.
+  // Per-kind slots (Dec 5, 2026): every equipped kind draws its own
+  // piece, each in its own tier colour. The trim band uses the
+  // highest-tier equipped piece, so any equipped armor still reads.
   const equippedWeapon = ARMOR.find((a) => a.id === g.equippedWeaponId);
-  const equippedArmor = ARMOR.find((a) => a.id === g.equippedArmorId);
+  const equippedArmors = equippedArmorPieces(g);
+  const equippedArmorKinds = new Set(equippedArmors.map((a) => armorKind(a)));
+  const tierRank = (t: string) => (t === 'Mythical' ? 3 : t === 'Legendary' ? 2 : t === 'Rare' ? 1 : 0);
+  const topArmor = [...equippedArmors].sort((a, b) => tierRank(b.tier) - tierRank(a.tier))[0];
   const equippedWeaponKind = equippedWeapon ? weaponKind(equippedWeapon) : null;
   // Shield hand (Derek, Nov 22 10:02 PM: "if a shield is equipped you
   // shouldn't be able to see the hand right?"): correct — the hand
@@ -224,7 +230,8 @@ export default function GuardianAvatar({
         equippedWeaponKind === 'dagger' ||
         equippedWeaponKind === 'hammer' ||
         equippedWeaponKind === 'claws'));
-  const equippedArmorKind = equippedArmor ? armorKind(equippedArmor) : null;
+  const helmEquipped = equippedArmorKinds.has('helm');
+  const equipTier = topArmor ? tierColor(topArmor.tier) : null;
   // FULL HELMET (Derek, Nov 23 10:18 PM: a full helmet that covers
   // the head when equipped, plus famous ones to unlock). The old
   // helm was only a thin tier-coloured band across the crown. When
@@ -234,8 +241,6 @@ export default function GuardianAvatar({
   // class headgear, and the helmet takes their place while it is
   // equipped. The helmet itself is drawn just before {faceArt}, so
   // brows, eyes and mouth are drawn AFTER it and stay visible.
-  const helmEquipped = equippedArmorKind === 'helm';
-  const equipTier = equippedArmor ? tierColor(equippedArmor.tier) : null;
   const weaponTier = equippedWeapon ? tierColor(equippedWeapon.tier) : null;
   const px = SIZES[size];
   const showWings = level >= 8;
@@ -1863,39 +1868,39 @@ export default function GuardianAvatar({
               kind-specific piece — helm band, crown points, chest tint,
               boot bands, or cape edge. Drawn before the weapons so the
               hands and weapons stay on top. */}
-          {equippedArmor && equipTier && (
+          {equippedArmors.length > 0 && equipTier && (
             <g>
               <path d="M88 58 L112 58 L112 64 L88 64 Z" fill={equipTier} stroke="#fff" strokeWidth="1" opacity="0.95" />
               <circle cx="100" cy="61" r="3" fill="#fff" stroke={equipTier} strokeWidth="1.5" />
-              {(equippedArmor.tier === 'Legendary' || equippedArmor.tier === 'Mythical') && (
+              {equippedArmors.some((a) => a.tier === 'Legendary' || a.tier === 'Mythical') && (
                 glowDisc(100, 70, 18, `url(#${id('glowTier')})`, shade(weaponTier ?? gemLight, 80))
               )}
               {/* Helm: the old thin band across the crown is gone —
                   a full helmet is drawn just before {faceArt} now
                   (see fullHelmet above), so this block draws
                   nothing extra for helms. */}
-              {equippedArmorKind === 'crown' && (
-                <g fill={equipTier} stroke="#fff" strokeWidth="1">
+              {(() => { const p = equippedArmorInKind(g, 'crown'); return p ? (
+                <g fill={tierColor(p.tier)} stroke="#fff" strokeWidth="1">
                   <polygon points="88,16 92,6 96,16" />
                   <polygon points="96,16 100,4 104,16" />
                   <polygon points="104,16 108,6 112,16" />
                 </g>
-              )}
-              {equippedArmorKind === 'chest' && (
-                <path d="M90 50 L110 50 L112 68 L100 78 L88 68 Z" fill={equipTier} stroke="#fff" strokeWidth="1.5" opacity="0.4" />
-              )}
-              {equippedArmorKind === 'boots' && (
-                <g fill={equipTier} stroke="#fff" strokeWidth="1">
+              ) : null; })()}
+              {(() => { const p = equippedArmorInKind(g, 'chest'); return p ? (
+                <path d="M90 50 L110 50 L112 68 L100 78 L88 68 Z" fill={tierColor(p.tier)} stroke="#fff" strokeWidth="1.5" opacity="0.4" />
+              ) : null; })()}
+              {(() => { const p = equippedArmorInKind(g, 'boots'); return p ? (
+                <g fill={tierColor(p.tier)} stroke="#fff" strokeWidth="1">
                   <rect x="86" y="136" width="12" height="6" rx="2" />
                   <rect x="102" y="136" width="12" height="6" rx="2" />
                 </g>
-              )}
-              {equippedArmorKind === 'cloak' && g.cape && (
-                <path d="M100 48 L124 58 L121 122 Q100 130 79 122 L76 58 Z" fill="none" stroke={equipTier} strokeWidth="3" opacity="0.9" />
-              )}
-              {equippedArmorKind === 'belt' && (
-                <rect x="86" y="88" width="28" height="6" rx="3" fill={equipTier} stroke="#fff" strokeWidth="1" />
-              )}
+              ) : null; })()}
+              {(() => { const p = equippedArmorInKind(g, 'cloak'); return p && g.cape ? (
+                <path d="M100 48 L124 58 L121 122 Q100 130 79 122 L76 58 Z" fill="none" stroke={tierColor(p.tier)} strokeWidth="3" opacity="0.9" />
+              ) : null; })()}
+              {(() => { const p = equippedArmorInKind(g, 'belt'); return p ? (
+                <rect x="86" y="88" width="28" height="6" rx="3" fill={tierColor(p.tier)} stroke="#fff" strokeWidth="1" />
+              ) : null; })()}
             </g>
           )}
           {/* Weapons, flat like reference image 5: a distinct item at a
@@ -2188,11 +2193,11 @@ export default function GuardianAvatar({
         {showWings && ' · Wings'}
         {showCrown && ' · Crown'}
       </p>
-      {(equippedWeapon || equippedArmor) && (
+      {(equippedWeapon || equippedArmors.length > 0) && (
         <p className="small" style={{ margin: '2px 0 0' }}>
           {equippedWeapon ? `Wielding ${equippedWeapon.name}` : ''}
-          {equippedWeapon && equippedArmor ? ' · ' : ''}
-          {equippedArmor ? `Wearing ${equippedArmor.name}` : ''}
+          {equippedWeapon && equippedArmors.length > 0 ? ' · ' : ''}
+          {equippedArmors.length > 0 ? `Wearing ${equippedArmors.map((a) => a.name).join(', ')}` : ''}
         </p>
       )}
       <p className="small muted" style={{ margin: '2px 0 0' }}>{SCENE_LABEL[scene]}</p>

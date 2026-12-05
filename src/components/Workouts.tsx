@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ctx } from '../App';
-import { WORKOUTS, PPL_WORKOUTS, UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, weeklyVolumeDetailForSplit, LEG_SUBGROUPS, filterGroupForExercise, exerciseNeeds, daysForTime, splitForDays, TRAINING_STYLES, CES_TEMPLATES, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, resolveSwapName, findExerciseByName, CLASS_WORKOUT_FOCUS, applyClassFocus, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, trackRepRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, workoutSplitLine } from '../lib/data';
+import { WORKOUTS, PPL_WORKOUTS, UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, weeklyVolumeDetailForSplit, LEG_SUBGROUPS, filterGroupForExercise, exerciseNeeds, daysForTime, splitForDays, TRAINING_STYLES, CES_TEMPLATES, CES_TEMPLATE_VIDEOS, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, resolveSwapName, findExerciseByName, CLASS_WORKOUT_FOCUS, applyClassFocus, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, trackRepRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, workoutSplitLine } from '../lib/data';
 import type { TrainingStyle, FilterGroup } from '../lib/data';
 import type { ExerciseFeedback } from '../lib/store';
-import { phaseForDoc, hasFullAccess, metCompanionIds, lastTimeFor, awardBadges, currentWeekForDoc, hasCleanApprovedRetest, hasCleanApprovedRetestWeek, assessmentApproved, assessmentPending, volumeTierForDoc, volumeSetsFor, latestWorkoutDate, lastSplitIndex, latestWorkoutSplitGroups, clampWorkoutDate, workoutDateIso, workoutDateRange, todayDayKey, yesterdayDayKey } from '../lib/store';
+import { phaseForDoc, hasFullAccess, metCompanionIds, lastTimeFor, awardBadges, currentWeekForDoc, hasCleanApprovedRetest, hasCleanApprovedRetestWeek, assessmentApproved, assessmentPending, volumeTierForDoc, volumeSetsFor, latestWorkoutDate, lastSplitIndex, latestWorkoutSplitGroups, clampWorkoutDate, workoutDateIso, workoutDateRange, todayDayKey, yesterdayDayKey, localDayKeyOf } from '../lib/store';
 import { cardioThisWeek, retestDue } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
 import BackToTop from './BackToTop';
@@ -412,6 +412,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const chosenDay = clampWorkoutDate(workoutDate);
     const chosenIso = workoutDateIso(chosenDay);
     const backdated = chosenDay !== todayDayKey();
+    // First completion of the day earns full XP. A repeat workout the
+    // same day, and a backdated workout, earn no XP and no mana (the
+    // cardio rule, Dec 5, 2026): the workout still saves, and PRs are
+    // still recorded, but the level reward comes once a day.
+    const alreadyTrainedToday = (doc.workouts || []).some((w) => localDayKeyOf(String(w.date)) === todayDayKey());
+    const earnsXp = !backdated && !alreadyTrainedToday;
     const minutes = minutesOverride ?? Math.max(1, Math.round((Date.now() - startedAt.current) / 60000));
     // Companion bonuses, only if that companion is met. Small, +5 XP each.
     const met = metCompanionIds(doc);
@@ -458,7 +464,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       // a backdated workout must not mark today as trained, and must
       // not move the latest date backwards when a newer workout exists.
       d.lastWorkoutDate = latestWorkoutDate(d);
-      d.mana = Math.min(10, d.mana + 2);
+      if (earnsXp) d.mana = Math.min(10, d.mana + 2);
       for (const ex of active.exercises) {
         const entry = log[ex.id];
         if (!entry || !entry.w) continue;
@@ -470,16 +476,20 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           d.prs.push({ exercise: ex.name, weight: w, reps: Number(entry.r) || 0, date: chosenIso });
         }
       }
-      d.xp += 50 + bonus + prCount * 10;
+      if (earnsXp) d.xp += 50 + bonus + prCount * 10;
       awardBadges(d);
     });
     setActiveId(null);
     setActiveShortened(false);
     setLog({});
     setWorkoutDate(todayDayKey());
-    const savedText = `Workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} minutes, +${50 + bonus + prCount * 10} XP.${bonusNames.length ? ` Includes +5 XP from ${bonusNames.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''} Mana +2.`;
+    const xpEarned = earnsXp ? 50 + bonus + prCount * 10 : 0;
+    const noXpWhy = backdated
+      ? ' Workouts logged for a past day earn no XP or mana.'
+      : ' Your first workout today already earned the XP, so a second one earns none.';
+    const savedText = `Workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} minutes, +${xpEarned} XP.${earnsXp ? `${bonusNames.length ? ` Includes +5 XP from ${bonusNames.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''} Mana +2.` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}`;
     setNotice(savedText);
-    toast(`Workout saved. ${minutes} minutes, +${50 + bonus + prCount * 10} XP.`);
+    toast(`Workout saved. ${minutes} minutes, +${xpEarned} XP.`);
   }
 
   // Custom workout: moves the client can do with their gear, resolved
@@ -592,6 +602,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const chosenDay = clampWorkoutDate(customDate);
     const chosenIso = workoutDateIso(chosenDay);
     const backdated = chosenDay !== todayDayKey();
+    // Same once-a-day XP rule as a planned workout: first completion
+    // of the day earns full XP; a repeat the same day, or a backdated
+    // one, earns no XP and no mana. The workout still saves.
+    const alreadyTrainedToday = (doc.workouts || []).some((w) => localDayKeyOf(String(w.date)) === todayDayKey());
+    const earnsXp = !backdated && !alreadyTrainedToday;
     const log: Record<string, { w: string; s: string; r: string; rest: string }> = {};
     for (const r of rows) {
       const opt = customOptions.find((o) => o.id === r.exerciseId);
@@ -640,7 +655,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       });
       d.sessions = null;
       d.lastWorkoutDate = latestWorkoutDate(d);
-      d.mana = Math.min(10, d.mana + 2);
+      if (earnsXp) d.mana = Math.min(10, d.mana + 2);
       for (const r of rows) {
         if (!r.w) continue;
         const name = customOptions.find((o) => o.id === r.exerciseId)?.name || r.exerciseId;
@@ -652,7 +667,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           d.prs.push({ exercise: name, weight: w, reps: Number(r.r) || 0, date: chosenIso });
         }
       }
-      d.xp += 50 + bonus + prCount * 10;
+      if (earnsXp) d.xp += 50 + bonus + prCount * 10;
       awardBadges(d);
     });
     setCustomRows([]);
@@ -660,9 +675,13 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     setCustomMinutes('');
     setCustomDate(todayDayKey());
     setShowCustom(false);
-    const savedText = `My workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} minutes, +${50 + bonus + prCount * 10} XP.${bonusNames.length ? ` Includes +5 XP from ${bonusNames.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''} Mana +2.`;
+    const xpEarned = earnsXp ? 50 + bonus + prCount * 10 : 0;
+    const noXpWhy = backdated
+      ? ' Workouts logged for a past day earn no XP or mana.'
+      : ' Your first workout today already earned the XP, so a second one earns none.';
+    const savedText = `My workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} minutes, +${xpEarned} XP.${earnsXp ? `${bonusNames.length ? ` Includes +5 XP from ${bonusNames.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''} Mana +2.` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}`;
     setNotice(savedText);
-    toast(`My workout saved. ${minutes} minutes, +${50 + bonus + prCount * 10} XP.`);
+    toast(`My workout saved. ${minutes} minutes, +${xpEarned} XP.`);
   }
 
   if (active) {
@@ -779,6 +798,16 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                   <p><strong>Inhibit:</strong> {t.inhibit}</p>
                   <p><strong>Lengthen:</strong> {t.lengthen}</p>
                   <p><strong>Activation:</strong> {t.activation}</p>
+                  {/* Derek's clip (Dec 5, 2026): the activation move
+                      filmed by Derek shows right under the activation
+                      line, for the three templates whose activation
+                      move is named in a clip. */}
+                  {CES_TEMPLATE_VIDEOS[t.id] && (
+                    <div>
+                      <p style={{ marginBottom: 4 }}><strong>Watch Derek do it</strong></p>
+                      <ExampleVideo src={CES_TEMPLATE_VIDEOS[t.id]} label="Derek's clip" />
+                    </div>
+                  )}
                   <p><strong>Integration:</strong> {t.integration}</p>
                   <p className="small muted">Next step {stepN} of {t.progression.length}: {t.progression[stepN - 1]}</p>
                 </details>
@@ -1162,7 +1191,17 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         {myTemplates.length > 0 && (
           <details>
             <summary>Your fix-it warm-up ({myTemplates.length} {myTemplates.length === 1 ? 'move' : 'moves'})</summary>
-            {myTemplates.map((t) => <p key={t.id}><strong>{t.plainName}:</strong> {t.activation}</p>)}
+            {myTemplates.map((t) => (
+              <div key={t.id}>
+                <p><strong>{t.plainName}:</strong> {t.activation}</p>
+                {CES_TEMPLATE_VIDEOS[t.id] && (
+                  <div>
+                    <p style={{ marginBottom: 4 }}><strong>Watch Derek do it</strong></p>
+                    <ExampleVideo src={CES_TEMPLATE_VIDEOS[t.id]} label="Derek's clip" />
+                  </div>
+                )}
+              </div>
+            ))}
           </details>
         )}
       </div>

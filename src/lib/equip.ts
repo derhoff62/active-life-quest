@@ -1,6 +1,8 @@
 // Equip system (Derek, Nov 22 8:53 PM: "I want the armor and weapons to
-// change the avatar when equipped"). One weapon slot + one armor slot.
-// A piece is a WEAPON if its name is a weapon kind (sword/blade, bow,
+// change the avatar when equipped"). One weapon slot plus one armor slot
+// PER KIND (Dec 5, 2026: helm/crown, chest, boots, cloak, hands, belt,
+// pauldrons, trim), so equipping a piece never unequips a different
+// kind. A piece is a WEAPON if its name is a weapon kind (sword/blade, bow,
 // staff, hammer, dagger, claws, lasso, shield); everything else is ARMOR.
 // Only earned pieces can be equipped (enforced in Armor.tsx); the avatar
 // only needs the id, and falls back to the class weapon when none is set.
@@ -77,6 +79,40 @@ export function equippedWeaponName(guardian: { equippedWeaponId?: string } | nul
   return armorPieceById(guardian?.equippedWeaponId)?.name;
 }
 
-export function equippedArmorName(guardian: { equippedArmorId?: string } | null | undefined): string | undefined {
-  return armorPieceById(guardian?.equippedArmorId)?.name;
+/** Every armor piece currently equipped, one per kind. Reads the
+ * per-kind map; an old profile that still carries the single legacy
+ * equippedArmorId (not yet migrated by normalize) reads through it. */
+export function equippedArmorPieces(
+  guardian: { equippedArmorId?: string; equippedArmorByKind?: Partial<Record<string, string>> } | null | undefined,
+): ArmorPiece[] {
+  if (!guardian) return [];
+  const ids = Object.values(guardian.equippedArmorByKind || {}).filter(Boolean) as string[];
+  if (ids.length === 0 && guardian.equippedArmorId) ids.push(guardian.equippedArmorId);
+  const out: ArmorPiece[] = [];
+  for (const id of ids) {
+    const piece = armorPieceById(id);
+    if (piece && !out.some((p) => p.id === piece.id)) out.push(piece);
+  }
+  return out;
+}
+
+export function equippedArmorNames(
+  guardian: { equippedArmorId?: string; equippedArmorByKind?: Partial<Record<string, string>> } | null | undefined,
+): string[] {
+  return equippedArmorPieces(guardian).map((p) => p.name);
+}
+
+/** The armor piece in one kind slot, or undefined when that slot is empty. */
+export function equippedArmorInKind(
+  guardian: { equippedArmorId?: string; equippedArmorByKind?: Partial<Record<string, string>> } | null | undefined,
+  kind: ArmorKind,
+): ArmorPiece | undefined {
+  if (!guardian) return undefined;
+  const id = guardian.equippedArmorByKind?.[kind];
+  if (id) return armorPieceById(id);
+  if (guardian.equippedArmorId) {
+    const legacy = armorPieceById(guardian.equippedArmorId);
+    if (legacy && armorKind(legacy) === kind) return legacy;
+  }
+  return undefined;
 }

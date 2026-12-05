@@ -5,7 +5,7 @@ import type { ArmorPiece } from '../lib/types';
 import { earnedArmorIds, levelForXp, titleForLevel } from '../lib/store';
 import { newGearIds } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
-import { armorKind, equipSlot, equippedArmorName, equippedWeaponName, weaponKind } from '../lib/equip';
+import { armorKind, equipSlot, equippedArmorNames, equippedArmorPieces, equippedWeaponName, weaponKind } from '../lib/equip';
 import { showToast } from '../lib/toast';
 import type { GuardianState } from '../lib/store';
 import type { ClassId } from '../lib/types';
@@ -211,9 +211,13 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
   const [showAllGear, setShowAllGear] = useState(false);
   const [expandedGearId, setExpandedGearId] = useState<string | null>(null);
   const isEarned = (a: ArmorPiece) => earned.has(a.id) || rarityEarned.has(a.id);
+  const equippedIds = new Set([
+    ...(doc.guardian?.equippedWeaponId ? [doc.guardian.equippedWeaponId] : []),
+    ...equippedArmorPieces(doc.guardian).map((p) => p.id),
+  ]);
   const gearCardProps = (a: ArmorPiece) => ({
     earned: isEarned(a),
-    equipped: doc.guardian?.equippedWeaponId === a.id || doc.guardian?.equippedArmorId === a.id,
+    equipped: equippedIds.has(a.id),
     expanded: expandedGearId === a.id,
     onToggleEquip: () => toggleEquip(a),
     onToggleDetails: () => setExpandedGearId((cur) => (cur === a.id ? null : a.id)),
@@ -227,11 +231,12 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
   // and in "All gear" (earned-first in each group). This changes
   // Derek's established Gear pattern (Wearing now / Up next /
   // Show all gear) to Wearing now (only when equipped) / All gear.
-  // Wearing now: the two equipped pieces, weapon and armor.
-  // Full list: grouped by type, earned first in each group, then
-  // still to earn.
+  // Wearing now: the weapon plus every equipped armor piece, one per
+  // kind (Dec 5, 2026: helm, chest, boots, cloak, hands, belt,
+  // pauldrons, trim). Full list: grouped by type, earned first in
+  // each group, then still to earn.
   const equippedWeapon = ARMOR.find((a) => a.id === doc.guardian?.equippedWeaponId);
-  const equippedArmor = ARMOR.find((a) => a.id === doc.guardian?.equippedArmorId);
+  const equippedArmors = equippedArmorPieces(doc.guardian);
   // Collapse (Derek, Nov 28, 2026): the Armor vault starts closed
   // like every other section. It used to stay open while nothing
   // was equipped; the badge on Wearing now below is the signal
@@ -267,27 +272,40 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
       legColor: g?.legColor || color,
       capeColor: g?.capeColor || color,
       equippedWeaponId: g?.equippedWeaponId,
-      equippedArmorId: g?.equippedArmorId,
+      equippedArmorByKind: g?.equippedArmorByKind ? { ...g.equippedArmorByKind } : undefined,
       mood: g?.mood || 'determined',
     });
     setCustomizeMsg('');
     setShowCustomize(true);
   };
 
-  // Equip (Derek, Nov 22 8:53 PM): one weapon slot + one armor slot.
-  // Only earned pieces get a button (GearCard hides it otherwise), so
-  // this never equips a locked piece. Tapping an equipped piece unequips
-  // it; tapping another piece in the same slot swaps it. The guardian
+  // Equip (Derek, Nov 22 8:53 PM): one weapon slot plus one armor slot
+  // PER KIND (Dec 5, 2026). Only earned pieces get a button (GearCard
+  // hides it otherwise), so this never equips a locked piece. Tapping
+  // an equipped piece unequips it; tapping another piece in the same
+  // kind swaps it, and never touches a different kind. The guardian
   // (Classic SVG) changes at once — Today and the Armor preview both
   // render from doc.guardian.
   const toggleEquip = (piece: ArmorPiece) => {
     if (!doc.guardian) return;
     const slot = equipSlot(piece);
-    const field = slot === 'weapon' ? 'equippedWeaponId' : 'equippedArmorId';
-    const isEquipped = doc.guardian[field] === piece.id;
+    if (slot === 'weapon') {
+      const isEquipped = doc.guardian.equippedWeaponId === piece.id;
+      update((d) => {
+        if (!d.guardian) return;
+        d.guardian.equippedWeaponId = isEquipped ? undefined : piece.id;
+      });
+      showToast(isEquipped ? `Unequipped ${piece.name}.` : `Equipped ${piece.name}.`);
+      return;
+    }
+    const kind = armorKind(piece);
+    const isEquipped = equippedArmorPieces(doc.guardian).some((p) => p.id === piece.id);
     update((d) => {
       if (!d.guardian) return;
-      d.guardian[field] = isEquipped ? undefined : piece.id;
+      const byKind = { ...(d.guardian.equippedArmorByKind || {}) };
+      if (isEquipped) delete byKind[kind];
+      else byKind[kind] = piece.id;
+      d.guardian.equippedArmorByKind = byKind;
     });
     showToast(isEquipped ? `Unequipped ${piece.name}.` : `Equipped ${piece.name}.`);
   };
@@ -337,8 +355,8 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
             </p>
             <p className="small muted">Armor and weapons never block a workout, quest, check-in, or retest. They are earned, one at a time, from real milestones.</p>
             <p className="small">
-              {equippedWeaponName(doc.guardian) || equippedArmorName(doc.guardian)
-                ? `Equipped: ${[equippedWeaponName(doc.guardian), equippedArmorName(doc.guardian)].filter(Boolean).join(' · ')}`
+              {[equippedWeaponName(doc.guardian), ...equippedArmorNames(doc.guardian)].filter(Boolean).length > 0
+                ? `Equipped: ${[equippedWeaponName(doc.guardian), ...equippedArmorNames(doc.guardian)].filter(Boolean).join(' · ')}`
                 : 'Nothing equipped yet. Equip earned gear below and your guardian changes.'}
             </p>
             {doc.guardian && <p className="small">{CLASS_GOOD_FOR[doc.guardian.classId] || ''}</p>}
@@ -359,8 +377,8 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
               <strong>{draft.name.trim() || 'Your guardian'} the {draft.classId}</strong>
               <p className="small muted" style={{ margin: '2px 0 0' }}>Level {levelForXp(doc.xp)} · {draft.look} · {HAIR_LABELS[draft.hair ?? 'Long'] || draft.hair}</p>
               <p className="small" style={{ margin: '2px 0 0' }}>
-                {equippedWeaponName(draft) || equippedArmorName(draft)
-                  ? `Equipped: ${[equippedWeaponName(draft), equippedArmorName(draft)].filter(Boolean).join(' · ')}`
+                {[equippedWeaponName(draft), ...equippedArmorNames(draft)].filter(Boolean).length > 0
+                  ? `Equipped: ${[equippedWeaponName(draft), ...equippedArmorNames(draft)].filter(Boolean).join(' · ')}`
                   : 'Nothing equipped.'}
               </p>
             </div>
@@ -531,7 +549,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
 
       <p className="small muted">Spells are on Journey, in Combat.</p>
 
-      {(equippedWeapon || equippedArmor) && (
+      {(equippedWeapon || equippedArmors.length > 0) && (
       <details className="card">
         <summary>
           <strong>Show more: Wearing now</strong>
@@ -540,7 +558,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
         <h3>Wearing now</h3>
         <p className="small muted">What your guardian has on. Tap Details on a piece to see how you earned it and what it does.</p>
         {equippedWeapon && <GearCard key={equippedWeapon.id} piece={equippedWeapon} {...gearCardProps(equippedWeapon)} />}
-        {equippedArmor && <GearCard key={equippedArmor.id} piece={equippedArmor} {...gearCardProps(equippedArmor)} />}
+        {equippedArmors.map((p) => <GearCard key={p.id} piece={p} {...gearCardProps(p)} />)}
       </details>
       )}
 
