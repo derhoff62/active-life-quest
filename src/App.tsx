@@ -80,7 +80,11 @@ export interface Ctx {
   doc: ProfileDoc;
   save: (next: ProfileDoc) => void;
   update: (fn: (d: ProfileDoc) => void) => void;
-  go: (t: Tab, section?: string) => void;
+  // go() can also open a section on the destination tab: pass an
+  // element id and go() opens any closed <details> around it, then
+  // scrolls to it (Dec 5, 2026: cross-tab buttons used to scroll to
+  // a target inside a closed section, where nothing was visible).
+  go: (t: Tab, section?: string, anchor?: string) => void;
   auth: { email: string; displayName: string } | null;
   serverMode: boolean;
   /** Show a short toast at the top of the screen ("Saved", "+10 XP"). */
@@ -224,30 +228,42 @@ export default function App() {
   // pick it: go('health', 'sleep') opens Health on Sleep.
   const [healthSection, setHealthSection] = useState<HealthSection>('cardio');
 
-  const go = (t: Tab, section?: string) => {
+  // Open any closed <details> around an element, then scroll to it.
+  // Scrolling alone does nothing visible when the target sits inside
+  // a closed section, so every cross-tab button goes through here.
+  const openAnchor = (anchor: string) => {
+    const el = document.getElementById(anchor);
+    if (!el) return;
+    let node: HTMLElement | null = el;
+    while (node) {
+      if (node.tagName === 'DETAILS') (node as HTMLDetailsElement).open = true;
+      node = node.parentElement;
+    }
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const go = (t: Tab, section?: string, anchor?: string) => {
     if (t === 'health' && section) setHealthSection(section as HealthSection);
     setTab(t);
     window.scrollTo({ top: 0 });
+    if (anchor) {
+      const a = anchor;
+      window.setTimeout(() => openAnchor(a), 150);
+    }
   };
 
   // A button on the top-of-tab notice: open another tab, scroll to the
-  // thing to do on this tab, or both (go first, then scroll once the new
-  // tab has rendered). Visiting Armor or Journey no longer marks things
+  // thing to do on this tab, or both (go first, then open and scroll
+  // once the new tab has rendered). Visiting Armor or Journey no longer marks things
   // seen on arrival: the badge and the notice stay while you are on the
   // tab, and the tab itself marks them seen when you leave it.
   const handleNoticeAction = (a: NoticeAction) => {
     if (a.go) {
-      go(a.go, a.section);
-      if (a.anchor) {
-        const anchor = a.anchor;
-        window.setTimeout(() => {
-          document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }, 150);
-      }
+      go(a.go, a.section, a.anchor);
       return;
     }
     if (a.anchor) {
-      document.getElementById(a.anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      openAnchor(a.anchor);
     }
   };
 
@@ -423,10 +439,7 @@ export default function App() {
           <button
             className="primary"
             onClick={() => {
-              go('today');
-              window.setTimeout(() => {
-                document.getElementById('today-messages')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }, 150);
+              go('today', undefined, 'today-messages');
             }}
           >
             Need help? Message Derek

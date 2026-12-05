@@ -17,7 +17,7 @@ export type HealthSection = 'cardio' | 'sleep' | 'food';
 const SECTIONS: { id: HealthSection; label: string }[] = [
   { id: 'cardio', label: 'Cardio' },
   { id: 'sleep', label: 'Sleep' },
-  { id: 'food', label: 'Food' },
+  { id: 'food', label: 'Nutrition' },
 ];
 
 export default function Health({ ctx, section, onSection }: { ctx: Ctx; section: HealthSection; onSection: (s: HealthSection) => void }) {
@@ -34,7 +34,7 @@ export default function Health({ ctx, section, onSection }: { ctx: Ctx; section:
           {doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level {level} {titleForLevel(level)} · {doc.xp} XP
         </p>
       </div>
-      <p className="small muted">Daily habits, in one place: cardio, sleep, and food. Pick one below.</p>
+      <p className="small muted">Daily habits, in one place: cardio, sleep, and nutrition. Pick one below.</p>
       <div className="row" role="tablist" aria-label="Daily habits">
         {SECTIONS.map((s) => (
           <button

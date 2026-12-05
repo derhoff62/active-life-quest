@@ -18,18 +18,18 @@ export interface EmoteDef {
 }
 
 export const EMOTES: EmoteDef[] = [
-  { id: 'celebrate', label: 'Celebrate', text: 'Celebrate — I did it!' },
-  { id: 'determined', label: 'Determined', text: 'Determined — ready to go.' },
-  { id: 'tired', label: 'Tired', text: 'Tired — I need a rest day.' },
-  { id: 'strong', label: 'Strong', text: 'Strong — feeling powerful today.' },
-  { id: 'struggling', label: 'Struggling', text: 'Struggling — today is hard.' },
+  { id: 'celebrate', label: 'Celebrate', text: 'Celebrate. I did it!' },
+  { id: 'determined', label: 'Determined', text: 'Determined. Ready to go.' },
+  { id: 'tired', label: 'Tired', text: 'Tired. I need a rest day.' },
+  { id: 'strong', label: 'Strong', text: 'Strong. Feeling powerful today.' },
+  { id: 'struggling', label: 'Struggling', text: 'Struggling. Today is hard.' },
   // "Good job" did not make sense (Derek, Nov 25): the client sends
   // these emotes TO Derek, so praising him is backwards, and the old
   // face was the angry Determined brows with a thumb blob on the
   // cheek. "Proud" keeps the thumbs-up praise, pointed at the
   // client's own work. The id stays 'thumbs-up' so stored profiles
   // and Coach messages keep working.
-  { id: 'thumbs-up', label: 'Proud', text: 'Proud — I am proud of how that went.' },
+  { id: 'thumbs-up', label: 'Proud', text: 'Proud. I am proud of how that went.' },
 ];
 
 export function emoteById(id: string | undefined): EmoteDef | undefined {

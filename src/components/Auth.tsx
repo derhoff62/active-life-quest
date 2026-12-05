@@ -126,6 +126,7 @@ export default function Auth({ onAuth }: { onAuth: (a: { email: string; displayN
       <div className="card">
         <h3>How it works</h3>
         <p>1. Pick your guardian. 2. Do the short assessment. 3. Find your next step on Today. 4. Start your first workout, about 10 to 15 minutes.</p>
+        <p className="small muted">Derek reviews your assessment, usually within a day, then your workouts unlock.</p>
         <p className="small muted">Derek cannot fix, treat, diagnose, or cure pain. This app helps you move better with less discomfort. For sharp, new, worsening, or non-improving pain, see a doctor or physical therapist.</p>
       </div>
     </div>

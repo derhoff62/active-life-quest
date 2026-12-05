@@ -249,14 +249,21 @@ const EXERCISE_VIDEOS: Record<string, string> = {
 // Demo videos for moves with no Derek clip yet. Curated form demos (slow lowering,
 // neutral spine, no hype) found via web search Nov 22, 2026. Opens in a new tab so
 // the workout never loses its place. No brand names in the link label.
+// Dec 5, 2026 (Derek's rule: verify every linked video is the right
+// exercise in correct form): three links were checked against their
+// video titles and removed, NOT surfaced. Glute Bridge pointed at a
+// hip thrust video ("How to feel hip thrusts more in your glutes").
+// Split Squat pointed at a Bulgarian split squat (rear foot elevated
+// on a bench), not the app's both-feet-on-the-floor split squat.
+// Dumbbell Overhead Press pointed at a tips video ("Dont Do This When
+// You Overhead Press") that does not show a dumbbell overhead press
+// demo. Those three moves show "No video for this move yet" until
+// Derek picks a correct link or films one.
 const EXERCISE_DEMO_LINKS: Record<string, string> = {
   'Dumbbell Bench Press': 'https://www.youtube.com/watch?v=q1f4utk67jQ',
   'Romanian Deadlift': 'https://www.youtube.com/watch?v=JCPd_L-xI5k',
   'Push-Up': 'https://www.youtube.com/watch?v=8V-ZUMvQKr0',
-  'Glute Bridge': 'https://www.youtube.com/watch?v=B_MWNJOwUcM',
-  'Split Squat': 'https://www.youtube.com/watch?v=NIDiXDxzvYs',
   'Pallof Press': 'https://www.youtube.com/watch?v=axgv7H_VQOo',
-  'Dumbbell Overhead Press': 'https://www.youtube.com/watch?v=9jzSIztp6EQ',
   'Dead Bug': 'https://www.youtube.com/watch?v=GbSC02oU3To',
   'Bird Dog': 'https://www.youtube.com/watch?v=xEDnlOxeJH4',
   'Side Plank': 'https://www.youtube.com/watch?v=NXr4Fw8q60o',
@@ -1136,7 +1143,7 @@ export type TrainingStyle = 'full-body' | 'ppl' | 'short' | 'upper-lower';
 export const TRAINING_STYLES: { id: TrainingStyle; name: string; blurb: string }[] = [
   { id: 'upper-lower', name: 'Upper / Lower', blurb: 'Upper days work chest, back, shoulders, arms, and core. Lower days work legs, glutes, and core. Each muscle rests 2 to 3 days before its next session. Day 7 is a full rest day.' },
   { id: 'ppl', name: 'Push / Pull / Legs', blurb: 'One muscle group a day, each group twice a week. Each muscle rests 2 to 3 days before its next session. Day 7 is a full rest day.' },
-  { id: 'short', name: 'Short daily sessions', blurb: '15 minutes a day, 5 or 6 days a week. Shorter workouts mean more days a week, so you still hit the same weekly total. Small dose, not a full strength session. Day 7 is a full rest day. If you are sore or tired, take the day off instead.' },
+  { id: 'short', name: 'Short daily sessions', blurb: '15 minutes a day, 5 or 6 days a week. Shorter workouts mean more days a week, so you still hit the same weekly total. Small session, not a full strength session. Day 7 is a full rest day. If you are sore or tired, take the day off instead.' },
   { id: 'full-body', name: 'Full-body A/B', blurb: 'The same muscles every strength day, so take 1 to 2 rest days between strength days. Not offered at 6 days a week.' },
 ];
 
@@ -3042,7 +3049,7 @@ export const GOAL_TYPES: GoalTypeInfo[] = [
 // +5 XP, once per workout. It never moves the phase, the corrective order,
 // or the rest between strength days. Own-words goals have no finisher.
 export const GOAL_FINISHERS: Record<string, { name: string; text: string }> = {
-  'weight-loss': { name: 'Walk it off', text: '5-minute easy walk after the workout.' },
+  'weight-loss': { name: 'Easy walk', text: '5-minute easy walk after the workout.' },
   stronger: { name: 'Slow finish', text: 'One slow set of 5 bodyweight squats, easy pace.' },
   'move-better': { name: 'Long stretch', text: '2 minutes stretching the tightest area from your warm-up.' },
   balance: { name: 'Steady finish', text: '1-minute single-leg hold each side. Hold a chair if you need it.' },

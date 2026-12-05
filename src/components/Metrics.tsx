@@ -389,9 +389,9 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
             {effectiveMetric === 'weight' && 'No weigh-ins yet. Log one below, once a week, same day and time.'}
             {isBody && 'No measurements for this one yet. Log one below.'}
             {effectiveMetric === 'strength' && 'No personal records yet. Log a heavier weight or more reps than last time in a workout and it shows here.'}
-            {effectiveMetric === 'sleep' && 'No sleep logged yet. Log it in the Sleep tab.'}
+            {effectiveMetric === 'sleep' && 'No sleep logged yet. Log it in Health, under Sleep.'}
             {effectiveMetric === 'steps' && 'No steps logged yet. Log them below.'}
-            {effectiveMetric === 'cardio' && 'No cardio logged yet. Log it in the Cardio tab. Target 150 to 300 minutes a week, Zone 2.'}
+            {effectiveMetric === 'cardio' && 'No cardio logged yet. Log it in Health, under Cardio. Target 150 to 300 minutes a week, Zone 2.'}
           </p>
         ) : (
           <>
@@ -457,7 +457,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
         <p className="small muted" style={{ marginTop: 12 }}>Personal records are recorded when you finish a workout. Log a heavier weight or more reps than last time and it counts here.</p>
       )}
       {!readOnly && effectiveMetric === 'sleep' && (
-        <p className="small muted" style={{ marginTop: 12 }}>Sleep is logged in the Sleep tab.</p>
+        <p className="small muted" style={{ marginTop: 12 }}>Sleep is logged in Health, under Sleep.</p>
       )}
       {!readOnly && effectiveMetric === 'steps' && (
         <div style={{ marginTop: 12 }}>
@@ -473,7 +473,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
         </div>
       )}
       {!readOnly && effectiveMetric === 'cardio' && (
-        <p className="small muted" style={{ marginTop: 12 }}>Log cardio in the Cardio tab. It shows up here. Target 150 to 300 minutes a week, Zone 2, easy enough to talk. High intensity counts double automatically when you log it as HIIT.</p>
+        <p className="small muted" style={{ marginTop: 12 }}>Log cardio in Health, under Cardio. It shows up here. Target 150 to 300 minutes a week, Zone 2, easy enough to talk. High intensity counts double automatically when you log it as HIIT.</p>
       )}
 
       {points.length > 5 && (

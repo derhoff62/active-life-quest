@@ -266,7 +266,10 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
               // to hand out +20 XP and a phase jump every tap. A saved
               // retest now sits PENDING: no phase move, no corrective
               // step, no XP until Derek reviews it in Coach.
-              const doneWeeks = new Set(doc.retests.map((r) => (r as { week?: number }).week));
+              // Dec 5, 2026: a retest Derek marked "not yet" does NOT
+              // count as done, so that week can be re-saved after more
+              // work. Before this, a "not yet" blocked the week forever.
+              const doneWeeks = new Set(doc.retests.filter((r) => retestStatus(r as never) !== 'not-yet').map((r) => (r as { week?: number }).week));
               if (doneWeeks.has(retestWeek)) {
                 setRetestMsg(`${weekLabel(retestWeek)} retest is already saved. Pick the next week.`);
                 return;

@@ -31,7 +31,7 @@ export default function Train({ ctx }: { ctx: Ctx }) {
         </p>
       </div>
       <Workouts ctx={ctx} />
-      <details className="card">
+      <details className="card" id="assessment-retests">
         <summary>
           <strong>Assessment and retests</strong>
           {needsAssessment && <AttentionBadge />}

@@ -34,7 +34,7 @@ const BOSS_AVATAR: Record<string, string> = {
 };
 
 export default function Journey({ ctx }: { ctx: Ctx }) {
-  const { doc, update, toast } = ctx;
+  const { doc, update, toast, go } = ctx;
   const [showStory, setShowStory] = useState(false);
   const [bossHit, setBossHit] = useState('');
   // Show more collapsing (Derek, Nov 25, 2026): long reference lists
@@ -191,22 +191,22 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
       {/* Collapse (Derek, Nov 28, 2026): "Your journey" (the map)
           starts closed like every other section, with a badge when
           a boss round or retest needs doing. Combat starts closed too. */}
-      <details>
+      <details id="journey-map">
         <summary>
-          <strong>Your journey</strong>
+          <strong>Your journey, the map</strong>
           {mapAttention && <AttentionBadge />}
         </summary>
       <div className="card">
         <p><strong>Next: {nextRetestLabel(journeyNextRetest)} {nextBossLabel(journeyNextBoss)}</strong></p>
         <JourneyMap currentWeek={currentWeekForDoc(doc)} met={met} bossHp={doc.bossHp || {}} />
         <p className="small muted">Boss rounds at Weeks 4, 8, and 12 of every cycle, plus a review round at the end of the road. Win the round with your class moves and mana, then do the retest to open the next land. The map above shows the first stretch, Weeks 1 to 12. The road continues below.</p>
-        <p className="small"><a href="#companions-top">See companions</a> The portraits on the map are the companions you meet on that step. A ? is someone you have not met yet. Companions live on this tab, just below the map.</p>
+        <p className="small"><button onClick={() => go('journey', undefined, 'companions')}>See companions</button> The portraits on the map are the companions you meet on that step. A ? is someone you have not met yet. Companions live on this tab, in "Your companions, in full" below.</p>
       </div>
       </details>
 
       {/* Collapse (Derek, Nov 27, 2026): "Your road ahead" starts
           collapsed behind Show more. Combat starts closed too (Nov 28, 2026). */}
-      <details className="card">
+      <details className="card" id="road-ahead">
         <summary>
           <strong>Show more: Your road ahead</strong>
         </summary>
@@ -338,7 +338,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
         <summary>
           <strong>Show more: Your companions, in full</strong>
         </summary>
-        <p className="small muted">People and animals you befriend along the road, one at a time as you get further. Bosses are not companions. They are challenges you beat. The short list is at the top of this tab, above the map.</p>
+        <p className="small muted">People and animals you befriend along the road, one at a time as you get further. Bosses are not companions. They are challenges you beat.</p>
         {visibleCompanions.map((c) => creatureRow(c))}
         {showAllCompanions && hiddenCompanions.map((c) => creatureRow(c))}
         {hiddenCompanions.length > 0 && (
@@ -352,7 +352,6 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
         <summary>
           <strong>Show more: How it all fits together</strong>
         </summary>
-        <h3>How it all fits together</h3>
         <p>1. Assessment draws your map. 2. Correctives clear the path. 3. Workouts move you through the lands. 4. Retests open the next castle. 5. After Week 12, pick a new goal and cycle back.</p>
         {/* Tier 3, item 24: the "Phases 1 to 5" details are deleted.
             They duplicated Today "Your plan" and Train. */}

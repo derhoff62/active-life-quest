@@ -28,11 +28,10 @@ export default function Gear({ ctx }: { ctx: Ctx }) {
       {/* Collapse (Derek, Nov 28, 2026): "Badges" starts collapsed
           behind Show more, same as Today. The count, the next two to
           aim at, and the full list all sit inside. */}
-      <details className="card">
+      <details className="card" id="badges">
         <summary>
           <strong>Show more: Badges</strong>
         </summary>
-        <h3>Badges</h3>
         <p>
           <strong>{earnedCount} of {BADGES.length} earned.</strong>
         </p>
@@ -52,7 +51,7 @@ export default function Gear({ ctx }: { ctx: Ctx }) {
           <BadgesSection earnedIds={earnedIds} />
         </details>
         <p className="small">
-          <button onClick={() => go('journey')}>See companions on Journey</button>
+          <button onClick={() => go('journey', undefined, 'companions')}>See companions on Journey</button>
         </p>
       </details>
     </div>

@@ -488,7 +488,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
             <input type="checkbox" checked={draft.cape} onChange={(e) => setDraft((d) => ({ ...d, cape: e.target.checked }))} style={{ width: 'auto', minHeight: 0 }} /> Cape
           </label>
           <h4 style={{ margin: '14px 0 4px' }}>Default mood</h4>
-          <p className="small muted">Your guardian's usual face — not stuck on angry. Pick one; the preview above changes at once. On Today the face can still change for the day based on how you are doing (tired after a short night, celebrating a personal record), and Today will say why.</p>
+          <p className="small muted">Your guardian's usual face, not stuck on angry. Pick one; the preview above changes at once. On Today the face can still change for the day based on how you are doing (tired after a short night, celebrating a personal record), and Today will say why.</p>
           <div className="row" style={{ alignItems: 'flex-start' }}>
             {EMOTES.map((e) => (
               <button

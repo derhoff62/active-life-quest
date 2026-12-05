@@ -267,23 +267,22 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         </p>
       </div>
 
-      {/* Collapse (Derek, Nov 28, 2026): every section starts closed.
-          The hero is a section too, so it starts closed and carries a
+      {/* Collapse (Derek, Nov 28, 2026): every section starts closed,
+          except the hero, which stays open (Dec 5, 2026): it holds the
+          one daily action, Start my workout, and hiding it behind a
+          tap every visit cost a tap for nothing. It still carries a
           badge when the assessment or a retest is waiting, or the
           check-in is not done today. */}
-      <details className="card guardian-hero">
+      <details className="card guardian-hero" open>
         <summary>
           <strong>{doc.guardian ? `${doc.guardian.name} is ready` : 'Your next step'}</strong>
           {heroAttention && <AttentionBadge />}
         </summary>
         {moodToday && (
           <p className="small muted" style={{ textAlign: 'center' }}>
-            Your guardian looks {moodToday.label} — {moodToday.reason}.
+            Your guardian looks {moodToday.label}. {moodToday.reason}
           </p>
         )}
-        <p className="small muted" style={{ textAlign: 'center' }}>
-          {doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level {level} {titleForLevel(level)} · {doc.xp} XP
-        </p>
         <div className="progress-bar xp-glow" aria-label={`Level ${level}, ${xpIntoLevel} of ${needForNext} XP to Level ${level + 1}`}>
           <div style={{ width: `${xpPct}%` }} />
         </div>
@@ -300,10 +299,10 @@ export default function Today({ ctx }: { ctx: Ctx }) {
               <p className="small">First week: {firstWeekDoneCount} of 3. {firstWeekWorkoutDone ? '✓' : '○'} 1 short workout · {firstWeekCheckinDone ? '✓' : '○'} 1 check-in · {firstWeekBalanceDone ? '✓' : '○'} 1 balance hold.{firstWeekDoneCount === 3 ? ' First week done. Nice start.' : ''}</p>
             )}
             <div className="row">
-              {!doc.assessmentDone && <button className="primary" onClick={() => go('train')}>Start the assessment</button>}
-              {assessmentPending(doc) && <button className="primary" onClick={() => go('train')}>See my assessment</button>}
+              {!doc.assessmentDone && <button className="primary" onClick={() => go('train', undefined, 'assessment-retests')}>Start the assessment</button>}
+              {assessmentPending(doc) && <button className="primary" onClick={() => go('train', undefined, 'assessment-retests')}>See my assessment</button>}
               {assessmentApproved(doc) && <button className="primary" onClick={() => go('train')}>Start my workout</button>}
-              <button onClick={() => go('journey')}>See my journey</button>
+              <button onClick={() => go('journey', undefined, 'journey-map')}>See my journey</button>
             </div>
           </div>
         </div>
@@ -351,7 +350,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           <p className="small">This month's challenge: <strong>{yearChallenge.title}</strong> · {yearChallenge.detail}</p>
           <p className="small">This week: {strengthDaysThisWeek} strength, 2 walks, 1 check-in.</p>
           <p className="small muted">Cardio target: 150 minutes this week. Weigh in once, same day each week. Take 1 to 2 rest days between strength days.</p>
-          <div className="row"><button onClick={() => go('journey')}>See the road ahead</button><button onClick={() => go('progress')}>See my results</button></div>
+          <div className="row"><button onClick={() => go('journey', undefined, 'road-ahead')}>See the road ahead</button><button onClick={() => go('progress')}>See my results</button></div>
         </details>
       )}
 

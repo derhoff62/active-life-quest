@@ -300,8 +300,8 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
         <summary>Badges</summary>
         <p><strong>{badges.length} of {BADGES.length} earned.</strong> The full list, and what to do to earn the rest, is on the Gear tab.</p>
         <div className="row">
-          <button className="primary" onClick={() => go('gear')}>See badges</button>
-          <button onClick={() => go('journey')}>See companions</button>
+          <button className="primary" onClick={() => go('gear', undefined, 'badges')}>See badges</button>
+          <button onClick={() => go('journey', undefined, 'companions')}>See companions</button>
         </div>
       </details>
 

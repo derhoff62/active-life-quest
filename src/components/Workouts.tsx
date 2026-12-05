@@ -86,10 +86,22 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const [muscleFilter, setMuscleFilter] = useState<'all' | FilterGroup>('all');
   const [equipFilter, setEquipFilter] = useState<string>('all');
   // "Workouts for Phase {phase}" (Derek, Nov 28, 2026): style tabs, no
-  // cards until one is tapped. No style is pre-selected on arrival,
-  // even when the client has a saved style; the saved style tab is
-  // only pre-highlighted. Tapping the open tab again closes it.
-  const [listStyle, setListStyle] = useState<TrainingStyle | null>(null);
+  // cards until one is tapped. Dec 5, 2026: the client's saved style
+  // is pre-selected on arrival, so its workouts show at once. The
+  // saved style is used only when it has workouts in this phase;
+  // tapping the open tab again still closes it to none.
+  const [listStyle, setListStyle] = useState<TrainingStyle | null>(() => {
+    const p = phaseForDoc(doc);
+    const styleOf = (id: string): TrainingStyle => {
+      if (/^p\d+(push|pull|legs)$/.test(id)) return 'ppl';
+      if (/^p\d+(upper|lower)-[ab]$/.test(id)) return 'upper-lower';
+      if (id.startsWith('track-block-')) return 'short';
+      return 'full-body';
+    };
+    const saved = doc.trainingStyle as TrainingStyle | undefined;
+    if (!saved) return null;
+    return ALL_WORKOUTS.some((w) => w.phase === p && styleOf(w.id) === saved) ? saved : null;
+  });
   const timerRef = useRef<number | null>(null);
 
   const phase = phaseForDoc(doc);
@@ -719,6 +731,29 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <div className="card">
           <h3>{ex.name}</h3>
           <p>{repRangeLabel(ex, active.phase)}{ex.tempo ? ` · Tempo ${ex.tempo}` : ''} · Rest {ex.restSec}s</p>
+          {/* Demo first (Derek, Dec 5, 2026): the demo is the first
+              thing on every exercise step, above the written steps.
+              Links only in this build: the YouTube demo link where
+              there is one, the already-wired clip where Derek filmed
+              one. No new video files wired, no new links added. */}
+          {ex.videoUrl && (
+            <div>
+              <p style={{ marginBottom: 4 }}><strong>Watch how it looks</strong></p>
+              <ExampleVideo src={ex.videoUrl} label={ex.videoLabel} />
+            </div>
+          )}
+          {!ex.videoUrl && ex.demoUrl && (
+            <p>
+              <a href={ex.demoUrl} target="_blank" rel="noopener noreferrer">Watch how it looks</a>
+              <span className="small muted"> (opens in a new tab)</span>
+            </p>
+          )}
+          {!ex.videoUrl && !ex.demoUrl && (
+            <p className="small muted">No video for this move yet. The steps below say how to do it.</p>
+          )}
+          {ex.howTo.length > 0 && (
+            <p className="small"><strong>What it looks like:</strong> {ex.howTo[0]}</p>
+          )}
           <details open={showHow === ex.id} onToggle={(e) => setShowHow((e.target as HTMLDetailsElement).open ? ex.id : null)}>
             <summary>How to do it</summary>
             <ol>{ex.howTo.map((h, i) => <li key={i}>{h}</li>)}</ol>
@@ -741,15 +776,6 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               );
             })()}
             {ex.swap && <p><strong>Swap:</strong> {ex.swap}</p>}
-            {ex.videoUrl && (
-              <ExampleVideo src={ex.videoUrl} label={ex.videoLabel} />
-            )}
-            {!ex.videoUrl && ex.demoUrl && (
-              <p style={{ marginTop: 8 }}>
-                <a href={ex.demoUrl} target="_blank" rel="noopener noreferrer">Watch how to do it</a>
-                <span className="small muted"> (opens in a new tab)</span>
-              </p>
-            )}
           </details>
           {last && <p className="small">Last time: {last.w ? `${last.w} lb` : ''}{last.w && last.r ? ' x ' : ''}{last.r ? `${last.r} rep${Number(last.r) === 1 ? '' : 's'}` : ''}</p>}
           {progLine && <p className="small">{progLine}</p>}
@@ -1049,7 +1075,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             {notice}
             {!doc.assessmentDone && (
               <div style={{ marginTop: 8 }}>
-                <button className="primary" onClick={() => ctx.go('train')}>Go to assessment</button>
+                <button className="primary" onClick={() => ctx.go('train', undefined, 'assessment-retests')}>Go to assessment</button>
               </div>
             )}
           </div>
@@ -1077,10 +1103,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           ))}
         </div>
         <p className="small muted">Moves you cannot do with this gear are swapped for one you can, and the swap is shown in the workout.</p>
-        <button onClick={() => ctx.go('train')}>Change my equipment in the assessment</button>
+        <button onClick={() => ctx.go('train', undefined, 'assessment-retests')}>Change my equipment in the assessment</button>
       </details>
 
-      <details className="card" id="best-workout">
+      <details className="card" id="best-workout" open>
         <summary>
           <strong>Best for you today</strong>
           {workoutAttention && <AttentionBadge />}
@@ -1107,7 +1133,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         {assessmentPending(doc) && <p>Assessment waiting for Derek to review. Your workouts unlock once he approves it.</p>}
         {doc.assessmentDone && vol.tier !== 'none' && <p className="small"><strong>{vol.line}</strong></p>}
         {doc.assessmentDone && deloadWeek && <p className="small"><strong>{DELOAD_LINE}</strong> Best workout is capped at 30 minutes this week.</p>}
-        {doc.assessmentDone && vol.tier === 'bad' && <p className="small">Or take it easy today: a Zone 2 walk instead of strength. Log it on the Cardio tab.</p>}
+        {doc.assessmentDone && vol.tier === 'bad' && <p className="small">Or take it easy today: a Zone 2 walk instead of strength. Log it in Health, under Cardio.</p>}
         {doc.assessmentDone && isRestDay && (
           <div>
             <p><strong>Today is an active rest day.</strong> {style === 'ppl' || style === 'upper-lower' ? 'You trained those same muscles yesterday, so they rest today. A different muscle group is next.' : 'You trained yesterday. Take 1 to 2 rest days between strength days.'}</p>
@@ -1126,10 +1152,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           <p><strong>Tomorrow is an active rest day.</strong> You trained today. Tomorrow, walk, stretch, and do your 2-minute balance hold. No strength workout tomorrow.</p>
         )}
         {!isRestDay && trainedToday && style !== 'full-body' && (
-          <p><strong>Tomorrow is {planned.name.replace('Day ', 'day ')} in your split.</strong> {style === 'ppl' ? 'A different muscle group, so yesterday’s muscles keep resting.' : 'A short 15-minute dose. If you are sore or tired, take the day off instead.'}</p>
+          <p><strong>Tomorrow is {planned.name.replace('Day ', 'day ')} in your split.</strong> {style === 'ppl' ? 'A different muscle group, so yesterday’s muscles keep resting.' : 'A short 15-minute session. If you are sore or tired, take the day off instead.'}</p>
         )}
         {!isRestDay && !trainedToday && trainedYesterday && style !== 'full-body' && (
-          <p><strong>Today is {planned.name}.</strong> A different muscle group from yesterday, so yesterday’s muscles keep resting. {style === 'short' ? 'A short 15-minute dose. If you are sore or tired, take the day off instead.' : ''}</p>
+          <p><strong>Today is {planned.name}.</strong> A different muscle group from yesterday, so yesterday’s muscles keep resting. {style === 'short' ? 'A short 15-minute session. If you are sore or tired, take the day off instead.' : ''}</p>
         )}
         {!trainedYesterday && !trainedToday && (
           <p>Rest days are active days. On a rest day, walk, stretch, and do your 2-minute balance hold. Take 1 to 2 rest days between strength days.</p>
@@ -1317,7 +1343,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <summary>Show more about your weekly sets and time</summary>
       <div className="card">
         <h3>Fit the workout to your time</h3>
-        <p>Shorter workouts need more days: at {timeMin === 45 ? '45 or more' : timeMin} minutes, train {daysNeeded} days a week to hit your Phase {phase} weekly sets ({weeklySets} per muscle). {style === 'ppl' ? 'Push, Pull, and Legs work different muscles, so each muscle gets 2 to 3 days off before its next session.' : style === 'short' ? 'Short sessions are a small daily dose, not a full strength session, so they do not add heavy volume every day.' : 'Full-body days work the same muscles each day, so take 1 to 2 rest days between strength days.'}</p>
+        <p>Shorter workouts need more days: at {timeMin === 45 ? '45 or more' : timeMin} minutes, train {daysNeeded} days a week to hit your Phase {phase} weekly sets ({weeklySets} per muscle). {style === 'ppl' ? 'Push, Pull, and Legs work different muscles, so each muscle gets 2 to 3 days off before its next session.' : style === 'short' ? 'Short sessions are short daily sessions, not full strength sessions, so they do not add heavy volume every day.' : 'Full-body days work the same muscles each day, so take 1 to 2 rest days between strength days.'}</p>
         <p className="small muted">15 minutes: 4 days a week. 30 minutes: 3 days a week. 45 or more minutes: {phase >= 3 ? '3' : '2'} days a week. 60 minutes: same as 45 or more, {phase >= 3 ? '3' : '2'} days a week. Take 1 to 2 rest days between strength days.</p>
       </div>
 
@@ -1413,7 +1439,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             </p>
           );
         })}
-        <p className="small muted">{style === 'ppl' ? 'Each muscle rests 2 to 3 days between its sessions. Day 7 is a full rest day.' : style === 'short' ? 'Small daily dose, 5 or 6 days a week. Shorter workouts mean more days a week. Day 7 is a full rest day. If you are sore or tired, take the day off instead.' : 'Take 1 to 2 rest days between strength days. The other days are active rest days.'}</p>
+        <p className="small muted">{style === 'ppl' ? 'Each muscle rests 2 to 3 days between its sessions. Day 7 is a full rest day.' : style === 'short' ? 'Small daily session, 5 or 6 days a week. Shorter workouts mean more days a week. Day 7 is a full rest day. If you are sore or tired, take the day off instead.' : 'Take 1 to 2 rest days between strength days. The other days are active rest days.'}</p>
       </details>
 
       <details className="card">
