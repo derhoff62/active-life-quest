@@ -110,7 +110,8 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
           stays as-is for everyone. */}
       <details className="card">
         <summary>Protein and water today {proteinIsCoreForGoal(doc) && todayProtein.length === 0 && <AttentionBadge />}</summary>
-        <p className="small muted">Protein is optional. You do not need Nutrition on to log it. Tick each meal where you had protein. Each meal gives +1 attack in boss fights. {proteinOpen ? '' : `Protein unlocks at Level ${DAILY_UNLOCK_LEVELS.protein}. `}{waterOpen ? '' : `Water unlocks at Level ${DAILY_UNLOCK_LEVELS.water}.`}</p>
+        <p className="small muted">Protein is optional. You do not need Nutrition on to log it. Tick each meal where you had protein.</p>
+        <p className="small muted">Each meal gives +1 attack in boss fights. {proteinOpen ? '' : `Protein unlocks at Level ${DAILY_UNLOCK_LEVELS.protein}. `}{waterOpen ? '' : `Water unlocks at Level ${DAILY_UNLOCK_LEVELS.water}.`}</p>
         <p><strong>{todayProtein.length} of 4 meals today.</strong>{' '}
           {proteinGrams.total > 0 || proteinHigh
             ? proteinHigh
@@ -207,7 +208,8 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
         </div>
         <details>
           <summary className="small muted">How much water?</summary>
-          <p>Aim for water with every meal, and a glass when you wake up. Most people do well with about 6 to 8 glasses a day. Drink more when it is hot or you sweat a lot. Water with fiber helps digestion, so drink water with high fiber meals.</p>
+          <p>Aim for water with every meal, and a glass when you wake up. Most people do well with about 6 to 8 glasses a day.</p>
+          <p>Drink more when it is hot or you sweat a lot. Water with fiber helps digestion, so drink water with high fiber meals.</p>
         </details>
       </details>
 
@@ -240,6 +242,25 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
           <span className="nut-scale-stop">80% · Satisfied, stop here</span>
           <span>100% · Full</span>
         </div>
+      </details>
+
+      {/* Common issues (Derek, Dec 5, 2026): plain pointers for the
+          usual reasons the nutrition goal gets missed. Outside the
+          Nutrition toggle, like the protein card, so it shows even
+          when Nutrition is off. Starts closed, like every other
+          section. No badge here. General nutrition coaching only:
+          no calorie counting, no doses, no medical advice. */}
+      <details className="card">
+        <summary>Common issues, and what helps</summary>
+        <ul>
+          <li><strong>Always hungry.</strong> Put protein at every meal, add fiber from fruit, veg, and whole grains, and drink water with meals. Eat slowly and stop at satisfied, about 80 percent full, not stuffed.</li>
+          <li><strong>Protein is hard to hit.</strong> A palm-sized portion at each meal gets most people close. Greek yogurt, cottage cheese, eggs, chicken, tuna, and beans all count. Tick each meal with protein in the card above.</li>
+          <li><strong>Eating out.</strong> Pick grilled, not fried, ask for sauce on the side, and drink water instead of a sugary drink. Take half home when the portion is big and stop at satisfied.</li>
+          <li><strong>Weekends undo the week.</strong> Keep one normal pattern: protein at each meal, water with meals, and one treat you enjoy instead of a whole day off plan. A normal weekend beats a perfect weekday and a lost weekend.</li>
+          <li><strong>Cravings.</strong> Eat a real meal first, with protein in it. Most cravings fade after a proper meal and a glass of water. If a craving keeps coming back at the same time each day, that is the meal to fix first.</li>
+          <li><strong>No time to cook.</strong> Keep easy protein ready: eggs, Greek yogurt, cottage cheese, canned tuna, rotisserie chicken, and frozen veg. A quick meal with protein beats skipping the meal.</li>
+          <li><strong>The scale is not moving.</strong> Weight moves slowly and bounces day to day. Check your waist and how your clothes fit too, and keep going for a few weeks before judging it. If nothing is changing, tell Derek in a check-in. If you take medication or have a health condition, ask your doctor.</li>
+        </ul>
       </details>
 
       {enabled && (
@@ -317,8 +338,10 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
           {/* Before and after a workout. Simple timing, nothing fancy. */}
           <details className="card">
             <summary>Before and after a workout</summary>
-            <p><strong>Before:</strong> eat a small snack 1 to 2 hours before you train. Something with carbs and a little protein, like toast with peanut butter or yogurt with fruit. Drink water. Do not train on a full stomach.</p>
-            <p style={{ marginBottom: 0 }}><strong>After:</strong> eat a normal meal with protein and carbs within a couple of hours. Your next meal already does this. A palm-sized portion of protein, some carbs, and water is enough. No special shake is needed.</p>
+            <p><strong>Before:</strong> eat a small snack 1 to 2 hours before you train.</p>
+            <p>Something with carbs and a little protein, like toast with peanut butter or yogurt with fruit. Drink water. Do not train on a full stomach.</p>
+            <p style={{ marginBottom: 0 }}><strong>After:</strong> eat a normal meal with protein and carbs within a couple of hours. Your next meal already does this.</p>
+            <p style={{ marginBottom: 0 }}>A palm-sized portion of protein, some carbs, and water is enough. No special shake is needed.</p>
           </details>
 
           {/* Eating out, without blowing it up. Plain swaps only. */}
@@ -335,7 +358,8 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
           {/* Supplements in one place. None of these are required. */}
           <details className="card">
             <summary>Supplements</summary>
-            <p className="small muted">Food first. A few basics can help, but none of them replace real meals or training. None of these are required, and none of them burn fat on their own.</p>
+            <p className="small muted">Food first. A few basics can help, but none of them replace real meals or training.</p>
+            <p className="small muted">None of these are required, and none of them burn fat on their own.</p>
             <p className="small muted">Derek can talk general nutrition with you. For specific amounts, or if you take medication or have a health condition, ask your doctor.</p>
             <ul>
               {SUPPLEMENTS_LIST.map((s) => (
@@ -367,7 +391,10 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
                 <p>Add your height, weight, and age in the assessment to see your number.</p>
               )}
               <p className="small muted" style={{ marginBottom: 0 }}>
-                This is a rough estimate. It needs to be adjusted as you progress or regress. Derek adjusts it in check-ins. No daily calorie tracking, and you do not have to log food.
+                This is a rough estimate. It needs to be adjusted as you progress or regress. Derek adjusts it in check-ins.
+              </p>
+              <p className="small muted" style={{ marginBottom: 0 }}>
+                No daily calorie tracking, and you do not have to log food.
               </p>
             </details>
           ) : (

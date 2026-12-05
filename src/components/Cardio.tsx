@@ -90,20 +90,26 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
         <summary>What is Zone 2, and what is HIIT?</summary>
         <details>
           <summary>Zone 2: steady, easy effort</summary>
-          <p>Zone 2 is steady cardio at an easy effort. You can talk in full sentences the whole time, and breathing through your nose still works. Brisk walking, easy cycling, and easy swimming all count.</p>
-          <p>How to find it: use the talk test first. If you can talk in full sentences, you are in Zone 2. If you can only get out a few words, you are going too hard for Zone 2, slow down.</p>
+          <p>Zone 2 is steady cardio at an easy effort. You can talk in full sentences the whole time, and breathing through your nose still works.</p>
+          <p>Brisk walking, easy cycling, and easy swimming all count.</p>
+          <p>How to find it: use the talk test first. If you can talk in full sentences, you are in Zone 2.</p>
+          <p>If you can only get out a few words, you are going too hard for Zone 2, slow down.</p>
           <p>Effort is about 4 or 5 out of 10. Heart rate is only a rough guide.</p>
-          <p>Heart rate: about 60 to 70 percent of your max heart rate (220 minus your age). Example, age 40: about 108 to 126 beats per minute. Max heart rate is a rough estimate, not exact. It is different for everyone, and a watch or monitor reading can be off.</p>
+          <p>Heart rate: about 60 to 70 percent of your max heart rate (220 minus your age). Example, age 40: about 108 to 126 beats per minute.</p>
+          <p>Max heart rate is a rough estimate, not exact. It is different for everyone, and a watch or monitor reading can be off.</p>
           <p>If the number and the talk test disagree, trust the talk test. If you do not have a watch, use the talk test instead.</p>
           <p>Target: 150 to 300 minutes a week in total. Short walks add up, ten minutes here and there still counts.</p>
         </details>
         <details>
           <summary>HIIT: short hard efforts, with rest between</summary>
-          <p>HIIT is short hard efforts with easy rest between them. For example, 30 seconds hard, 90 seconds easy, repeat 4 to 6 times. During the hard part you should only manage a few words. During the easy part you should be able to talk in full sentences.</p>
+          <p>HIIT is short hard efforts with easy rest between them. For example, 30 seconds hard, 90 seconds easy, repeat 4 to 6 times.</p>
+          <p>During the hard part you should only manage a few words. During the easy part you should be able to talk in full sentences.</p>
           <p>Heart rate: hard efforts about 80 to 90 percent or more of your max heart rate, easy recovery back down toward Zone 2. Example, age 40: hard about 144 to 162 or more.</p>
-          <p>When to use it: only on non-strength days, or after a strength workout, 1 to 2 times a week at most, never every day. Always warm up for 5 minutes and cool down for 5 minutes.</p>
+          <p>When to use it: only on non-strength days, or after a strength workout, 1 to 2 times a week at most, never every day.</p>
+          <p>Always warm up for 5 minutes and cool down for 5 minutes.</p>
           <p>One HIIT minute counts double toward your weekly cardio total, so 10 hard minutes count as 20. Log your actual minutes and pick HIIT, the app does the doubling.</p>
-          <p>Stop if you feel sharp, new, or worsening pain, chest pain, or dizziness. See a doctor or physical therapist about it. If a move hurts your joints, swap to a joint-friendly option or back to Zone 2 cardio.</p>
+          <p>Stop if you feel sharp, new, or worsening pain, chest pain, or dizziness. See a doctor or physical therapist about it.</p>
+          <p>If a move hurts your joints, swap to a joint-friendly option or back to Zone 2 cardio.</p>
           <h4>Examples</h4>
           <ul className="nut-examples">
             {HIIT.examples.map((e, i) => <li key={i}>{e}</li>)}
@@ -113,6 +119,21 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
             {HIIT.precautions.map((e, i) => <li key={i}>{e}</li>)}
           </ul>
         </details>
+      </details>
+
+      {/* Common issues (Derek, Dec 5, 2026): plain pointers for the
+          usual reasons the weekly cardio total gets missed. Starts
+          closed, like every other section. No badge here. */}
+      <details className="card">
+        <summary>Common issues, and what helps</summary>
+        <ul>
+          <li><strong>No time.</strong> Split the minutes across the day. Three 10 minute walks count the same as one 30 minute walk. Put one walk after a meal and the total adds up fast.</li>
+          <li><strong>Boredom.</strong> Change the activity, not the plan. Walk somewhere different, cycle instead of walking, or walk with someone. Music or a podcast helps, the minutes still count.</li>
+          <li><strong>Knees or joints hurt.</strong> Pick low impact options like walking, easy cycling, or swimming. Go easy enough to talk. Stop if you feel sharp, new, or worsening pain, and tell Derek in a check-in.</li>
+          <li><strong>Not seeing progress.</strong> Cardio fitness builds slowly, over weeks, not days. Keep the weekly total steady and strength first. If the total keeps slipping, tell Derek in a check-in and he can adjust the plan.</li>
+          <li><strong>HIIT feels too hard.</strong> You do not need HIIT. Zone 2 walking counts toward the same total. If you want HIIT later, start with one short session a week, 1 to 2 times a week at most, and build up slowly.</li>
+          <li><strong>Bad weather, or no equipment.</strong> Walk indoors, use stairs, or march in place at home. Ten minutes still counts, and a short walk beats skipping the day.</li>
+        </ul>
       </details>
 
       {/* Collapse (Derek, Nov 28, 2026): the log form starts closed,
