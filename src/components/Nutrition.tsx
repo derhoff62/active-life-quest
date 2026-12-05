@@ -47,13 +47,14 @@ const EATING_OUT_SWAPS = [
 ];
 
 // Supplements, in one place: the only Supplements block, with
-// what each one does. No amounts: specific doses and medical
+// plain facts about each one. No amounts, no directions, no claims
+// about what a supplement does for you: specific doses and medical
 // supplements are outside Derek's scope as a trainer.
 // None of these are required.
 const SUPPLEMENTS_LIST = [
-  { name: 'Creatine monohydrate', text: 'Supports strength and muscle. Take it every day, training day or not.' },
-  { name: 'Fish oil', text: 'Supports joints and heart health.' },
-  { name: 'Magnesium glycinate', text: 'Can help sleep. Often taken in the evening.' },
+  { name: 'Creatine monohydrate', text: 'Often talked about for strength training. It is not required, and food comes first.' },
+  { name: 'Fish oil', text: 'Made from fish. It is not required, and food comes first.' },
+  { name: 'Magnesium glycinate', text: 'A form of magnesium. It is not required, and food comes first.' },
   { name: 'Protein powder', text: 'Whey or plant protein. Useful when a meal is short on protein. A palm-sized portion of real food does the same job.' },
 ];
 

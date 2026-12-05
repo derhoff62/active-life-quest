@@ -17,9 +17,9 @@
 // no workout is prescribed around pain. If a client logged no
 // check-in near a workout, that workout counts as planned, and the
 // section says so instead of guessing.
-import { CORE_BALANCE_WORKOUT, CUSTOM_WORKOUT_ID, EXERCISE_BY_ID, EXERCISE_MUSCLE, PHASE_VOLUME_RANGE, VOLUME_MUSCLES, WORKOUTS, type MuscleGroup } from './data';
+import { CORE_BALANCE_WORKOUT, CUSTOM_WORKOUT_ID, EXERCISE_BY_ID, EXERCISE_MUSCLE, PHASE_VOLUME_RANGE, TRAINING_STYLES, VOLUME_MUSCLES, WORKOUTS, type MuscleGroup } from './data';
 import type { Workout } from './types';
-import { recoveryScore, volumeSetsFor, type ProfileDoc, type VolumeTier } from './store';
+import { assessmentStatus, bestBalanceSec, cardioCreditedSum, checkinStreakDays, currentWeekForDoc, missedCheckinDays, phaseForDoc, recoveryScore, retestStatus, volumeSetsFor, type ProfileDoc, type RetestStatus, type VolumeTier } from './store';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -367,6 +367,153 @@ export function coachCheckinSummary(doc: ProfileDoc, phase = 1): string | null {
   ];
   if (pain7 > 0) parts.push(`${pain7} check-in${pain7 === 1 ? '' : 's'} flagged pain`);
   return `${parts.join(', ')}.`;
+}
+
+export interface RetestRow {
+  week: number;
+  status: RetestStatus;
+  date: string;
+  balanceLeft: number;
+  balanceRight: number;
+  clean: boolean;
+}
+
+export interface ClientOverview {
+  phase: number;
+  week: number;
+  goalLabels: string[];
+  mainGoal: string;
+  goalWeightLb: number | null;
+  planDays: number;
+  styleName: string;
+  /** Workouts finished in the last 7 days. */
+  workoutsDone: number;
+  /** Distinct days with a workout in the last 7 days. */
+  workoutDaysDone: number;
+  /** Distinct days checked in, in the last 7 days. */
+  checkinsDone: number;
+  checkinStreak: number;
+  /** Days since the last check-in, null when the client never checked in. */
+  daysSinceCheckin: number | null;
+  /** Credited cardio minutes in the last 7 days (HIIT counts double). */
+  cardioMin: number;
+  sleepNights: number;
+  avgSleep: number | null;
+  latestWeight: { value: number; date: string; change: number | null } | null;
+  latestBody: { label: string; value: number; date: string }[];
+  prs: { exercise: string; weight: number; reps: number; date: string }[];
+  assessment: 'none' | 'pending' | 'approved' | 'not-yet';
+  balanceBaseline: { left: number; right: number } | null;
+  latestBalance: { left: number; right: number; date: string } | null;
+  bestBalance: number;
+  retests: RetestRow[];
+}
+
+/** One-page overview for the Coach client detail view: goal, phase
+ * and week, this-week adherence against the training days the client
+ * picked, cardio against the 150 to 300 minute weekly target, sleep,
+ * latest weight and body numbers, PRs, assessment and retest status,
+ * and balance. Everything comes from fields the app already records.
+ * Planned workouts are the client's training days per week: the app
+ * does not store a day-by-day planned schedule, so per-workout
+ * completed-vs-planned cannot be shown, only the weekly count. */
+export function clientOverview(doc: ProfileDoc): ClientOverview {
+  const now = Date.now();
+  const from = now - 7 * DAY;
+  const inWeek = (date: string | undefined) => {
+    const t = new Date(String(date || '')).getTime();
+    return !Number.isNaN(t) && t >= from;
+  };
+  const weekWorkouts = (doc.workouts || []).filter((w) => inWeek(String(w.date || '')));
+  const weekCheckins = (doc.checkins || []).filter((c) => inWeek(String(c.date || '')));
+  // Sleep: the sleep log wins for a day, a check-in sleep number fills
+  // a day with no sleep log entry, so a client who only logs sleep in
+  // the check-in still counts.
+  const sleepPoints: { t: number; day: string; hours: number }[] = [];
+  for (const s of doc.sleep || []) {
+    const h = Number((s as { hours?: unknown }).hours);
+    const t = new Date(String(s.date || '')).getTime();
+    if (Number.isFinite(h) && h > 0 && !Number.isNaN(t)) sleepPoints.push({ t, day: dayKey(String(s.date || '')), hours: h });
+  }
+  const sleepDays = new Set(sleepPoints.map((p) => p.day));
+  for (const c of doc.checkins || []) {
+    const h = Number((c as { sleepHours?: unknown }).sleepHours);
+    const t = new Date(String(c.date || '')).getTime();
+    const day = dayKey(String(c.date || ''));
+    if (Number.isFinite(h) && h > 0 && !Number.isNaN(t) && !sleepDays.has(day)) sleepPoints.push({ t, day, hours: h });
+  }
+  const weekSleep = sleepPoints.filter((p) => p.t >= from);
+  const avgSleep = weekSleep.length === 0
+    ? null
+    : Math.round((weekSleep.reduce((t, p) => t + p.hours, 0) / weekSleep.length) * 10) / 10;
+  const weighIns = (doc.measurements || [])
+    .filter((m) => (m as { kind?: string }).kind === 'weigh-in' && Number((m as { weight?: unknown }).weight) > 0)
+    .map((m) => ({ value: Number((m as { weight?: unknown }).weight), date: String(m.date || '') }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const latestWeight = weighIns.length === 0 ? null : {
+    value: weighIns[weighIns.length - 1].value,
+    date: weighIns[weighIns.length - 1].date,
+    change: weighIns.length < 2
+      ? null
+      : Math.round((weighIns[weighIns.length - 1].value - weighIns[weighIns.length - 2].value) * 10) / 10,
+  };
+  const BODY: { key: string; label: string }[] = [
+    { key: 'waist', label: 'Waist' },
+    { key: 'chest', label: 'Chest' },
+    { key: 'hips', label: 'Hips' },
+    { key: 'arms', label: 'Arms' },
+    { key: 'thighs', label: 'Thighs' },
+  ];
+  const latestBody = BODY.map(({ key, label }) => {
+    const rows = (doc.measurements || [])
+      .map((m) => ({ value: Number((m as Record<string, unknown>)[key]), date: String(m.date || '') }))
+      .filter((r) => Number.isFinite(r.value) && r.value > 0)
+      .sort((a, b) => a.date.localeCompare(b.date));
+    return rows.length === 0 ? null : { label, value: rows[rows.length - 1].value, date: rows[rows.length - 1].date };
+  }).filter((r): r is { label: string; value: number; date: string } => r !== null);
+  const balanceTests = [...(doc.balanceTests || [])].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  const latestBalance = balanceTests.length === 0 ? null : {
+    left: Number(balanceTests[balanceTests.length - 1].leftSec || 0),
+    right: Number(balanceTests[balanceTests.length - 1].rightSec || 0),
+    date: String(balanceTests[balanceTests.length - 1].date || ''),
+  };
+  const missed = missedCheckinDays(doc);
+  return {
+    phase: phaseForDoc(doc),
+    week: currentWeekForDoc(doc),
+    goalLabels: (doc.goals || []).map((g) => g.label).filter(Boolean),
+    mainGoal: String(doc.mainGoal || '').trim(),
+    goalWeightLb: typeof doc.body?.goalWeightLb === 'number' && doc.body.goalWeightLb > 0 ? doc.body.goalWeightLb : null,
+    planDays: doc.trainingDays || 3,
+    styleName: TRAINING_STYLES.find((s) => s.id === doc.trainingStyle)?.name || 'Full-body A/B',
+    workoutsDone: weekWorkouts.length,
+    workoutDaysDone: new Set(weekWorkouts.map((w) => dayKey(String(w.date || '')))).size,
+    checkinsDone: new Set(weekCheckins.map((c) => dayKey(String(c.date || '')))).size,
+    checkinStreak: checkinStreakDays(doc),
+    daysSinceCheckin: missed === Number.POSITIVE_INFINITY ? null : missed,
+    cardioMin: cardioCreditedSum(doc.cardio, from),
+    sleepNights: weekSleep.length,
+    avgSleep,
+    latestWeight,
+    latestBody,
+    prs: [...(doc.prs || [])]
+      .map((p) => ({ exercise: p.exercise, weight: p.weight, reps: p.reps, date: p.date }))
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))),
+    assessment: !doc.assessmentDone ? 'none' : assessmentStatus(doc),
+    balanceBaseline: doc.balanceBaseline ? { left: doc.balanceBaseline.left, right: doc.balanceBaseline.right } : null,
+    latestBalance,
+    bestBalance: bestBalanceSec(doc),
+    retests: [...(doc.retests || [])]
+      .map((r) => ({
+        week: Number((r as { week?: number }).week || 0),
+        status: retestStatus(r as never),
+        date: String(r.date || ''),
+        balanceLeft: Number((r as { balanceLeftSec?: number }).balanceLeftSec || 0),
+        balanceRight: Number((r as { balanceRightSec?: number }).balanceRightSec || 0),
+        clean: (r as { clean?: boolean }).clean === true,
+      }))
+      .sort((a, b) => a.week - b.week),
+  };
 }
 
 export { shortDate, windowStats };

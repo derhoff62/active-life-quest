@@ -6,8 +6,8 @@ import Metrics, { latestMetric, TrendChart, metricSeries } from './Metrics';
 import type { ProfileDoc } from '../lib/store';
 import { checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, normalizeProfile, phaseForDoc, recoveryScoreForDoc, cardioCreditedSum, pendingRetests, applyRetestReview, hasCleanApprovedRetest, retestNextPhase, applyAssessmentReview, assessmentPending, assessmentStatus, volumeTierForDoc, proteinToday } from '../lib/store';
 import { weekLabel } from '../lib/yearPlan';
-import { coachReminders, retestWeeksDue } from '../lib/coachReminders';
-import { checkinHistory, volumeAdjustments, volumeByWeek, workoutExerciseRows, shortDate } from '../lib/coachStats';
+import { coachReminders, coachRemindersForClient, retestWeeksDue } from '../lib/coachReminders';
+import { checkinHistory, clientOverview, volumeAdjustments, volumeByWeek, workoutExerciseRows, shortDate } from '../lib/coachStats';
 import { VOLUME_MUSCLES } from '../lib/data';
 import GuardianEmote from './GuardianEmote';
 
@@ -70,7 +70,10 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
 
   useEffect(() => {
     if (unlocked && api.getMode() === 'server') {
-      api.coachClients().then((r) => setClients(r.clients.map((c) => ({ ...c, data: normalizeProfile(c.data) })))).catch(() => undefined);
+      // The server returns each profile under `profile`, not `data`.
+      // Reading `data` here used to normalize an empty profile, so
+      // every client showed as Phase 1 with no workouts in Coach.
+      api.coachClients().then((r) => setClients(r.clients.map((c) => ({ ...c, data: normalizeProfile(c.profile ?? c.data) })))).catch(() => undefined);
       api.coachSettings().then(setBetaInfo).catch(() => undefined);
     }
   }, [unlocked]);
@@ -84,7 +87,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
     if (api.getMode() !== 'server') return;
     try {
       const r = await api.coachClients();
-      const rows = r.clients.map((c) => ({ ...c, data: normalizeProfile(c.data) }));
+      const rows = r.clients.map((c) => ({ ...c, data: normalizeProfile(c.profile ?? c.data) }));
       setClients(rows);
       const row = rows.find((cl) => cl.id === selectedId);
       if (row) setSelected(row);
@@ -206,6 +209,10 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
               <strong>{c.displayName || c.email}</strong> · {c.email} · Phase {phaseForDoc(c.data)} · {c.data.xp} XP · last active {new Date(c.updatedAt).toLocaleDateString()}
             </p>
             <p className="small muted">Check-ins: {checkinPreferenceText(c.data).replace('Your check-ins: ', '')}</p>
+            {(() => {
+              const n = coachRemindersForClient(c.data, c.displayName || c.email).length;
+              return n > 0 ? <p className="small"><strong>Needs you: {n} {n === 1 ? 'item' : 'items'}</strong></p> : null;
+            })()}
             <div className="row">
               <button onClick={() => { setSelected(c); setCesMarks(c.data.cesSheet?.marks || []); setCesSides(c.data.cesSheet?.sides || {}); setDaviesR(c.data.cesSheet?.davies?.right != null ? String(c.data.cesSheet.davies.right) : ''); setDaviesL(c.data.cesSheet?.davies?.left != null ? String(c.data.cesSheet.davies.left) : ''); setCesNotes(c.data.cesSheet?.notes || ''); setCesSaved(''); setPhase5Msg(''); setStrengthEx(''); }}>Open client</button>
             </div>
@@ -225,6 +232,92 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
             return <p className="small">Reminders: {parts.length ? parts.join(' · ') : 'no contact given'} (email reminders: {emailOk ? 'on' : 'off'}, text reminders: {textOk ? 'on' : 'off'})</p>;
           })()}
           <p className="small"><strong>Check-in preference: {checkinPreferenceText(selected.data).replace('Your check-ins: ', '')}</strong></p>
+
+          {/* Client overview: one page to read before a call. Goal,
+              phase and week, this-week adherence against the training
+              days the client picked, cardio against the weekly target,
+              sleep, latest weight and body numbers, PRs, assessment
+              and retest status, balance, and this client's Needs you
+              flags. Read-only, worked out from what the client logged
+              in the app, see clientOverview in coachStats.ts. */}
+          <div className="card">
+            <h4 style={{ margin: '0 0 4px' }}>Client overview</h4>
+            <p className="small muted">One page to read before a call. Everything here comes from what the client logged in the app. Planned workouts are the training days they picked.</p>
+            {(() => {
+              const o = clientOverview(selected.data);
+              const flags = coachRemindersForClient(selected.data, selected.displayName || selected.email);
+              const lastCheckin = o.daysSinceCheckin === null
+                ? 'never checked in'
+                : o.daysSinceCheckin === 0 ? 'checked in today' : o.daysSinceCheckin === 1 ? 'checked in yesterday' : `last check-in ${o.daysSinceCheckin} days ago`;
+              const assessmentLine = o.assessment === 'none'
+                ? 'No assessment yet.'
+                : o.assessment === 'pending'
+                  ? 'First assessment waiting for your review.'
+                  : o.assessment === 'approved'
+                    ? 'First assessment approved.'
+                    : 'First assessment marked not yet. The client can re-submit.';
+              const retestWord = (s: string) => (s === 'pending' ? 'waiting for your review' : s === 'approved' ? 'approved' : 'marked not yet');
+              return (
+                <div>
+                  <h5 style={{ margin: '10px 0 2px' }}>Needs you</h5>
+                  {flags.length === 0 ? (
+                    <p className="small">Nothing needs you for this client right now.</p>
+                  ) : (
+                    flags.map((f, i) => <p key={i} className="small" style={{ margin: '2px 0' }}>· {f.text}</p>)
+                  )}
+                  <h5 style={{ margin: '10px 0 2px' }}>Goal and plan</h5>
+                  <p className="small" style={{ margin: '2px 0' }}>
+                    Goal: {o.goalLabels.length ? o.goalLabels.join(', ') : 'No goal picked yet'}
+                    {o.mainGoal ? ` · In their own words: ${o.mainGoal}` : ''}
+                    {o.goalWeightLb ? ` · Goal weight: ${o.goalWeightLb} lb` : ''}
+                  </p>
+                  <p className="small" style={{ margin: '2px 0' }}>Phase {o.phase} · Week {o.week} · {o.planDays} training days a week · {o.styleName}</p>
+                  <h5 style={{ margin: '10px 0 2px' }}>This week</h5>
+                  <p className="small" style={{ margin: '2px 0' }}>Workouts: {o.workoutsDone} done of {o.planDays} planned, on {o.workoutDaysDone} {o.workoutDaysDone === 1 ? 'day' : 'days'}. Check-ins: {o.checkinsDone} of 7 days. Streak: {o.checkinStreak} {o.checkinStreak === 1 ? 'day' : 'days'}. {lastCheckin}.</p>
+                  <p className="small" style={{ margin: '2px 0' }}>Cardio: {o.cardioMin} min of the 150 to 300 min weekly target. Sleep: {o.avgSleep === null ? 'no sleep logged this week' : `${o.avgSleep} hours a night over ${o.sleepNights} ${o.sleepNights === 1 ? 'night' : 'nights'}`}.</p>
+                  <h5 style={{ margin: '10px 0 2px' }}>Latest numbers</h5>
+                  <p className="small" style={{ margin: '2px 0' }}>
+                    {o.latestWeight
+                      ? `Weight: ${o.latestWeight.value} lb on ${new Date(o.latestWeight.date).toLocaleDateString()}${o.latestWeight.change === null ? '' : o.latestWeight.change === 0 ? ' (same as last weigh-in)' : ` (${o.latestWeight.change > 0 ? '+' : ''}${o.latestWeight.change} lb since the last weigh-in)`}`
+                      : 'Weight: no weigh-in yet.'}
+                  </p>
+                  <p className="small" style={{ margin: '2px 0' }}>
+                    {o.latestBody.length === 0
+                      ? 'Body measurements: none logged yet.'
+                      : `Body measurements: ${o.latestBody.map((b) => `${b.label} ${b.value} in`).join(', ')}.`}
+                  </p>
+                  <h5 style={{ margin: '10px 0 2px' }}>Personal records</h5>
+                  {o.prs.length === 0 ? (
+                    <p className="small muted">No personal records yet.</p>
+                  ) : (
+                    <>
+                      {o.prs.slice(0, 8).map((p, i) => (
+                        <p key={`${p.exercise}-${p.date}-${i}`} className="small" style={{ margin: '2px 0' }}>{p.exercise}: {p.weight} lb x {p.reps} on {new Date(p.date).toLocaleDateString()}</p>
+                      ))}
+                      {o.prs.length > 8 && <p className="small muted">And {o.prs.length - 8} more.</p>}
+                    </>
+                  )}
+                  <h5 style={{ margin: '10px 0 2px' }}>Assessment and retests</h5>
+                  <p className="small" style={{ margin: '2px 0' }}>{assessmentLine}</p>
+                  <p className="small" style={{ margin: '2px 0' }}>
+                    Balance at assessment: {o.balanceBaseline ? `${o.balanceBaseline.left}s left, ${o.balanceBaseline.right}s right` : 'not recorded'}
+                    {o.latestBalance ? ` · Latest balance test: ${o.latestBalance.left}s left, ${o.latestBalance.right}s right on ${new Date(o.latestBalance.date).toLocaleDateString()}` : ' · No balance test logged yet'}
+                    {` · Best hold so far: ${o.bestBalance}s.`}
+                  </p>
+                  {o.retests.length === 0 ? (
+                    <p className="small muted">No retests yet.</p>
+                  ) : (
+                    o.retests.map((r) => (
+                      <p key={`${r.week}-${r.date}`} className="small" style={{ margin: '2px 0' }}>
+                        {r.week === 52 ? 'Review' : `Week ${r.week}`} retest, {new Date(r.date).toLocaleDateString()}: {retestWord(r.status)}. Balance {r.balanceLeft}s left, {r.balanceRight}s right. Client {r.clean ? 'said clean' : 'did not say clean'}.
+                      </p>
+                    ))
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+
           <div className="card">
             <h4 style={{ margin: '0 0 4px' }}>Change this client's check-ins</h4>
             <p className="small muted">Daily check-in is in the app, where the client completes their tasks. Live video calls are 30 minutes each, at most once a week. Pick 1, 2, 3, or 4 a month.</p>

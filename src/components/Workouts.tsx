@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ctx } from '../App';
-import { WORKOUTS, PPL_WORKOUTS, UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, weeklyVolumeDetailForSplit, LEG_SUBGROUPS, filterGroupForExercise, exerciseNeeds, daysForTime, splitForDays, TRAINING_STYLES, CES_TEMPLATES, CES_TEMPLATE_VIDEOS, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, resolveSwapName, findExerciseByName, CLASS_WORKOUT_FOCUS, applyClassFocus, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, trackRepRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, workoutSplitLine } from '../lib/data';
+import { WORKOUTS, PPL_WORKOUTS, UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, weeklyVolumeDetailForSplit, LEG_SUBGROUPS, filterGroupForExercise, exerciseNeeds, daysForTime, splitForDays, TRAINING_STYLES, CES_TEMPLATES, CES_TEMPLATE_VIDEOS, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, resolveSwapName, findExerciseByName, CLASS_WORKOUT_FOCUS, applyClassFocus, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, trackRepRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, workoutSplitLine, phaseMaxSets } from '../lib/data';
 import type { TrainingStyle, FilterGroup } from '../lib/data';
 import type { ExerciseFeedback } from '../lib/store';
-import { phaseForDoc, hasFullAccess, metCompanionIds, lastTimeFor, awardBadges, currentWeekForDoc, hasCleanApprovedRetest, hasCleanApprovedRetestWeek, assessmentApproved, assessmentPending, volumeTierForDoc, volumeSetsFor, latestWorkoutDate, lastSplitIndex, latestWorkoutSplitGroups, clampWorkoutDate, workoutDateIso, workoutDateRange, todayDayKey, yesterdayDayKey, localDayKeyOf } from '../lib/store';
+import { phaseForDoc, hasFullAccess, metCompanionIds, lastTimeFor, awardBadges, currentWeekForDoc, hasCleanApprovedRetest, hasCleanApprovedRetestWeek, assessmentApproved, assessmentPending, volumeTierForDoc, volumeSetsFor, latestWorkout, latestWorkoutDate, lastSplitIndex, latestWorkoutSplitGroups, clampWorkoutDate, workoutDateIso, workoutDateRange, todayDayKey, yesterdayDayKey, localDayKeyOf } from '../lib/store';
 import { cardioThisWeek, retestDue } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
 import BackToTop from './BackToTop';
@@ -156,8 +156,13 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const daysPerWeek = doc.trainingDays || 3;
   // At 4 days and up the saved split pick wins (Upper / Lower, Push /
   // Pull / Legs, or Short). Below 4 days it is always Full-body.
-  const style: TrainingStyle = daysPerWeek >= 4 ? (doc.trainingStyle || 'full-body') : 'full-body';
-  const split = splitForDays(daysPerWeek, phase, style);
+  // Short has no blocks at Phase 4 and 5 (the 3 to 5 minute rests on
+  // main lifts turn a short block into a full session), so a saved
+  // Short pick reads as Push / Pull / Legs there, here and everywhere
+  // below that reads `style`.
+  const savedStyle: TrainingStyle = daysPerWeek >= 4 ? (doc.trainingStyle || 'full-body') : 'full-body';
+  const style: TrainingStyle = savedStyle === 'short' && phase >= 4 ? 'ppl' : savedStyle;
+  const split = splitForDays(daysPerWeek, phase, style, doc.sessionMinutes || 30);
   // Latest workout by DATE, not insertion order: a backdated workout
   // logged later must not rewind the split rotation. A custom workout
   // counts too: its biggest group picks up the rotation where it left
@@ -171,12 +176,16 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   // Rest is per muscle group, not per day: on a Push / Pull / Legs week,
   // training a different muscle group the day after is fine, because
   // that muscle rested. Only the same group twice in a row needs a rest
-  // day. Short sessions are a light dose, so they never force a rest day
-  // (if you are sore or tired, take the day off anyway).
+  // day. Short sessions are a light dose, but Block 1 and Block 2 both
+  // work the legs, so a block day after a block day is a rest day too:
+  // the latest workout was a short block and the next planned day is
+  // also a short block.
   const isRestDay = style === 'ppl' || style === 'upper-lower'
     ? trainedYesterday && lastGroups.includes(planned.group || '')
     : style === 'short'
-      ? false
+      ? trainedYesterday
+        && String(latestWorkout(doc)?.workoutId || '').startsWith('track-block-')
+        && planned.workoutId.startsWith('track-block-')
       : trainedYesterday;
 
   // Attention badges (Derek, Nov 28, 2026): Best for you today and
@@ -704,7 +713,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const playerStep = weekStepFor(playerWeekInCycle);
     const playerDeload = isDeloadWeek(currentWeekForDoc(doc));
     const isMainLift = MAIN_LIFT_IDS.includes(focused.exercise.id);
-    const steppedSets = focused.exercise.sets + (isMainLift ? playerStep.setsDelta : 0);
+    // Week 3 adds 1 set on main lifts, capped at the top of the Phase
+    // set range, so a Phase 1 main lift never runs 4 sets.
+    const steppedSets = Math.min(focused.exercise.sets + (isMainLift ? playerStep.setsDelta : 0), phaseMaxSets(active.phase));
     const steppedReps = isMainLift ? addReps(focused.exercise.reps, playerStep.repsDelta) : focused.exercise.reps;
     const volSets = volumeSetsFor(steppedSets, vol.tier);
     // A shortened Best pick drops 1 more set on each move, on top of
@@ -818,7 +829,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         {step === 0 && (
           <div className="card gold-frame">
             <h3>Warm up first</h3>
-            <p>Warm up first. 5 minutes easy movement, then 1 light set of your first move. Then start your working sets.</p>
+            <p>Warm up first. {active.minutes < 30 ? 2 : 5} minutes easy movement, then 1 light set of your first move. Then start your working sets.</p>
             <p className="small">First move: {warmupFirstName}. Use a light weight you could lift for 3 more reps.</p>
             {warmupDone ? (
               <p className="small ok" style={{ margin: 0 }}>Warm-up done.</p>
@@ -1010,7 +1021,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               <>
                 <div className="card gold-frame" style={{ marginTop: 12 }}>
                   <h3>Cool down</h3>
-                  <p>5 minutes easy walk plus 2 minutes stretching the tightest area.</p>
+                  <p>{active.minutes < 30 ? 2 : 5} minutes easy walk and stretching the tightest area.</p>
                   {cooldownDone ? (
                     <p className="small ok" style={{ margin: 0 }}>Cool-down done.</p>
                   ) : (
@@ -1270,10 +1281,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           <p><strong>Tomorrow is an active rest day.</strong> You trained today. Tomorrow, walk, stretch, and do your 2-minute balance hold. No strength workout tomorrow.</p>
         )}
         {!isRestDay && trainedToday && style !== 'full-body' && (
-          <p><strong>Tomorrow is {planned.name} in your split.</strong> {style === 'ppl' ? 'A different muscle group, so yesterday’s muscles keep resting.' : 'A short 15-minute session. If you are sore or tired, take the day off instead.'}</p>
+          <p><strong>Tomorrow is {planned.name} in your split.</strong> {style === 'ppl' ? 'A different muscle group, so yesterday’s muscles keep resting.' : 'A short session. If you are sore or tired, take the day off instead.'}</p>
         )}
         {!isRestDay && !trainedToday && trainedYesterday && style !== 'full-body' && (
-          <p><strong>Today is {planned.name}.</strong> A different muscle group from yesterday, so yesterday’s muscles keep resting. {style === 'short' ? 'A short 15-minute session. If you are sore or tired, take the day off instead.' : ''}</p>
+          <p><strong>Today is {planned.name}.</strong> A different muscle group from yesterday, so yesterday’s muscles keep resting. {style === 'short' ? 'A short session. If you are sore or tired, take the day off instead.' : ''}</p>
         )}
         {!trainedYesterday && !trainedToday && (
           <p>Rest days are active days. On a rest day, walk, stretch, and do your 2-minute balance hold. Take 1 to 2 rest days between strength days.</p>
@@ -1463,7 +1474,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       <div className="card">
         <h3>Fit the workout to your time</h3>
         <p>Shorter workouts need more days: at {timeMin === 45 ? '45 or more' : timeMin} minutes, train {daysNeeded} days a week to hit your Phase {phase} weekly sets ({weeklySets} per muscle). {style === 'ppl' ? 'Push, Pull, and Legs work different muscles, so each muscle gets 2 to 3 days off before its next session.' : style === 'short' ? 'Short sessions are short daily sessions, not full strength sessions, so they do not add heavy volume every day.' : 'Full-body days work the same muscles each day, so take 1 to 2 rest days between strength days.'}</p>
-        <p className="small muted">15 minutes: 4 days a week. 30 minutes: 3 days a week. 45 or more minutes: {phase >= 3 ? '3' : '2'} days a week. 60 minutes: same as 45 or more, {phase >= 3 ? '3' : '2'} days a week. Take 1 to 2 rest days between strength days.</p>
+        <p className="small muted">15 minutes: 5 or 6 days a week (short sessions). 30 minutes: 3 days a week. 45 or more minutes: {phase >= 3 ? '3' : '2'} days a week. 60 minutes: same as 45 or more, {phase >= 3 ? '3' : '2'} days a week. Take 1 to 2 rest days between strength days.</p>
       </div>
 
       <div className="card">
@@ -1500,32 +1511,68 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         </summary>
         <p className="small">How many days a week do you train?</p>
         <div className="row">
-          {[2, 3, 4, 5, 6].map((d) => (
-            <button
-              key={d}
-              onClick={() => update((doc2) => {
-                doc2.trainingDays = d;
-                // Full-body and Upper / Lower are not offered at 6 days a
-                // week, so a client on either who picks 6 days moves to
-                // Push / Pull / Legs. Push / Pull / Legs and Short are not
-                // offered at 4 days, so picking 4 days moves back to
-                // Full-body.
-                const cur = doc2.trainingStyle || 'full-body';
-                if (d === 6 && (cur === 'full-body' || cur === 'upper-lower')) doc2.trainingStyle = 'ppl';
-                if (d === 4 && (cur === 'ppl' || cur === 'short')) doc2.trainingStyle = 'full-body';
-                if (d <= 3) doc2.trainingStyle = 'full-body';
-              })}
-              style={(doc.trainingDays || 3) === d ? { background: '#124571', color: '#fff' } : {}}
-            >
-              {d} days
-            </button>
-          ))}
+          {[2, 3, 4, 5, 6].map((d) => {
+            // At Phase 3 and up, 2 days a week cannot reach the weekly
+            // sets, so it is not offered.
+            const disabled = d === 2 && phase >= 3;
+            return (
+              <button
+                key={d}
+                disabled={disabled}
+                onClick={() => update((doc2) => {
+                  doc2.trainingDays = d;
+                  // Picking 2 days needs a longer session to hit the
+                  // weekly sets: 30 minutes is not enough there.
+                  if (d === 2 && doc2.sessionMinutes === 30) doc2.sessionMinutes = 45;
+                  // Full-body and Upper / Lower are not offered at 6 days a
+                  // week, so a client on either who picks 6 days moves to
+                  // Push / Pull / Legs. Push / Pull / Legs and Short are not
+                  // offered at 4 days, so picking 4 days moves back to
+                  // Full-body.
+                  const cur = doc2.trainingStyle || 'full-body';
+                  if (d === 6 && (cur === 'full-body' || cur === 'upper-lower')) doc2.trainingStyle = 'ppl';
+                  if (d === 4 && (cur === 'ppl' || cur === 'short')) doc2.trainingStyle = 'full-body';
+                  if (d <= 3) doc2.trainingStyle = 'full-body';
+                })}
+                style={(doc.trainingDays || 3) === d ? { background: '#124571', color: '#fff' } : {}}
+              >
+                {d} days
+              </button>
+            );
+          })}
         </div>
+        {phase >= 3 && <p className="small muted">At Phase 3 and up, 2 days a week is not enough to hit your weekly sets. 3 days is the minimum.</p>}
+        {(doc.trainingDays || 3) <= 3 && (
+          <div>
+            <p className="small">How long is each session?</p>
+            <div className="row">
+              {([30, 45, 60] as const).map((m) => {
+                // 30 minutes at 2 days a week cannot reach the weekly
+                // sets, so it is not offered there.
+                const disabled = m === 30 && (doc.trainingDays || 3) === 2;
+                return (
+                  <button
+                    key={m}
+                    disabled={disabled}
+                    onClick={() => update((doc2) => { doc2.sessionMinutes = m; })}
+                    style={(doc.sessionMinutes || 30) === m ? { background: '#124571', color: '#fff' } : {}}
+                  >
+                    {m} minutes
+                  </button>
+                );
+              })}
+            </div>
+            {(doc.trainingDays || 3) === 2 && <p className="small muted">30 minutes is not enough at 2 days a week to hit your weekly sets. Pick 45 or 60 minutes.</p>}
+          </div>
+        )}
         {(doc.trainingDays || 3) >= 4 && (
           <div>
             <p className="small">How do you want to train {doc.trainingDays} days a week?</p>
             <div className="row">
               {TRAINING_STYLES.filter((s) => {
+                // Short has no blocks at Phase 4 and 5, so it is not
+                // offered there.
+                if (phase >= 4 && s.id === 'short') return false;
                 const d = doc.trainingDays || 3;
                 if (d === 4) return s.id === 'full-body' || s.id === 'upper-lower';
                 if (d === 5) return true;
@@ -1535,7 +1582,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                   key={s.id}
                   onClick={() => {
                     update((doc2) => { doc2.trainingStyle = s.id; });
-                    toast(`${s.name} picked. ${s.id === 'ppl' || s.id === 'upper-lower' ? 'Each muscle rests 2 to 3 days between sessions.' : s.id === 'short' ? '15 minutes a day, 5 or 6 days a week. Shorter workouts mean more days a week.' : 'Take 1 to 2 rest days between strength days.'}`);
+                    toast(`${s.name} picked. ${s.id === 'ppl' || s.id === 'upper-lower' ? 'Each muscle rests 2 to 3 days between sessions.' : s.id === 'short' ? '15 to 25 minutes a day, 5 or 6 days a week. Shorter workouts mean more days a week.' : 'Take 1 to 2 rest days between strength days.'}`);
                   }}
                   style={style === s.id ? { background: '#124571', color: '#fff' } : {}}
                 >
@@ -1558,7 +1605,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             </p>
           );
         })}
-        <p className="small muted">{style === 'ppl' ? 'Each muscle rests 2 to 3 days between its sessions. Day 7 is a full rest day.' : style === 'short' ? 'Small daily session, 5 or 6 days a week. Shorter workouts mean more days a week. Day 7 is a full rest day. If you are sore or tired, take the day off instead.' : 'Take 1 to 2 rest days between strength days. The other days are active rest days.'}</p>
+        <p className="small muted">{style === 'ppl' ? 'Each muscle rests 2 to 3 days between its sessions. Day 7 is a full rest day.' : style === 'short' ? 'Small daily session, 5 or 6 days a week. A rest day sits between block days, so your legs rest before the next block. Day 7 is a full rest day.' : 'Take 1 to 2 rest days between strength days. The other days are active rest days.'}</p>
       </details>
 
       <details className="card">

@@ -187,6 +187,7 @@ export interface ProfileDoc {
   checkinMode: 'text' | 'live-call';
   trainingDays: number;
   trainingStyle: TrainingStyle;
+  sessionMinutes: 30 | 45 | 60;
   dislikedExercises: string[];
   hurtExercises: string[];
   exerciseFeedback: ExerciseFeedback[];
@@ -280,6 +281,7 @@ export function defaultProfile(email = '', displayName = ''): ProfileDoc {
     checkinMode: 'text',
     trainingDays: 3,
     trainingStyle: 'full-body',
+    sessionMinutes: 30,
     dislikedExercises: [],
     hurtExercises: [],
     exerciseFeedback: [],
@@ -463,6 +465,7 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
   if (typeof out.communityOptIn !== 'boolean') out.communityOptIn = false;
   if (typeof out.streakDays !== 'number') out.streakDays = 0;
   if (typeof out.trainingDays !== 'number') out.trainingDays = 3;
+  if (out.sessionMinutes !== 30 && out.sessionMinutes !== 45 && out.sessionMinutes !== 60) out.sessionMinutes = 30;
   if (typeof out.doctorCleared !== 'boolean') out.doctorCleared = false;
   if (typeof out.reducedMotion !== 'boolean') out.reducedMotion = false;
   if (out.trainingStyle !== 'full-body' && out.trainingStyle !== 'ppl' && out.trainingStyle !== 'short' && out.trainingStyle !== 'upper-lower') out.trainingStyle = 'full-body';

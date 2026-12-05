@@ -58,17 +58,24 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           // At 4 to 6 days the next workout is the next day in the
           // client's own split (Push, Pull, Legs, Upper / Lower, or the
           // next short session), not a mix of full-body and split days.
+          // Short has no blocks at Phase 4 and 5, so a saved Short
+          // pick reads as Push / Pull / Legs there.
           const style: TrainingStyle = doc.trainingStyle || 'ppl';
-          const split = splitForDays(doc.trainingDays || 3, phase, style);
+          const effStyle: TrainingStyle = style === 'short' && phase >= 4 ? 'ppl' : style;
+          const split = splitForDays(doc.trainingDays || 3, phase, effStyle, doc.sessionMinutes || 30);
           // A custom workout counts too: its biggest group picks up the
           // rotation, so a custom legs day is followed by push, not legs.
-          const idx = lastSplitIndex(doc, split.days, style);
+          const idx = lastSplitIndex(doc, split.days, effStyle);
           const next = split.days[(idx + 1) % split.days.length];
           return WORKOUTS.find((w) => w.id === next.workoutId)
             || (next.workoutId === 'core-balance-mobility' ? CORE_BALANCE_WORKOUT : undefined)
             || phaseWorkouts[(lastIdx + 1) % Math.max(1, phaseWorkouts.length)];
         })()
-        : phaseWorkouts[(lastIdx + 1) % Math.max(1, phaseWorkouts.length)] || WORKOUTS.find((w) => w.phase === phase);
+        : (doc.sessionMinutes === 45 || doc.sessionMinutes === 60)
+          // A 45 or 60 minute session uses that one workout every
+          // day, not the A/B rotation.
+          ? WORKOUTS.find((w) => w.id === `p${phase}-${doc.sessionMinutes}`) || phaseWorkouts[(lastIdx + 1) % Math.max(1, phaseWorkouts.length)]
+          : phaseWorkouts[(lastIdx + 1) % Math.max(1, phaseWorkouts.length)] || WORKOUTS.find((w) => w.phase === phase);
   const unfinished = doc.sessions;
   const week12Done = hasApprovedRetest(doc, 12);
   // Where you are in this stretch, and results so far, not

@@ -308,7 +308,9 @@ export async function coachLogout() {
   }
 }
 export async function coachClients() {
-  return req<{ clients: { id: string; email: string; displayName: string; data: ProfileDoc; updatedAt: string }[] }>(
+  // The server returns the profile under `profile`; older rows may
+  // carry it under `data`. Coach accepts either, see Coach.tsx.
+  return req<{ clients: { id: string; email: string; displayName: string; data?: ProfileDoc; profile?: ProfileDoc; updatedAt: string }[] }>(
     '/api/coach/clients',
   );
 }
