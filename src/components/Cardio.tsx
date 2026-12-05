@@ -131,7 +131,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
           <li><strong>Boredom.</strong> Change the activity, not the plan. Walk somewhere different, cycle instead of walking, or walk with someone. Music or a podcast helps, the minutes still count.</li>
           <li><strong>Knees or joints hurt.</strong> Pick low impact options like walking, easy cycling, or swimming. Go easy enough to talk. Stop if you feel sharp, new, or worsening pain, and tell Derek in a check-in.</li>
           <li><strong>Not seeing progress.</strong> Cardio fitness builds slowly, over weeks, not days. Keep the weekly total steady and strength first. If the total keeps slipping, tell Derek in a check-in and he can adjust the plan.</li>
-          <li><strong>HIIT feels too hard.</strong> You do not need HIIT. Zone 2 walking counts toward the same total. If you want HIIT later, start with one short session a week, 1 to 2 times a week at most, and build up slowly.</li>
+          <li><strong>HIIT feels too hard.</strong> You do not need HIIT. Zone 2 walking counts toward the same total. If you want HIIT later, start with one short session, 1 to 2 times a week at most, and build up slowly.</li>
           <li><strong>Bad weather, or no equipment.</strong> Walk indoors, use stairs, or march in place at home. Ten minutes still counts, and a short walk beats skipping the day.</li>
         </ul>
       </details>

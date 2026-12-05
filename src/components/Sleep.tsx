@@ -201,11 +201,11 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
         <summary>Common issues, and what helps</summary>
         <ul>
           <li><strong>Cannot fall asleep.</strong> Keep the same bedtime and wake time every day, even on rest days. Wind down before bed, dim the lights, and keep the room dark and cool.</li>
-          <li><strong>Waking in the night.</strong> Do not watch the clock, it only makes it worse. Keep the lights low, lie back down, and give sleep another try. If it keeps happening most nights, tell Derek in a check-in.</li>
+          <li><strong>Waking in the night.</strong> Do not watch the clock. It only makes it worse. Keep the lights low, lie back down, and give sleep another try. If it keeps happening most nights, tell Derek in a check-in.</li>
           <li><strong>Early mornings or shift work.</strong> Keep the same sleep window when you can, even if it is not at night. A short nap early in the day can help, but a long late nap makes the next night harder.</li>
           <li><strong>Caffeine late in the day.</strong> Keep caffeine to the morning and early afternoon. An afternoon coffee can still be keeping you up at bedtime, even if you feel fine after it.</li>
           <li><strong>Screens late at night.</strong> Put the phone down 30 minutes before bed and charge it outside the bedroom if you can. A book or stretching winds you down better than scrolling.</li>
-          <li><strong>Snoring, or waking up tired.</strong> If you snore heavily and wake up tired most mornings, tell Derek in a check-in. He can point you to the right next step.</li>
+          <li><strong>Snoring or waking up tired.</strong> If you snore heavily and wake up tired most mornings, tell Derek in a check-in. He can point you to the right next step.</li>
         </ul>
       </details>
     </div>

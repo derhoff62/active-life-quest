@@ -254,9 +254,9 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
         <summary>Common issues, and what helps</summary>
         <ul>
           <li><strong>Always hungry.</strong> Put protein at every meal, add fiber from fruit, veg, and whole grains, and drink water with meals. Eat slowly and stop at satisfied, about 80 percent full, not stuffed.</li>
-          <li><strong>Protein is hard to hit.</strong> A palm-sized portion at each meal gets most people close. Greek yogurt, cottage cheese, eggs, chicken, tuna, and beans all count. Tick each meal with protein in the card above.</li>
+          <li><strong>Protein is hard to hit.</strong> A palm-sized portion at each meal gets most people close. Greek yogurt, cottage cheese, eggs, chicken, tuna, and beans all count. Tick each meal with protein in the protein card in Health.</li>
           <li><strong>Eating out.</strong> Pick grilled, not fried, ask for sauce on the side, and drink water instead of a sugary drink. Take half home when the portion is big and stop at satisfied.</li>
-          <li><strong>Weekends undo the week.</strong> Keep one normal pattern: protein at each meal, water with meals, and one treat you enjoy instead of a whole day off plan. A normal weekend beats a perfect weekday and a lost weekend.</li>
+          <li><strong>Weekends undo the week.</strong> Keep one normal pattern: protein at each meal, water with meals, and one treat you enjoy instead of a whole day off plan. A normal weekend beats five perfect days followed by a lost weekend.</li>
           <li><strong>Cravings.</strong> Eat a real meal first, with protein in it. Most cravings fade after a proper meal and a glass of water. If a craving keeps coming back at the same time each day, that is the meal to fix first.</li>
           <li><strong>No time to cook.</strong> Keep easy protein ready: eggs, Greek yogurt, cottage cheese, canned tuna, rotisserie chicken, and frozen veg. A quick meal with protein beats skipping the meal.</li>
           <li><strong>The scale is not moving.</strong> Weight moves slowly and bounces day to day. Check your waist and how your clothes fit too, and keep going for a few weeks before judging it. If nothing is changing, tell Derek in a check-in. If you take medication or have a health condition, ask your doctor.</li>
