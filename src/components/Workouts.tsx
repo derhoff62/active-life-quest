@@ -100,7 +100,13 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     };
     const saved = doc.trainingStyle as TrainingStyle | undefined;
     if (!saved) return null;
-    return ALL_WORKOUTS.some((w) => w.phase === p && styleOf(w.id) === saved) ? saved : null;
+    // Crash fix (Dec 5, 2026): ALL_WORKOUTS is declared below this
+    // initializer, so referencing it here threw "Cannot access
+    // 'ALL_WORKOUTS' before initialization" and crashed Train on
+    // every load. Build the same list inline from the imported
+    // arrays instead; the useMemo below still owns the shared copy.
+    const all = [...WORKOUTS, ...PPL_WORKOUTS, ...UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT];
+    return all.some((w) => w.phase === p && styleOf(w.id) === saved) ? saved : null;
   });
   const timerRef = useRef<number | null>(null);
 
