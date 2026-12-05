@@ -642,13 +642,19 @@ export function applyRetestReview(doc: ProfileDoc, week: number, approved: boole
     }
     doc.xp += 20;
   }
+  // The balance baseline only moves once Derek has reviewed the
+  // retest: unreviewed numbers must never earn gear. A pending save
+  // leaves the old baseline alone (see Assessment.tsx).
+  const balL = Number((entry as { balanceLeftSec?: number }).balanceLeftSec || 0);
+  const balR = Number((entry as { balanceRightSec?: number }).balanceRightSec || 0);
+  if (balL > 0 || balR > 0) doc.balanceBaseline = { left: balL, right: balR };
   awardBadges(doc);
   return true;
 }
 
-/** Mana refills to full once a day. Call on save; harmless if already done today. */
+/** Mana refills to full once a day. Call on save; harmless if already done today. Local day, not UTC. */
 export function refillMana(doc: ProfileDoc): void {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDayKey();
   if (doc.manaLastRefill !== today) {
     doc.mana = 10;
     doc.manaLastRefill = today;
@@ -656,12 +662,14 @@ export function refillMana(doc: ProfileDoc): void {
 }
 
 /** True when the list has an entry dated today (local date). Used to stop
- * the same daily reward being earned over and over by tapping again. */
+ * the same daily reward being earned over and over by tapping again.
+ * Local day, like isTodayLocal: a 9 PM Pacific log is today, not
+ * tomorrow. Stored dates are UTC instants, so the raw slice would read
+ * tomorrow after about 4 PM Pacific. */
 export function loggedToday(entries: { date?: string }[] | undefined, kind?: string): boolean {
-  const today = new Date().toISOString().slice(0, 10);
   return (entries || []).some((e) => {
     if (kind && (e as { kind?: string }).kind !== kind) return false;
-    return String(e.date || '').slice(0, 10) === today;
+    return isTodayLocal(e.date);
   });
 }
 
@@ -1043,11 +1051,12 @@ export function volumeTierForDoc(doc: ProfileDoc): VolumeAdjustment {
   if (checkins.length === 0) return planned;
   const last = checkins[checkins.length - 1] as { date?: string; note?: string } | undefined;
   if (!last) return planned;
-  const lastDate = String(last.date || '').slice(0, 10);
-  const today = new Date().toISOString().slice(0, 10);
-  const yesterdayDate = new Date();
-  yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-  const yesterday = yesterdayDate.toISOString().slice(0, 10);
+  // Local days, not UTC: a check-in logged late evening Pacific is
+  // today, and yesterday is yesterday, on the device clock.
+  const lastD = new Date(String(last.date || ''));
+  const lastDate = Number.isNaN(lastD.getTime()) ? '' : localDayKey(lastD);
+  const today = todayDayKey();
+  const yesterday = yesterdayDayKey();
   if (lastDate !== today && lastDate !== yesterday) {
     return { ...planned, line: 'No check-in in the last day. Train as planned.' };
   }
@@ -1062,7 +1071,7 @@ export function volumeTierForDoc(doc: ProfileDoc): VolumeAdjustment {
   if (rec >= 50) {
     return { tier: 'ok', setsDrop: 1, dropAccessories: true, shortOnly: false, line: 'Recovery is a bit low today, so today is shortened by 1 set on the main lifts, with a shorter session.' };
   }
-  return { tier: 'bad', setsDrop: 2, dropAccessories: true, shortOnly: true, line: 'Recovery is low today, so today is shortened a lot. Do the short session, or a Zone 2 walk instead. No PR attempt today.' };
+  return { tier: 'bad', setsDrop: 2, dropAccessories: true, shortOnly: true, line: 'Recovery is low today, so today is shortened a lot. Do fewer sets on your workout, or a Zone 2 walk instead. No PR attempt today.' };
 }
 /** Sets to do for one move after the volume tier: ok drops 1 set,
  * bad drops 2, never below 1 set. Good, none, and pain change nothing
@@ -1093,33 +1102,45 @@ export function daysInMonthSet(entries: { date?: string }[] | undefined, year: n
 
 /** Current streak: consecutive days ending today or yesterday with a
  * workout or a check-in. Worked out from the dates, so it can never get
- * stuck at 0 the way the stored streakDays field did. */
+ * stuck at 0 the way the stored streakDays field did. Local days, not
+ * UTC: stored dates are UTC instants, so the raw slice would read
+ * tomorrow after about 4 PM Pacific. */
 export function streakDaysForDoc(doc: ProfileDoc): number {
   const days = new Set<string>();
-  for (const w of doc.workouts || []) days.add(String(w.date || '').slice(0, 10));
-  for (const c of doc.checkins || []) days.add(String(c.date || '').slice(0, 10));
+  for (const w of doc.workouts || []) days.add(localDayKeyOf(w.date));
+  for (const c of doc.checkins || []) days.add(localDayKeyOf(c.date));
   let streak = 0;
   const d = new Date();
   // A streak is still alive if the last active day was yesterday.
-  if (!days.has(d.toISOString().slice(0, 10))) d.setDate(d.getDate() - 1);
-  while (days.has(d.toISOString().slice(0, 10))) {
+  if (!days.has(localDayKey(d))) d.setDate(d.getDate() - 1);
+  while (days.has(localDayKey(d))) {
     streak += 1;
     d.setDate(d.getDate() - 1);
   }
   return streak;
 }
 
-/** Consecutive days of check-ins ending today or yesterday. */
+/** Consecutive days of check-ins ending today or yesterday. Local days,
+ * not UTC, same as streakDaysForDoc. */
 export function checkinStreakDays(doc: ProfileDoc): number {
-  const days = new Set((doc.checkins || []).map((c) => String(c.date || '').slice(0, 10)));
+  const days = new Set((doc.checkins || []).map((c) => localDayKeyOf(c.date)));
   let streak = 0;
   const d = new Date();
-  if (!days.has(d.toISOString().slice(0, 10))) d.setDate(d.getDate() - 1);
-  while (days.has(d.toISOString().slice(0, 10))) {
+  if (!days.has(localDayKey(d))) d.setDate(d.getDate() - 1);
+  while (days.has(localDayKey(d))) {
     streak += 1;
     d.setDate(d.getDate() - 1);
   }
   return streak;
+}
+
+/** Local day key (YYYY-MM-DD) of a stored date string, on the device
+ * clock. Stored dates are UTC instants, so slicing the raw string
+ * would read tomorrow after about 4 PM Pacific. */
+export function localDayKeyOf(date: string | undefined): string {
+  const d = new Date(String(date || ''));
+  if (Number.isNaN(d.getTime())) return '';
+  return localDayKey(d);
 }
 
 /** Last logged weight/reps for an exercise, from workout history.
@@ -1152,11 +1173,12 @@ export function earnedArmorIds(doc: ProfileDoc): string[] {
   const workouts = doc.workouts || [];
   const prs = doc.prs || [];
   const badges = doc.badges || [];
-  const checkins = doc.checkins || [];
   const cardioWeek = cardioCreditedSum(cardio, weekAgo);
   const bossesBeaten = Object.values(doc.bossHp || {}).filter((hp) => hp <= 0).length;
   const balanceBest = Math.max(doc.balanceBaseline?.left || 0, doc.balanceBaseline?.right || 0);
-  const checkinStreak = checkins.length;
+  // Consecutive days, not total count: "Check in 7 days in a row"
+  // means a real streak. Total check-ins used to earn it.
+  const checkinStreak = checkinStreakDays(doc);
   // Only Derek-approved CLEAN retests count for gear: a pending retest
   // has not been reviewed yet, and an approved retest the client did
   // not call clean never finishes the cycle, so neither earns anything.

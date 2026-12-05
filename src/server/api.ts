@@ -1468,15 +1468,71 @@ app.post("/api/coach/retest", async (c) => {
     for (const id of cesIds) cesStep[id] = Math.min((cesStep[id] || 0) + 1, 2);
     doc.cesStep = cesStep;
     doc.xp = Number(doc.xp || 0) + 20;
+  }
+  if (approved) {
+    // The balance baseline moves only on approve, never on a pending
+    // save (see applyRetestReview in lib/store.ts): unreviewed
+    // numbers must never earn gear.
+    const balL = Number(entry.balanceLeftSec || 0);
+    const balR = Number(entry.balanceRightSec || 0);
+    if (balL > 0 || balR > 0) doc.balanceBaseline = { left: balL, right: balR };
+    // Full badge set, mirroring awardBadges in lib/store.ts. The
+    // server state wins on reload, so it must award every badge the
+    // client would, not just the phase ones: badges earned by
+    // workouts, cardio, sleep, measurements, and check-in streaks
+    // are all re-checked here. The client also awards them when the
+    // triggering action happens and saves them with the profile.
     const badges = Array.isArray(doc.badges) ? (doc.badges as string[]) : [];
     const addBadge = (id: string) => { if (!badges.includes(id)) badges.push(id); };
-    if (nextPhase >= 2) addBadge("phase-1-finisher");
-    if (nextPhase >= 3) addBadge("phase-2-finisher");
-    if (week === 12) { addBadge("phase-3-finisher"); addBadge("cycle-1-finisher"); }
-    if (week === 24) addBadge("cycle-2-finisher");
-    if (week === 36) addBadge("cycle-3-finisher");
-    if (week === 48) addBadge("cycle-4-finisher");
-    if (week === 52) addBadge("year-finisher");
+    const hasClean = (w: number) => retests.some((r) => Number(r.week || 0) === w && r.status === "approved" && r.clean === true);
+    const phaseNow = Number(doc.phaseOverride || (doc.assessment as Record<string, unknown> | undefined)?.startingPhase || 1);
+    const workouts = Array.isArray(doc.workouts) ? (doc.workouts as Record<string, unknown>[]) : [];
+    const cardio = Array.isArray(doc.cardio) ? (doc.cardio as Record<string, unknown>[]) : [];
+    const prs = Array.isArray(doc.prs) ? (doc.prs as unknown[]) : [];
+    const sleep = Array.isArray(doc.sleep) ? (doc.sleep as unknown[]) : [];
+    const measurements = Array.isArray(doc.measurements) ? (doc.measurements as unknown[]) : [];
+    const checkins = Array.isArray(doc.checkins) ? (doc.checkins as Record<string, unknown>[]) : [];
+    const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const workoutsWeek = workouts.filter((w) => new Date(String(w.date || "")).getTime() >= weekAgo).length;
+    const cardioCredit = (e: Record<string, unknown>) => {
+      const mins = Number(e.minutes || 0);
+      if (!Number.isFinite(mins) || mins <= 0) return 0;
+      return e.zone === "HIIT" ? mins * 2 : mins;
+    };
+    const cardioWeek = cardio.filter((e) => new Date(String(e.date || "")).getTime() >= weekAgo).reduce((s, e) => s + cardioCredit(e), 0);
+    const cardioTotal = cardio.reduce((s, e) => s + cardioCredit(e), 0);
+    // Consecutive check-in days ending today or yesterday. The server
+    // has no client timezone, so UTC day keys here; the client awards
+    // the same badges on local days when the check-in happens.
+    const checkinDays = new Set(checkins.map((c) => String(c.date || "").slice(0, 10)));
+    const dayKey = (d: Date) => d.toISOString().slice(0, 10);
+    let streak = 0;
+    const day = new Date();
+    if (!checkinDays.has(dayKey(day))) day.setUTCDate(day.getUTCDate() - 1);
+    while (checkinDays.has(dayKey(day))) { streak += 1; day.setUTCDate(day.getUTCDate() - 1); }
+    const joinedMs = new Date(String(doc.joinedAt || Date.now())).getTime();
+    if (workouts.length >= 1 && Date.now() - joinedMs >= 7 * 24 * 60 * 60 * 1000) addBadge("week-1-finished");
+    if (workoutsWeek >= 3) addBadge("three-in-a-row");
+    if (workoutsWeek >= 2 && workoutsWeek >= Number(doc.trainingDays || 3)) addBadge("full-sequence-week");
+    if (workoutsWeek >= 2 && workoutsWeek <= 3) addBadge("two-to-three-strength");
+    if (cardioWeek >= 150) addBadge("150-club");
+    if (prs.length >= 1) addBadge("first-pr");
+    if (prs.length >= 5) addBadge("five-prs");
+    if (prs.length >= 10) addBadge("ten-prs");
+    if (phaseNow >= 2) addBadge("phase-1-finisher");
+    if (phaseNow >= 3) addBadge("phase-2-finisher");
+    if (hasClean(12)) { addBadge("phase-3-finisher"); addBadge("cycle-1-finisher"); }
+    if (hasClean(24)) addBadge("cycle-2-finisher");
+    if (hasClean(36)) addBadge("cycle-3-finisher");
+    if (hasClean(48)) addBadge("cycle-4-finisher");
+    if (hasClean(52)) addBadge("year-finisher");
+    if (workouts.length >= 25) addBadge("twenty-five-workouts");
+    if (workouts.length >= 50) addBadge("fifty-workouts");
+    if (streak >= 14) addBadge("two-week-checkin");
+    if (streak >= 3) addBadge("three-day-checkin");
+    if (cardioTotal >= 1000) addBadge("cardio-1000");
+    if (sleep.length >= 30) addBadge("sleep-30");
+    if (measurements.length >= 6) addBadge("measurement-tracker");
     const assessment = (doc.assessment || {}) as Record<string, unknown>;
     const baseBest = Math.max(Number(assessment.balanceLeftSec || 0), Number(assessment.balanceRightSec || 0));
     const retestBest = Math.max(0, ...retests.filter((r) => r.status === "approved").map((r) => Math.max(Number(r.balanceLeftSec || 0), Number(r.balanceRightSec || 0))));

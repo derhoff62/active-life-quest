@@ -6,7 +6,7 @@
 // logged, not from the slider positions.
 import { useState } from 'react';
 import type { Ctx } from '../App';
-import { metCompanionIds, loggedToday, recoveryScore, lastLoggedLabel } from '../lib/store';
+import { metCompanionIds, loggedToday, recoveryScore, lastLoggedLabel, awardBadges } from '../lib/store';
 import { sleepIsCoreForGoal } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
 import { metricSeries, TrendChart } from './Metrics';
@@ -103,6 +103,8 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
       d.sleep.push({ id: `s${Date.now()}`, date: new Date().toISOString(), hours: sleepH });
       d.xp += met.has('mara') ? 10 : 5;
       d.mana = Math.min(10, d.mana + 1);
+      // Badges fire when the sleep is logged, not on the next workout.
+      awardBadges(d);
     });
     setSleepMsg(`Sleep logged. ${xpText}, and +1 mana for resting well.`);
     toast(`Sleep logged. ${fb.short} ${xpText}`);

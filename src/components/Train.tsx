@@ -3,7 +3,8 @@ import Assessment from './Assessment';
 import Workouts from './Workouts';
 import AttentionBadge from './AttentionBadge';
 import GuardianAvatar from './GuardianAvatar';
-import { assessmentPending, levelForXp, titleForLevel } from '../lib/store';
+import { assessmentPending, levelForXp, phaseForDoc, titleForLevel } from '../lib/store';
+import { PHASES } from '../lib/data';
 import { autoMood } from '../lib/mood';
 import { nextRetestDueWeek } from '../lib/badges';
 
@@ -19,6 +20,9 @@ export default function Train({ ctx }: { ctx: Ctx }) {
   const level = levelForXp(doc.xp);
   const retestDue = nextRetestDueWeek(doc) !== null;
   const needsAssessment = !doc.assessmentDone || assessmentPending(doc) || retestDue;
+  const phase = phaseForDoc(doc);
+  const phaseName = PHASES.find((p) => p.phase === phase)?.name || '';
+  const goalLabel = doc.goals[0]?.label || doc.mainGoal || 'No goal set yet';
   return (
     <div>
       {/* Avatar visible (Derek, Dec 1, 2026): the guardian stays
@@ -30,6 +34,8 @@ export default function Train({ ctx }: { ctx: Ctx }) {
           {doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level {level} {titleForLevel(level)} · {doc.xp} XP
         </p>
       </div>
+      <p className="small" style={{ textAlign: 'center' }}>Your goal: <strong>{goalLabel}</strong> · Phase {phase}{phaseName ? ` (${phaseName})` : ''}</p>
+      <p className="small muted" style={{ textAlign: 'center' }}>A phase is one step in your training plan. Each step builds on the last, and a retest checks your movement before you move up.</p>
       <Workouts ctx={ctx} />
       <details className="card" id="assessment-retests">
         <summary>

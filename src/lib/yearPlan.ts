@@ -153,7 +153,7 @@ export function nextRetestLabel(week: number | null): string {
 
 export function nextBossLabel(week: number | null): string {
   if (week === null) return 'All boss rounds beaten.';
-  if (week === 52) return 'Next boss round: a review round.';
+  if (week === 52) return 'Next boss round: the review retest.';
   return `Next boss round: Week ${week}.`;
 }
 

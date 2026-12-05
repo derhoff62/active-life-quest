@@ -283,9 +283,10 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
               const nextPhase = retestNextPhase(doc, retestWeek);
               update((d) => {
                 d.retests.push({ week: retestWeek, date: new Date().toISOString(), clean: retestClean, balanceLeftSec: Number(retestBalL) || 0, balanceRightSec: Number(retestBalR) || 0, status: 'pending' } as never);
-                if (Number(retestBalL) || Number(retestBalR)) {
-                  d.balanceBaseline = { left: Number(retestBalL) || 0, right: Number(retestBalR) || 0 };
-                }
+                // The balance baseline does NOT move here: the retest
+                // is still pending. It only moves when Derek approves
+                // it (applyRetestReview), so unreviewed numbers never
+                // earn gear.
               });
               setRetestMsg(`Retest saved. Derek will review your movement before your phase moves. If he approves it as clean, you move to Phase ${nextPhase} and earn +20 XP.`);
               toast('Retest saved. Waiting for Derek to review it.');
@@ -462,9 +463,9 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
           </select>
           <label>How long have you trained?</label>
           <select value={years} onChange={(e) => setYears(e.target.value as never)}>
-            <option value="under1">Less than 1</option>
-            <option value="1to3">1 to 3</option>
-            <option value="over3">More than 3</option>
+            <option value="under1">Less than 1 year</option>
+            <option value="1to3">1 to 3 years</option>
+            <option value="over3">More than 3 years</option>
           </select>
           <label>What do you want to focus on? (1 = not a focus, 5 = a big focus)</label>
           {FOCUS_AREAS.map((f) => (

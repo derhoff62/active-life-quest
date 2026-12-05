@@ -75,6 +75,22 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
     }
   }, [unlocked]);
 
+  // After a server-side review, reload the client list from the
+  // server so the server state wins at once: the in-memory patch used
+  // to be the only copy of the review, and a reload threw it away
+  // (the server only awarded some of the badges). Local mode keeps
+  // the patch, since there is no server to reload from.
+  async function reloadClients(selectedId: string) {
+    if (api.getMode() !== 'server') return;
+    try {
+      const r = await api.coachClients();
+      const rows = r.clients.map((c) => ({ ...c, data: normalizeProfile(c.data) }));
+      setClients(rows);
+      const row = rows.find((cl) => cl.id === selectedId);
+      if (row) setSelected(row);
+    } catch { /* Keep the current view; the server already saved the review. */ }
+  }
+
   async function unlock() {
     setError('');
     if (api.getMode() === 'local') {
@@ -569,11 +585,16 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                       onClick={() => withBusy(`retest-${w}`, async () => {
                         try {
                           const clean = (r as { clean?: boolean }).clean === true;
-                          if (api.getMode() === 'server') await api.coachReviewRetest(selected.id, w, true);
-                          if (api.getMode() === 'local') update((d) => { applyRetestReview(d, w, true); });
-                          const patch = (d: ProfileDoc) => { const next = JSON.parse(JSON.stringify(d)) as ProfileDoc; applyRetestReview(next, w, true); return next; };
-                          setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
-                          setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
+                          const id = selected.id;
+                          if (api.getMode() === 'server') {
+                            await api.coachReviewRetest(id, w, true);
+                            await reloadClients(id);
+                          } else {
+                            update((d) => { applyRetestReview(d, w, true); });
+                            const patch = (d: ProfileDoc) => { const next = JSON.parse(JSON.stringify(d)) as ProfileDoc; applyRetestReview(next, w, true); return next; };
+                            setClients((prev) => prev.map((cl) => (cl.id === id ? { ...cl, data: patch(cl.data) } : cl)));
+                            setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
+                          }
                           setRetestMsg(clean ? `${weekLabel(w)} retest approved. Client moves to Phase ${retestNextPhase(selected.data, w)}. +20 XP.` : `${weekLabel(w)} retest approved. Client did not say clean, so the phase stays put.`);
                           toast('Retest approved.');
                         } catch { setRetestMsg('That could not be saved. Try again.'); }
@@ -585,11 +606,16 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                       disabled={busy === `retest-${w}`}
                       onClick={() => withBusy(`retest-${w}`, async () => {
                         try {
-                          if (api.getMode() === 'server') await api.coachReviewRetest(selected.id, w, false);
-                          if (api.getMode() === 'local') update((d) => { applyRetestReview(d, w, false); });
-                          const patch = (d: ProfileDoc) => { const next = JSON.parse(JSON.stringify(d)) as ProfileDoc; applyRetestReview(next, w, false); return next; };
-                          setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
-                          setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
+                          const id = selected.id;
+                          if (api.getMode() === 'server') {
+                            await api.coachReviewRetest(id, w, false);
+                            await reloadClients(id);
+                          } else {
+                            update((d) => { applyRetestReview(d, w, false); });
+                            const patch = (d: ProfileDoc) => { const next = JSON.parse(JSON.stringify(d)) as ProfileDoc; applyRetestReview(next, w, false); return next; };
+                            setClients((prev) => prev.map((cl) => (cl.id === id ? { ...cl, data: patch(cl.data) } : cl)));
+                            setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
+                          }
                           setRetestMsg(`${weekLabel(w)} retest marked not yet. Client stays in their phase until the next retest.`);
                           toast('Retest marked not yet.');
                         } catch { setRetestMsg('That could not be saved. Try again.'); }

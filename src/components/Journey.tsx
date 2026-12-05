@@ -118,7 +118,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
           </div>
           <p className="small" style={{ margin: '4px 0 0' }}>
             {locked
-              ? `${r.maxHp} HP · Locked until your Week ${r.week - 4} retest.`
+              ? `${r.maxHp} HP · Locked until Phase ${r.unlockPhase}.`
               : hp <= 0
                 ? 'Beaten. You move on to the next land.'
                 : `${hp} of ${r.maxHp} HP`}
@@ -199,7 +199,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
       <div className="card">
         <p><strong>Next: {nextRetestLabel(journeyNextRetest)} {nextBossLabel(journeyNextBoss)}</strong></p>
         <JourneyMap currentWeek={currentWeekForDoc(doc)} met={met} bossHp={doc.bossHp || {}} />
-        <p className="small muted">Boss rounds at Weeks 4, 8, and 12 of every cycle, plus a review round at the end of the road. Win the round with your class moves and mana, then do the retest to open the next land. The map above shows the first stretch, Weeks 1 to 12. The road continues below.</p>
+        <p className="small muted">Boss rounds at Weeks 4, 8, and 12 of every cycle, plus a review retest at the end of the road. Win the round with your class moves and mana, then do the retest to open the next land. The map above shows the first stretch, Weeks 1 to 12. The road continues below.</p>
         <p className="small"><button onClick={() => go('journey', undefined, 'companions')}>See companions</button> The portraits on the map are the companions you meet on that step. A ? is someone you have not met yet. Companions live on this tab, in "Your companions, in full" below.</p>
       </div>
       </details>
@@ -245,13 +245,13 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
             .join(', ');
           return (
             <>
-              <p>A boss round is a practice fight at the end of a land, at Weeks 4, 8, and 12 of every cycle, plus a review round when you get there. Win the round, do the retest, and the next land opens. Attack with your class spells: {spellList}. Mana: {doc.mana}/10, refills daily. Damage varies a little each time.</p>
+              <p>A boss round is a practice fight at the end of a land, at Weeks 4, 8, and 12 of every cycle, plus a review retest when you get there. Win the round, do the retest, and the next land opens. Attack with your class spells: {spellList}. Mana: {doc.mana}/10, refills daily. Damage varies a little each time.</p>
               <p className="small"><strong>{chargeOpen ? `Power Strike charge: ${charge} of 5.` : `Power Strike charge unlocks at Level ${DAILY_UNLOCK_LEVELS.charge}.`}</strong> {earnedText} {chargeOpen ? (charged ? 'Power Strike is charged, free to use once.' : charge === 5 && powerChargeUsedToday(doc) >= 1 ? 'The free hit is used for today. The meter keeps filling.' : 'Each daily thing adds charge. At 5, Power Strike costs no mana.') : 'Daily things still earn attacks and mana. They just do not fill a charge meter yet.'}{locked.length > 0 ? ` ${locked.map((t) => `${t.label} unlocks at Level ${t.level}`).join('. ')}.` : ''} Spells never block a workout, quest, check-in, or retest.</p>
             </>
           );
         })()}
         {bossRow(boss)}
-        <p className="small"><strong>Attacking:</strong> {boss.name}. {bossBeaten ? 'Already beaten.' : bossUnlocked ? `${bossHp} of ${boss.maxHp} HP left.` : `${boss.maxHp} HP · Locked until your Week ${boss.week - 4} retest.`}</p>
+        <p className="small"><strong>Attacking:</strong> {boss.name}. {bossBeaten ? 'Already beaten.' : bossUnlocked ? `${bossHp} of ${boss.maxHp} HP left.` : `${boss.maxHp} HP · Locked until Phase ${boss.unlockPhase}.`}</p>
         <div className="row">
           {mySpells.map((s) => {
             // Power Strike at full charge costs no mana, once. Every

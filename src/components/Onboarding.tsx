@@ -19,7 +19,7 @@ const COLORS = [...GUARDIAN_COLORS];
 const GEMS = [...GUARDIAN_GEMS];
 
 export default function Onboarding({ ctx }: { ctx: Ctx }) {
-  const { doc, update, go } = ctx;
+  const { update, go } = ctx;
   const [step, setStep] = useState(1);
   const [name, setName] = useState('');
   const [classId, setClassId] = useState<ClassId>('Guardian');
@@ -278,7 +278,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
         </button>
         <button onClick={() => setStep(1)}>Back</button>
       </div>
-      {doc.xp > 0 && <p className="small muted">You earned 20 XP for picking your guardian.</p>}
+      <p className="small muted">You earn 20 XP for picking your guardian.</p>
     </div>
   );
 }

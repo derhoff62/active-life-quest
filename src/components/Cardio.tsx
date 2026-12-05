@@ -10,7 +10,7 @@
 import { useState } from 'react';
 import type { Ctx } from '../App';
 import { HIIT } from '../lib/data';
-import { metCompanionIds, dayKeyOf, cardioCreditMinutes, lastLoggedLabel, loggedToday, todayDayKey, clampWorkoutDate, workoutDateIso, workoutDateRange } from '../lib/store';
+import { metCompanionIds, dayKeyOf, cardioCreditMinutes, lastLoggedLabel, loggedToday, awardBadges, todayDayKey, clampWorkoutDate, workoutDateIso, workoutDateRange } from '../lib/store';
 import { cardioThisWeek, cardioIsCoreForGoal } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
 import { metricSeries, TrendChart } from './Metrics';
@@ -66,6 +66,9 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
       // Combat. Logging again today adds minutes, not mana, and a
       // past day adds minutes only.
       if (earn) d.mana = Math.min(10, d.mana + 1);
+      // Badges fire when the cardio happens, not on the next workout:
+      // the 150-minute week badge is earned here.
+      awardBadges(d);
     });
     if (!isToday) {
       setCardioMsg(`Cardio logged for ${chosenDay}: ${mins} actual minutes (${cardioZone}) = ${credited} minutes toward that week. No XP or mana for a past day.`);

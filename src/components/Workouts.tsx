@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ctx } from '../App';
-import { WORKOUTS, PPL_WORKOUTS, UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, weeklyVolumeDetailForSplit, LEG_SUBGROUPS, filterGroupForExercise, exerciseNeeds, daysForTime, splitForDays, TRAINING_STYLES, CES_TEMPLATES, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, findExerciseByName, CLASS_WORKOUT_FOCUS, applyClassFocus, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, workoutSplitLine } from '../lib/data';
+import { WORKOUTS, PPL_WORKOUTS, UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, weeklyVolumeDetailForSplit, LEG_SUBGROUPS, filterGroupForExercise, exerciseNeeds, daysForTime, splitForDays, TRAINING_STYLES, CES_TEMPLATES, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, resolveSwapName, findExerciseByName, CLASS_WORKOUT_FOCUS, applyClassFocus, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, trackRepRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, workoutSplitLine } from '../lib/data';
 import type { TrainingStyle, FilterGroup } from '../lib/data';
 import type { ExerciseFeedback } from '../lib/store';
 import { phaseForDoc, hasFullAccess, metCompanionIds, lastTimeFor, awardBadges, currentWeekForDoc, hasCleanApprovedRetest, hasCleanApprovedRetestWeek, assessmentApproved, assessmentPending, volumeTierForDoc, volumeSetsFor, latestWorkoutDate, lastSplitIndex, latestWorkoutSplitGroups, clampWorkoutDate, workoutDateIso, workoutDateRange, todayDayKey, yesterdayDayKey } from '../lib/store';
@@ -19,7 +19,7 @@ function resolveForDoc(ex: Parameters<typeof resolveExercise>[0], doc: { equipme
   // the same as resolveExercise does for gear. A swap that is itself
   // flagged, or that the client has no gear for, is skipped.
   const candidates: string[] = [];
-  if (ex.swap) candidates.push(ex.swap);
+  if (ex.swap) candidates.push(resolveSwapName(ex.swap) ?? ex.swap);
   candidates.push(...(EXERCISE_FALLBACKS[ex.id] ?? []));
   for (const name of candidates) {
     const c = findExerciseByName(name);
@@ -68,6 +68,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const [customSearch, setCustomSearch] = useState<Record<number, string>>({});
   const [customMinutes, setCustomMinutes] = useState('');
   const [customDate, setCustomDate] = useState(() => todayDayKey());
+  // Shortened Best workout (Dec 5, 2026): when the Best workout is the
+  // client's own-phase workout but longer than the time they picked,
+  // the player drops 1 set on each move instead of swapping in an
+  // earlier-phase workout. Set when the Best workout starts, cleared
+  // when the workout finishes or is left.
+  const [activeShortened, setActiveShortened] = useState(false);
   const customKey = useRef(0);
   const [notice, setNotice] = useState('');
   const [timeMin, setTimeMin] = useState<15 | 30 | 45 | 60>(30);
@@ -113,11 +119,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const phase = phaseForDoc(doc);
   // Check-in adaptive volume: today's workout follows the last
   // check-in (today, or yesterday). Good trains as planned, ok is
-  // shortened, bad is the short session or Zone 2, pain blocks the
-  // workout. See volumeTierForDoc in store.ts.
+  // shortened, bad is shortened a lot, pain blocks the workout. See
+  // volumeTierForDoc in store.ts.
   const vol = volumeTierForDoc(doc);
-  // Deload weeks (12, 24, 36, 48, 52) cap the best workout at a short
-  // session and drop one set per move in the player, below.
+  // Deload weeks (12, 24, 36, 48, 52) cap the best workout at 30
+  // minutes and drop one set per move in the player, below.
   const deloadWeek = isDeloadWeek(currentWeekForDoc(doc));
   // Class workout focus: Guardian, Ranger, and Spellweaver change volume,
   // not just spells and looks. The focus line is shown in Best for you
@@ -141,7 +147,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const trainedYesterday = doc.lastWorkoutDate === yesterday;
   const todayStr = todayDayKey();
   const trainedToday = doc.lastWorkoutDate === todayStr;
-  const restLoggedToday = doc.quests.some((q) => (q as { kind?: string }).kind === 'rest-day' && new Date(String(q.date)).toISOString().split('T')[0] === todayStr);
+  const restLoggedToday = doc.quests.some((q) => (q as { kind?: string }).kind === 'rest-day' && String(q.date || '').slice(0, 10) === todayStr);
   const daysNeeded = daysForTime(timeMin, phase);
   const weeklySets = PHASE_WEEKLY_SETS[phase] || '6 to 10';
   // How the client trains at 5 to 6 days a week. At 2 to 4 days it is
@@ -263,6 +269,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     if (!full) return 'Week 2 and later workouts need the trial or beta access. Start the trial or enter your beta code on Today.';
     return null;
   }
+  // Time cap for the Best workout, shared by the picker and the card
+  // below: bad recovery caps at 15 minutes, ok recovery at 30, a
+  // deload week at 30, however good recovery looks.
+  const bestCap = deloadWeek
+    ? Math.min(vol.tier === 'bad' ? 15 : vol.tier === 'ok' ? Math.min(timeMin, 30) : timeMin, 30)
+    : vol.tier === 'bad' ? 15 : vol.tier === 'ok' ? Math.min(timeMin, 30) : timeMin;
   const best: Workout | null = useMemo(() => {
     if (!assessmentApproved(doc) || isRestDay) return null;
     // Pain in the last check-in: no workout is prescribed.
@@ -272,28 +284,38 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     if (doc.workouts.length === 0) {
       return candidates.find((w) => w.id === 'day1-first') || candidates[0];
     }
-    // Adaptive volume caps the session length: ok caps at 30 minutes
-    // (fewer accessories, same main lifts), bad is the short session
-    // only. A deload week caps at 30 minutes too, however good recovery
-    // looks. The player then also drops sets (see volumeSetsFor).
-    const baseCap = vol.tier === 'bad' ? 15 : vol.tier === 'ok' ? Math.min(timeMin, 30) : timeMin;
-    const cap = deloadWeek ? Math.min(baseCap, 30) : baseCap;
-    if (cap === 15) {
-      return candidates.find((w) => w.id === 'track-block-1') || [...candidates].sort((a, b) => a.minutes - b.minutes)[0];
-    }
+    // Best is always the client's OWN phase, never an earlier one.
+    // A P2 client picking 30 minutes used to get p1b, a P4 client in
+    // a deload week used to get p1b, and a bad-recovery day used to
+    // get track-block-1 (Phase 1 loads, any phase). Now the pick
+    // stays in the client's phase and is shortened instead: the
+    // player drops 1 set on each move when the pick runs longer than
+    // the cap (see activeShortened), on top of the deload and
+    // recovery drops the player already applies.
+    const ownPhase = candidates.filter((w) => w.phase === phase);
+    const pool = ownPhase.length ? ownPhase : candidates;
     // At 4 to 6 days the best workout is the next day in the client's
     // own split (Push, Pull, Legs, Upper / Lower, or the next short
-    // session), not just the longest workout of the phase.
+    // session), not just the longest workout of the phase. It is
+    // returned even when it runs longer than the cap: it is shortened
+    // in the player, not swapped for an earlier-phase workout.
     if (daysPerWeek >= 4) {
       const plannedW = WORKOUTS.find((w) => w.id === planned.workoutId)
         || (planned.workoutId === 'core-balance-mobility' ? CORE_BALANCE_WORKOUT : undefined);
-      if (plannedW && unlocked(plannedW) && plannedW.minutes <= cap) return plannedW;
+      // The core, balance and mobility day is phase 1 by design: a
+      // light day in any phase's split, not a strength workout.
+      if (plannedW && unlocked(plannedW) && (plannedW.phase === phase || plannedW.id === 'core-balance-mobility')) return plannedW;
     }
-    const fits = candidates.filter((w) => w.minutes <= cap);
-    const pool = fits.length ? fits : candidates;
-    return [...pool].sort((a, b) => (b.phase - a.phase) || (b.minutes - a.minutes))[0];
+    const fits = pool.filter((w) => w.minutes <= bestCap);
+    if (fits.length) return [...fits].sort((a, b) => b.minutes - a.minutes)[0];
+    // Nothing in the client's phase fits the cap: take the shortest
+    // own-phase workout and shorten it in the player.
+    return [...pool].sort((a, b) => a.minutes - b.minutes)[0];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc.assessmentDone, doc.assessmentStatus, isRestDay, timeMin, phase, full, doc.workouts.length, doc.equipment, daysPerWeek, planned, vol.tier, deloadWeek]);
+  }, [doc.assessmentDone, doc.assessmentStatus, isRestDay, timeMin, phase, full, doc.workouts.length, doc.equipment, daysPerWeek, planned, vol.tier, deloadWeek, bestCap]);
+  // True when the Best pick runs longer than the time cap, so the
+  // player shortens it by 1 set on each move.
+  const bestShortened = !!best && best.minutes > bestCap;
   const myTemplates = CES_TEMPLATES.filter((t) => doc.assessment?.findings.includes(t.id));
   const startedAt = useRef(Date.now());
 
@@ -324,7 +346,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     return track ? { id: track.id, title: track.name, phase: track.phase ?? phase, day: 'Reference track', minutes: track.minutes, exercises: track.exercises, note: track.blurb } : undefined;
   }, [activeId, ALL_WORKOUTS, phase]);
 
-  function startWorkout(w: Workout) {
+  function startWorkout(w: Workout, opts?: { shorten?: boolean }) {
     if (!doc.assessmentDone) {
       setNotice('Do the assessment first. It sets your starting phase.');
       return;
@@ -364,6 +386,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     setWarmupDone(false);
     setCooldownDone(false);
     setHurtsReplacement(null);
+    // Shortened Best pick: the player drops 1 set on each move.
+    // Every other start runs the workout as written.
+    setActiveShortened(!!opts?.shorten);
     // Resume where the client left off: keep the saved step and the
     // weights and reps already logged, instead of starting over.
     const saved = doc.sessions?.workoutId === w.id ? doc.sessions : null;
@@ -449,6 +474,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       awardBadges(d);
     });
     setActiveId(null);
+    setActiveShortened(false);
     setLog({});
     setWorkoutDate(todayDayKey());
     const savedText = `Workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} minutes, +${50 + bonus + prCount * 10} XP.${bonusNames.length ? ` Includes +5 XP from ${bonusNames.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''} Mana +2.`;
@@ -484,9 +510,26 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     setCustomRows((rows) => [...rows, { key: customKey.current, exerciseId: next.id, w: '', s: '', r: '', rest: String(next.restSec) }]);
   }
 
-  // Open the form with 3 empty rows (Derek, Nov 25, 2026), so it is
-  // obvious more than one move can be logged. Built in one setState
-  // call so the three picks do not collide on the same first move.
+  // The client's most recent move: the last move logged in their
+  // latest workout by date. Custom workouts count too: their log holds
+  // the moves in the order they were logged.
+  function mostRecentMoveId(): string | null {
+    const workouts = [...(doc.workouts || [])].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    for (const w of workouts) {
+      const log = (w as { log?: Record<string, unknown> }).log;
+      if (log) {
+        const keys = Object.keys(log);
+        if (keys.length > 0) return keys[keys.length - 1];
+      }
+    }
+    return null;
+  }
+
+  // Open the form with 3 rows (Derek, Nov 25, 2026), so it is obvious
+  // more than one move can be logged. The first row is pre-filled with
+  // the client's most recent move, so logging the same move again
+  // costs no search. Built in one setState call so the picks do not
+  // collide on the same first move.
   function openCustom() {
     // The form must not open and then refuse the save: the same gates
     // as saveCustomWorkout are checked here, before any row is shown.
@@ -500,7 +543,16 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     if (customRows.length > 0) return;
     const used = new Set<string>();
     const rows: { key: number; exerciseId: string; w: string; s: string; r: string; rest: string }[] = [];
-    for (let i = 0; i < 3; i++) {
+    const firstOpt = (() => {
+      const id = mostRecentMoveId();
+      return id ? customOptions.find((o) => o.id === id) : undefined;
+    })();
+    if (firstOpt) {
+      used.add(firstOpt.id);
+      customKey.current += 1;
+      rows.push({ key: customKey.current, exerciseId: firstOpt.id, w: '', s: '', r: '', rest: String(firstOpt.restSec) });
+    }
+    for (let i = rows.length; i < 3; i++) {
       const next = customOptions.find((o) => !used.has(o.id));
       if (!next) break;
       used.add(next.id);
@@ -636,13 +688,20 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const steppedSets = focused.exercise.sets + (isMainLift ? playerStep.setsDelta : 0);
     const steppedReps = isMainLift ? addReps(focused.exercise.reps, playerStep.repsDelta) : focused.exercise.reps;
     const volSets = volumeSetsFor(steppedSets, vol.tier);
-    const ex = { ...focused.exercise, sets: playerDeload ? Math.max(1, volSets - 1) : volSets, reps: steppedReps };
+    // A shortened Best pick drops 1 more set on each move, on top of
+    // the recovery and deload drops, never below 1 set.
+    const shortenedSets = activeShortened ? Math.max(1, volSets - 1) : volSets;
+    const ex = { ...focused.exercise, sets: playerDeload ? Math.max(1, shortenedSets - 1) : shortenedSets, reps: steppedReps };
     // Logging stays under the original exercise, even when the client
     // is doing the easier version or a just-for-today swap, so Last
     // time and PRs always read against the planned move.
     const logKey = rawEx0.id;
     const last = lastTimeFor(doc, logKey);
     const progLine = progressionLineFor(rawEx0, active.phase, last);
+    // Reference tracks show their stored reps when those sit outside
+    // the client's phase range (see trackRepRangeLabel). Planned
+    // workouts always use the phase range.
+    const activeIsTrack = REFERENCE_TRACKS.some((t) => t.id === activeId);
     // The warm-up uses one light set of the first main lift, or the
     // first move when the workout has no main lift.
     const warmupFirst = active.exercises.find((e) => MAIN_LIFT_IDS.includes(e.id)) || active.exercises[0];
@@ -669,6 +728,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           {(vol.tier === 'ok' || vol.tier === 'bad') && (
             <p className="notice" style={{ marginTop: 10 }}>
               Shortened because recovery is low today: {vol.setsDrop} fewer {vol.setsDrop === 1 ? 'set' : 'sets'} on each move. {vol.line}
+            </p>
+          )}
+          {activeShortened && (
+            <p className="notice" style={{ marginTop: 10 }}>
+              Shortened to fit your time today: 1 fewer set on each move. Same Phase {active.phase} moves.
             </p>
           )}
           {todaySwapName && (
@@ -736,7 +800,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         )}
         <div className="card">
           <h3>{ex.name}</h3>
-          <p>{repRangeLabel(ex, active.phase)}{ex.tempo ? ` · Tempo ${ex.tempo}` : ''} · Rest {ex.restSec}s</p>
+          <p>{activeIsTrack ? trackRepRangeLabel(ex, active.phase) : repRangeLabel(ex, active.phase)}{ex.tempo ? ` · Tempo ${ex.tempo}` : ''} · Rest {ex.restSec}s</p>
           {/* Demo first (Derek, Dec 5, 2026): the demo is the first
               thing on every exercise step, above the written steps.
               Links only in this build: the YouTube demo link where
@@ -781,7 +845,15 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                 </button>
               );
             })()}
-            {ex.swap && <p><strong>Swap:</strong> {ex.swap}</p>}
+            {ex.swap && (() => {
+              // Only print a swap that names a real move. Phrases like
+              // "Trap bar deadlift" used to print as text while
+              // auto-swap silently fell through; they now resolve to a
+              // real move (see SWAP_ALIASES), and anything that still
+              // does not resolve prints nothing.
+              const swapName = resolveSwapName(ex.swap) ?? findExerciseByName(ex.swap)?.name;
+              return swapName ? <p><strong>Swap:</strong> {swapName}</p> : null;
+            })()}
           </details>
           {last && <p className="small">Last time: {last.w ? `${last.w} lb` : ''}{last.w && last.r ? ' x ' : ''}{last.r ? `${last.r} rep${Number(last.r) === 1 ? '' : 's'}` : ''}</p>}
           {progLine && <p className="small">{progLine}</p>}
@@ -958,6 +1030,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               onClick={() => {
                 update((d) => { if (d.sessions) { d.sessions.step = step; d.sessions.log = log as never; } });
                 setActiveId(null);
+                setActiveShortened(false);
               }}
             >
               Leave (saves your spot)
@@ -1158,7 +1231,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           <p><strong>Tomorrow is an active rest day.</strong> You trained today. Tomorrow, walk, stretch, and do your 2-minute balance hold. No strength workout tomorrow.</p>
         )}
         {!isRestDay && trainedToday && style !== 'full-body' && (
-          <p><strong>Tomorrow is {planned.name.replace('Day ', 'day ')} in your split.</strong> {style === 'ppl' ? 'A different muscle group, so yesterday’s muscles keep resting.' : 'A short 15-minute session. If you are sore or tired, take the day off instead.'}</p>
+          <p><strong>Tomorrow is {planned.name} in your split.</strong> {style === 'ppl' ? 'A different muscle group, so yesterday’s muscles keep resting.' : 'A short 15-minute session. If you are sore or tired, take the day off instead.'}</p>
         )}
         {!isRestDay && !trainedToday && trainedYesterday && style !== 'full-body' && (
           <p><strong>Today is {planned.name}.</strong> A different muscle group from yesterday, so yesterday’s muscles keep resting. {style === 'short' ? 'A short 15-minute session. If you are sore or tired, take the day off instead.' : ''}</p>
@@ -1169,6 +1242,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         {doc.assessmentDone && !isRestDay && best && (
           <div>
             <p><strong>{best.title}</strong> · Phase {best.phase} · about {best.minutes} minutes</p>
+            {bestShortened && <p className="small"><strong>Shortened to fit {bestCap} minutes:</strong> 1 fewer set on each move, same Phase {phase} moves.</p>}
             <p className="small muted">{workoutSplitLine(best.minutes)}</p>
             <p className="small">Picked for your goal ({goalLabel}), your gear ({effectiveEquipment(doc.equipment).join(', ')}), and {timeMin === 45 ? '45 or more' : timeMin} minutes. {goalNote}</p>
             {classFocus && (
@@ -1181,7 +1255,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               </details>
             )}
             <p className="small muted">{best.exercises.map((e) => resolveForDoc(e, doc).exercise.name).join(' · ')}</p>
-            <button className="primary" onClick={() => startWorkout(best)}>Start this workout</button>
+            <button className="primary" onClick={() => startWorkout(best, { shorten: bestShortened })}>Start this workout</button>
           </div>
         )}
         {doc.assessmentDone && !isRestDay && !best && vol.tier === 'pain' && (

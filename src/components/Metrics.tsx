@@ -9,7 +9,7 @@
 // come first; the scale is last. Steps are logged here in the Steps view.
 import { useState } from 'react';
 import type { ProfileDoc } from '../lib/store';
-import { metCompanionIds, cardioCreditMinutes, loggedToday, lastLoggedLabel, DAILY_UNLOCK_LEVELS, dailyUnlocked } from '../lib/store';
+import { metCompanionIds, cardioCreditMinutes, loggedToday, lastLoggedLabel, awardBadges, DAILY_UNLOCK_LEVELS, dailyUnlocked } from '../lib/store';
 import { goalMetricPlan, goalMetricsForDoc, mainGoalType } from '../lib/badges';
 
 type MetricKey =
@@ -254,6 +254,9 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
     update((d) => {
       d.measurements.push({ id: `m${Date.now()}`, date: new Date().toISOString(), ...entry });
       if (fern) d.xp += 5;
+      // Badges fire when the measurement is saved, not on the next
+      // workout: the measurement-tracker badge is earned here.
+      awardBadges(d);
     });
     toast(fern ? 'Measurement saved. +5 XP from Fern.' : 'Measurement saved.');
     setMeasureMsg(fern ? 'Measurement saved. +5 XP from Fern.' : 'Measurement saved.');
@@ -280,6 +283,8 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
     update((d) => {
       d.measurements.push({ id: `m${Date.now()}`, date: new Date().toISOString(), weight: Number(weigh), kind: 'weigh-in' });
       if (metCompanionIds(doc).has('fern')) d.xp += 5;
+      // Badges fire when the weigh-in is logged, not on the next workout.
+      awardBadges(d);
     });
     setWeigh('');
     setWeighMsg('Weigh-in logged.');

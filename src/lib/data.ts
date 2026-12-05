@@ -153,6 +153,24 @@ export function repRangeLabel(ex: Exercise, phase: number): string {
   return `${ex.sets} ${setWord} of ${lo} to ${hi} reps${suffix}`;
 }
 
+/** Rep label for a reference track move. Tracks with no phase use the
+ * client's current phase, but their stored reps do not always sit
+ * inside that phase range (a track can store 8-rep moves for a Phase 1
+ * client, whose range is 12 to 20). When the stored count is inside
+ * the phase range, the label is the phase range, as usual. When it
+ * sits outside, the label shows the stored reps instead, so a Phase 1
+ * client never sees "12 to 20 reps" over a move stored at 8 reps.
+ * Planned workouts never use this: their stored reps always sit
+ * inside their own phase range. */
+export function trackRepRangeLabel(ex: Exercise, phase: number): string {
+  const [lo, hi] = phaseRepRange(phase);
+  const parsed = parseReps(ex.reps);
+  const setWord = ex.sets === 1 ? 'set' : 'sets';
+  if (parsed.timed || parsed.count === null) return `${ex.sets} ${setWord} of ${ex.reps}`;
+  if (parsed.count >= lo && parsed.count <= hi) return repRangeLabel(ex, phase);
+  return `${ex.sets} ${setWord} of ${ex.reps}`;
+}
+
 /** One computed progression line for the workout player, under Last
  * time. At the top of the range: add a little weight next time. Below
  * the top: same weight, one more rep. No last time yet: start at the
@@ -203,7 +221,7 @@ export function weekStepFor(weekInCycle: number): WeekStep {
     return { microWeek, repsDelta: 0, setsDelta: 1, line: 'Week 3 of this block: add 1 set on your main lifts.' };
   }
   if (microWeek === 4) {
-    return { microWeek, repsDelta: 0, setsDelta: 0, line: 'Retest week. Do the retest as written, then rest.' };
+    return { microWeek, repsDelta: 0, setsDelta: 0, line: 'Retest week. Do the retest as written, then train as planned.' };
   }
   return { microWeek, repsDelta: 0, setsDelta: 0, line: 'Week 1 of this block: base week. Learn the moves and find your weights.' };
 }
@@ -1787,6 +1805,11 @@ export const REFERENCE_TRACKS: ReferenceTrack[] = [
     name: 'High-Volume Track',
     blurb: 'More sets than usual, reduced volume from the full version. Advanced clients only. Stop if form slips.',
     minutes: 45,
+    // Phase 3: the loads are 10-rep sets at Phase 3 weight, so a
+    // Phase 1 beginner must not start it. The phase also gates it in
+    // lockReason, like every other phased workout, and gives it the
+    // Phase 3 rep label (6 to 12 reps) instead of the Phase 1 label.
+    phase: 3,
     advancedOnly: true,
     exercises: [
       trackEx('Dumbbell Goblet Squat', 4, '10 reps', 45),
@@ -2073,6 +2096,29 @@ export interface ResolvedExercise {
   unavailable: boolean;
 }
 
+/** Swap phrases that name a variation, not a move in the app. "Trap
+ * bar deadlift", "Push-up on a bench", and the rest never matched a
+ * move name, so auto-swap silently fell through to the fallback list
+ * while the player still printed the phrase as text. Each phrase maps
+ * to the real move it means, so the swap resolves and the player
+ * prints a move the client can actually do. */
+export const SWAP_ALIASES: Record<string, string> = {
+  'trap bar deadlift': 'Romanian Deadlift',
+  'push-up on a bench': 'Push-Up',
+  'push-up on a wall': 'Push-Up',
+  'romanian deadlift with two legs': 'Romanian Deadlift',
+  'plank on knees': 'Plank',
+  'hip thrust with a dumbbell': 'Glute Bridge',
+  'hip thrust with a dumbbell on your lap': 'Glute Bridge',
+  'bodyweight squat to a chair': 'Bodyweight Squat',
+};
+
+/** Canonical move name for a swap phrase, or null when the phrase is
+ * already a real move name (or nothing like one). */
+export function resolveSwapName(name: string): string | null {
+  return SWAP_ALIASES[name.trim().toLowerCase()] ?? null;
+}
+
 /**
  * Swap a move the user cannot do for one they can, keeping the original
  * sets, reps, rest, and tempo. Tries the move's own swap field first, then
@@ -2085,7 +2131,7 @@ export function resolveExercise(ex: Exercise, equipment: string[] | undefined | 
   }
   const missing = exerciseNeeds(ex);
   const candidates: string[] = [];
-  if (ex.swap) candidates.push(ex.swap);
+  if (ex.swap) candidates.push(resolveSwapName(ex.swap) ?? ex.swap);
   candidates.push(...(EXERCISE_FALLBACKS[ex.id] ?? []));
   for (const name of candidates) {
     const candidate = findExerciseByName(name);
@@ -2417,7 +2463,7 @@ export const BOSS_ROUNDS: { id: string; week: number; name: string; land: string
   { id: 'boss-week-28', week: 28, name: 'The Gale Howler', land: 'Storm Coast', maxHp: 280, unlockPhase: 4 },
   { id: 'boss-week-32', week: 32, name: 'The Tide Troll', land: 'Storm Coast', maxHp: 300, unlockPhase: 4 },
   { id: 'boss-week-36', week: 36, name: 'The Storm Serpent', land: 'Storm Coast', maxHp: 320, unlockPhase: 4 },
-  // Cycle 4, Golden Summit, plus the Week 52 year review round.
+  // Cycle 4, Golden Summit, plus the Week 52 review retest.
   { id: 'boss-week-40', week: 40, name: 'The Gold Golem', land: 'Golden Summit', maxHp: 340, unlockPhase: 4 },
   { id: 'boss-week-44', week: 44, name: 'The Summit Wraith', land: 'Golden Summit', maxHp: 360, unlockPhase: 4 },
   { id: 'boss-week-48', week: 48, name: 'The Peak Keeper', land: 'Golden Summit', maxHp: 380, unlockPhase: 4 },

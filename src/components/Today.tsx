@@ -3,7 +3,7 @@ import type { Ctx } from '../App';
 import * as api from '../lib/api';
 import { PHASES, WORKOUTS, CORE_BALANCE_WORKOUT, WEEK13, CLASS_GOOD_FOR, GOAL_TYPES, splitForDays, foodQuestForDate, DELOAD_LINE } from '../lib/data';
 import type { TrainingStyle } from '../lib/data';
-import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, streakDaysForDoc, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, volumeTierForDoc, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked } from '../lib/store';
+import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, isTodayLocal, todayDayKey, yesterdayDayKey, awardBadges, streakDaysForDoc, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, volumeTierForDoc, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked } from '../lib/store';
 import { cycleForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel, isDeloadWeek, challengeForWeek } from '../lib/yearPlan';
 import type { AssessmentVideo } from '../lib/store';
 import GuardianAvatar from './GuardianAvatar';
@@ -93,10 +93,10 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   const firstWeekBalanceDone = (doc.balanceTests || []).length > 0 || ((doc.balanceBaseline?.left || 0) > 0 || (doc.balanceBaseline?.right || 0) > 0);
   const firstWeekDoneCount = [firstWeekWorkoutDone, firstWeekCheckinDone, firstWeekBalanceDone].filter(Boolean).length;
   const strengthDaysThisWeek = doc.trainingDays || 3;
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const yesterdayDate = new Date();
-  yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-  const yesterdayStr = yesterdayDate.toISOString().slice(0, 10);
+  // Local days, not UTC: a check-in logged late evening Pacific is
+  // today, and yesterday is yesterday, on the device clock.
+  const todayStr = todayDayKey();
+  const yesterdayStr = yesterdayDayKey();
   const checkinDates = (doc.checkins || []).map((c) => String(c.date || '').slice(0, 10));
   const missedYesterday =
     checkinDates.length > 0 && !checkinDates.includes(yesterdayStr) && !checkinDates.includes(todayStr);
@@ -342,7 +342,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
             {whereAttention && <AttentionBadge />}
           </summary>
           <h3 style={{ margin: 0 }}>Where you are: Week {weekInCycle} · {yearCycle.name}</h3>
-          <p className="small">Week {weekInCycle} of this stretch{isReview ? ' · Review stretch' : ''}. This stretch's goal: <strong>{yearCycle.goal}</strong> · {yearCycle.phases} · {yearCycle.track}</p>
+          <p className="small">Week {weekInCycle} of this stretch{isReview ? ' · Review retest' : ''}. This stretch's goal: <strong>{yearCycle.goal}</strong> · {yearCycle.phases} · {yearCycle.track}</p>
           <p className="small">{nextRetestLabel(yearNextRetest)} {nextBossLabel(yearNextBoss)}</p>
           {pendingRetests(doc).length > 0 && <p className="small"><strong>Retest waiting for Derek to review:</strong> {pendingRetests(doc).map((r) => `Week ${Number((r as { week?: number }).week || 0)}`).join(', ')}. Your phase does not move until he approves it.</p>}
           {isDeloadWeek(yearWeek) && <p className="small"><strong>{DELOAD_LINE}</strong></p>}
@@ -452,6 +452,9 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                   d.checkins.push({ id: `c${Date.now()}`, date: new Date().toISOString(), energy, sleepHours: lastSleep?.hours ?? 7, soreness, note: checkinNote });
                   d.xp += met.has('hoot') ? 15 : 10;
                   d.mana = Math.min(10, d.mana + 1);
+                  // Badges fire when the check-in happens, not on the
+                  // next workout: a 3-day check-in streak is earned here.
+                  awardBadges(d);
                 });
                 setCheckinNote('');
                 setCheckinMsg('Check-in logged. +10 XP, and +1 mana for checking in.');
@@ -483,8 +486,9 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         </summary>
         <p className="small muted">Stand on one leg for 2 minutes, switching sides. Hold a chair or wall if you need it. Once a day.</p>
         {(() => {
-          const today = new Date().toISOString().slice(0, 10);
-          const done = doc.quests.some((q) => q.kind === 'balance-quest' && String(q.date).slice(0, 10) === today);
+          // Local day, not UTC: a quest done late evening Pacific is
+          // done today, not tomorrow.
+          const done = doc.quests.some((q) => q.kind === 'balance-quest' && isTodayLocal(q.date));
           if (done) return <p className="small ok">Done today. +15 XP earned.</p>;
           return (
             <button
@@ -519,8 +523,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         </summary>
         <p className="small muted">Five minutes of easy stretching, from your corrective work or any stretch you know. Once a day, +1 attack in boss fights. {dailyUnlocked(doc, 'stretch') ? '' : `Unlocks at Level ${DAILY_UNLOCK_LEVELS.stretch}.`}</p>
         {(() => {
-          const today = new Date().toISOString().slice(0, 10);
-          const done = doc.quests.some((q) => q.kind === 'stretch-quest' && String(q.date).slice(0, 10) === today);
+          const done = doc.quests.some((q) => q.kind === 'stretch-quest' && isTodayLocal(q.date));
           if (done) return <p className="small ok">Done today. Stretch logged.</p>;
           if (!dailyUnlocked(doc, 'stretch')) {
             return (
@@ -559,9 +562,8 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           <p className="small muted">One small food step a day. No calorie counting, no tracking. Skip it any time.</p>
           {(() => {
             const quest = foodQuestForDate(new Date());
-            const today = new Date().toISOString().slice(0, 10);
-            const done = doc.quests.some((q) => (q as { kind?: string }).kind === 'food-quest' && String(q.date).slice(0, 10) === today);
-            const skipped = doc.quests.some((q) => (q as { kind?: string }).kind === 'food-quest-skip' && String(q.date).slice(0, 10) === today);
+            const done = doc.quests.some((q) => (q as { kind?: string }).kind === 'food-quest' && isTodayLocal(q.date));
+            const skipped = doc.quests.some((q) => (q as { kind?: string }).kind === 'food-quest-skip' && isTodayLocal(q.date));
             if (done) return <p className="small ok">Done today: {quest}.</p>;
             if (skipped) return <p className="small muted">Skipped today: {quest}. A new one comes tomorrow.</p>;
             return (
@@ -757,9 +759,10 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           {(() => {
             const now = new Date();
             const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-            const today = now.toISOString().slice(0, 10);
-            const workedToday = doc.workouts.some((w) => String(w.date).slice(0, 10) === today);
-            const checkedToday = doc.checkins.some((c) => String(c.date).slice(0, 10) === today);
+            // Local day, not UTC: a workout or check-in logged late
+            // evening Pacific counts as today.
+            const workedToday = doc.workouts.some((w) => isTodayLocal(w.date));
+            const checkedToday = loggedToday(doc.checkins);
             const cards: string[] = [];
             if (hhmm >= doc.reminderTimes.workout && !workedToday) cards.push('Reminder: time for your workout today.');
             if (hhmm >= doc.reminderTimes.checkin && !checkedToday) cards.push('Reminder: your daily check-in is waiting.');
