@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Ctx } from '../App';
 import * as api from '../lib/api';
-import { PHASES, WORKOUTS, CORE_BALANCE_WORKOUT, WEEK13, CLASS_GOOD_FOR, GOAL_TYPES, splitForDays, foodQuestForDate, DELOAD_LINE } from '../lib/data';
+import { PHASES, WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, WEEK13, CLASS_GOOD_FOR, GOAL_TYPES, splitForDays, foodQuestForDate, DELOAD_LINE } from '../lib/data';
 import type { TrainingStyle } from '../lib/data';
 import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, isTodayLocal, todayDayKey, yesterdayDayKey, awardBadges, streakDaysForDoc, checkinStreakDays, awardStreakBonuses, messageXpEarnedToday, STREAK_BONUSES, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, volumeTierForDoc, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked } from '../lib/store';
 import { cycleForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel, isDeloadWeek, challengeForWeek } from '../lib/yearPlan';
@@ -69,6 +69,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           const next = split.days[(idx + 1) % split.days.length];
           return WORKOUTS.find((w) => w.id === next.workoutId)
             || (next.workoutId === 'core-balance-mobility' ? CORE_BALANCE_WORKOUT : undefined)
+            || (next.workoutId === 'core-balance-mobility-light' ? CORE_BALANCE_LIGHT_WORKOUT : undefined)
             || phaseWorkouts[(lastIdx + 1) % Math.max(1, phaseWorkouts.length)];
         })()
         : (doc.sessionMinutes === 45 || doc.sessionMinutes === 60)
@@ -331,7 +332,8 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           </summary>
           <p>
             {(() => {
-              const w = WORKOUTS.find((x) => x.id === unfinished.workoutId) || (unfinished.workoutId === 'core-balance-mobility' ? CORE_BALANCE_WORKOUT : undefined);
+              const w = WORKOUTS.find((x) => x.id === unfinished.workoutId) || (unfinished.workoutId === 'core-balance-mobility' ? CORE_BALANCE_WORKOUT : undefined)
+              || (unfinished.workoutId === 'core-balance-mobility-light' ? CORE_BALANCE_LIGHT_WORKOUT : undefined);
               return w ? `${w.title} · Exercise ${(unfinished.step || 0) + 1} of ${w.exercises.length}` : 'You left a workout partway.';
             })()}
           </p>

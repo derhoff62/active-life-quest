@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ctx } from '../App';
-import { WORKOUTS, PPL_WORKOUTS, UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, weeklyVolumeDetailForSplit, LEG_SUBGROUPS, filterGroupForExercise, exerciseNeeds, daysForTime, splitForDays, TRAINING_STYLES, CES_TEMPLATES, CES_TEMPLATE_VIDEOS, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, resolveSwapName, findExerciseByName, CLASS_WORKOUT_FOCUS, applyClassFocus, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, trackRepRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, workoutSplitLine, phaseMaxSets } from '../lib/data';
+import { WORKOUTS, PPL_WORKOUTS, UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, weeklyVolumeDetailForSplit, LEG_SUBGROUPS, filterGroupForExercise, exerciseNeeds, daysForTime, splitForDays, TRAINING_STYLES, CES_TEMPLATES, CES_TEMPLATE_VIDEOS, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, resolveSwapName, findExerciseByName, CLASS_WORKOUT_FOCUS, applyClassFocus, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, trackRepRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, workoutSplitLine, phaseMaxSets } from '../lib/data';
 import type { TrainingStyle, FilterGroup } from '../lib/data';
 import type { ExerciseFeedback } from '../lib/store';
 import { phaseForDoc, hasFullAccess, metCompanionIds, lastTimeFor, awardBadges, currentWeekForDoc, hasCleanApprovedRetest, hasCleanApprovedRetestWeek, assessmentApproved, assessmentPending, volumeTierForDoc, volumeSetsFor, latestWorkout, latestWorkoutDate, lastSplitIndex, latestWorkoutSplitGroups, clampWorkoutDate, workoutDateIso, workoutDateRange, todayDayKey, yesterdayDayKey, localDayKeyOf } from '../lib/store';
@@ -111,7 +111,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     // 'ALL_WORKOUTS' before initialization" and crashed Train on
     // every load. Build the same list inline from the imported
     // arrays instead; the useMemo below still owns the shared copy.
-    const all = [...WORKOUTS, ...PPL_WORKOUTS, ...UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT];
+    const all = [...WORKOUTS, ...PPL_WORKOUTS, ...UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT];
     return all.some((w) => w.phase === p && styleOf(w.id) === saved) ? saved : null;
   });
   const timerRef = useRef<number | null>(null);
@@ -310,10 +310,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     // in the player, not swapped for an earlier-phase workout.
     if (daysPerWeek >= 4) {
       const plannedW = WORKOUTS.find((w) => w.id === planned.workoutId)
-        || (planned.workoutId === 'core-balance-mobility' ? CORE_BALANCE_WORKOUT : undefined);
+        || (planned.workoutId === 'core-balance-mobility' ? CORE_BALANCE_WORKOUT : undefined)
+        || (planned.workoutId === 'core-balance-mobility-light' ? CORE_BALANCE_LIGHT_WORKOUT : undefined);
       // The core, balance and mobility day is phase 1 by design: a
       // light day in any phase's split, not a strength workout.
-      if (plannedW && unlocked(plannedW) && (plannedW.phase === phase || plannedW.id === 'core-balance-mobility')) return plannedW;
+      if (plannedW && unlocked(plannedW) && (plannedW.phase === phase || plannedW.id === 'core-balance-mobility' || plannedW.id === 'core-balance-mobility-light')) return plannedW;
     }
     const fits = pool.filter((w) => w.minutes <= bestCap);
     if (fits.length) return [...fits].sort((a, b) => b.minutes - a.minutes)[0];
@@ -347,7 +348,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   // workout up here by id. Push / Pull / Legs and Upper / Lower live
   // in their own arrays in data.ts, so they must be included here or
   // a workout started from its style tab would have no player.
-  const ALL_WORKOUTS: Workout[] = useMemo(() => [...WORKOUTS, ...PPL_WORKOUTS, ...UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT], []);
+  const ALL_WORKOUTS: Workout[] = useMemo(() => [...WORKOUTS, ...PPL_WORKOUTS, ...UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT], []);
   const active: Workout | undefined = useMemo(() => {
     const found = ALL_WORKOUTS.find((w) => w.id === activeId);
     if (found) return found;
@@ -1480,8 +1481,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       <div className="card">
         <h3>Sets per muscle this week</h3>
         <p className="small muted">From your current split, not from what you logged. Phase {phase} target: {PHASE_VOLUME_RANGE[phase] ? `${PHASE_VOLUME_RANGE[phase][0]} to ${PHASE_VOLUME_RANGE[phase][1]}` : '6 to 10'} sets per muscle per week.</p>
+        {classFocus && <p className="small">With your {classId} focus, these are the sets you actually do.</p>}
         {(() => {
-          const vol = weeklyVolumeDetailForSplit(split, ALL_WORKOUTS);
+          const vol = weeklyVolumeDetailForSplit(split, ALL_WORKOUTS, classId ?? undefined);
           const [lo, hi] = PHASE_VOLUME_RANGE[phase] || [6, 10];
           const rows: { label: string; v: number }[] = [
             { label: 'Chest', v: vol.chest },
@@ -1563,6 +1565,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               })}
             </div>
             {(doc.trainingDays || 3) === 2 && <p className="small muted">30 minutes is not enough at 2 days a week to hit your weekly sets. Pick 45 or 60 minutes.</p>}
+            {phase >= 4 && <p className="small muted">At Phase 4 and 5, a full session takes about 60 minutes, so a 45 minute pick runs the full 60 minute session.</p>}
           </div>
         )}
         {(doc.trainingDays || 3) >= 4 && (

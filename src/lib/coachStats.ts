@@ -17,7 +17,7 @@
 // no workout is prescribed around pain. If a client logged no
 // check-in near a workout, that workout counts as planned, and the
 // section says so instead of guessing.
-import { CORE_BALANCE_WORKOUT, CUSTOM_WORKOUT_ID, EXERCISE_BY_ID, EXERCISE_MUSCLE, PHASE_VOLUME_RANGE, TRAINING_STYLES, VOLUME_MUSCLES, WORKOUTS, type MuscleGroup } from './data';
+import { CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, CUSTOM_WORKOUT_ID, EXERCISE_BY_ID, EXERCISE_MUSCLE, PHASE_VOLUME_RANGE, TRAINING_STYLES, VOLUME_MUSCLES, WORKOUTS, type MuscleGroup } from './data';
 import type { Workout } from './types';
 import { assessmentStatus, bestBalanceSec, cardioCreditedSum, checkinStreakDays, currentWeekForDoc, missedCheckinDays, phaseForDoc, recoveryScore, retestStatus, volumeSetsFor, type ProfileDoc, type RetestStatus, type VolumeTier } from './store';
 
@@ -160,6 +160,7 @@ export function tierForDay(doc: ProfileDoc, day: string): VolumeTierForDay {
 
 function workoutById(id: string): Workout | undefined {
   if (id === CORE_BALANCE_WORKOUT.id) return CORE_BALANCE_WORKOUT;
+  if (id === CORE_BALANCE_LIGHT_WORKOUT.id) return CORE_BALANCE_LIGHT_WORKOUT;
   return WORKOUTS.find((w) => w.id === id);
 }
 

@@ -453,6 +453,13 @@ export const CUSTOM_ONLY_EXERCISES: Exercise[] = [
     'Lighter weight on the cable.',
     'Push-Up', '4/2/1'),
   // Core
+  // Plank lives here now: it is no longer in the 45 and 60 minute
+  // workouts, so this entry keeps it findable for the reference
+  // tracks and the custom workout log.
+  e('plank', 'Plank', 2, '30 seconds', 30,
+    ['Rest on forearms and toes, body in one straight line.', 'Squeeze your glutes and brace your belly.', 'Breathe steadily.'],
+    'Plank on knees instead of toes.',
+    'Dead bug', '4/2/1', undefined, 'dead-bug'),
   e('crunch', 'Crunch', 3, '12 reps', 30,
     ['Lie on your back, knees bent, hands across your chest.', 'Lift your shoulders off the floor.', 'Lower slowly. Do not pull on your neck.'],
     'Lift only your shoulders a little.',
@@ -529,7 +536,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Sit at the machine, knees under the pad, hands wide on the bar.', 'Pull the bar down to your upper chest.', 'Let it rise slowly for 3 to 4 seconds.'],
         'Use a lighter weight or a resistance band pulldown.',
         'Seated cable row', '4/2/1', YMOVE, 'seated-cable-row'),
-      e('step-up', 'Step-Up', 2, '12 reps each leg', 60,
+      e('step-up', 'Step-Up', 3, '12 reps each leg', 60,
         ['Stand facing a low step or box.', 'Step up with one foot and drive through that heel.', 'Step down slowly and switch legs.'],
         'Use a lower step, or hold a wall for balance.',
         'Glute bridge', '4/2/1', undefined, 'split-squat'),
@@ -551,7 +558,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Take a long step forward and plant both feet.', 'Lower straight down until your back knee nearly touches the floor.', 'Push through your front foot to stand.'],
         'Hold a chair for balance and shorten the range.',
         'Glute bridge', '4/2/1', undefined, 'glute-bridge'),
-      e('single-leg-rdl', 'Single-Leg Romanian Deadlift', 2, '12 reps each leg', 60,
+      e('single-leg-rdl', 'Single-Leg Romanian Deadlift', 1, '12 reps each leg', 60,
         ['Stand on one leg, soft knee, dumbbell in the opposite hand.', 'Hinge at the hips and reach the weight toward the floor.', 'Stand tall, squeezing your glute.'],
         'Touch a wall for balance, or keep the back toe on the floor.',
         'Romanian deadlift with two legs', '4/2/1', "Derek's video", 'romanian-deadlift'),
@@ -609,7 +616,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Stand facing a low step or box.', 'Step up and drive through your heel.', 'Step down slowly and switch legs.'],
         'Use a lower step or hold a wall.',
         'Split squat', '3/2/1', undefined, 'split-squat'),
-      e('side-plank', 'Side Plank', 2, '30 seconds each side', 30,
+      e('side-plank', 'Side Plank', 3, '30 seconds each side', 30,
         ['Lie on your side, elbow under your shoulder.', 'Lift your hips into a straight line.', 'Hold and breathe. Switch sides.'],
         'Side plank on knees instead of feet.',
         'Dead bug', '3/2/1', undefined, 'dead-bug'),
@@ -643,11 +650,11 @@ export const WORKOUTS: Workout[] = [  {
         ['Sit at the machine, knees under the pad.', 'Pull the bar down to your upper chest.', 'Let it rise slowly.'],
         'Use a lighter weight or a band pulldown.',
         'Seated cable row', '3/2/1', YMOVE, 'seated-cable-row'),
-      e('pallof-press', 'Pallof Press', 2, '10 reps each side', 30,
+      e('pallof-press', 'Pallof Press', 1, '10 reps each side', 30,
         ['Stand sideways to a cable or band at chest height.', 'Press the handle straight out and hold.', 'Resist the pull. Return slowly.'],
         'Use a lighter band or shorten the hold.',
         'Dead bug', '3/2/1', undefined, 'dead-bug'),
-      e('bird-dog', 'Bird Dog', 2, '8 reps each side', 30,
+      e('bird-dog', 'Bird Dog', 1, '8 reps each side', 30,
         ['Start on hands and knees, back flat.', 'Reach one arm forward and the opposite leg back.', 'Hold for 2 seconds, then switch.'],
         'Lift only the arm, or only the leg.',
         'Dead bug', '3/2/1', undefined, 'dead-bug'),
@@ -723,7 +730,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Stand on one leg, soft knee.', 'Hinge at the hips and reach toward the floor.', 'Stand tall, squeezing your glute.'],
         'Touch a wall for balance.',
         'Romanian deadlift with two legs', '3/1/1', "Derek's video", 'romanian-deadlift'),
-      e('side-plank', 'Side Plank', 3, '30 seconds each side', 30,
+      e('side-plank', 'Side Plank', 2, '30 seconds each side', 30,
         ['Lie on your side, elbow under your shoulder.', 'Lift your hips into a straight line.', 'Hold and breathe.'],
         'Side plank on knees.',
         'Dead bug', '3/1/1', undefined, 'dead-bug'),
@@ -837,7 +844,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Stand facing a step or box.', 'Step up and drive through your heel.', 'Step down slowly.'],
         'Use a lower step.',
         'Split squat', '3/1/1', undefined, 'split-squat'),
-      e('side-plank', 'Side Plank', 3, '30 seconds each side', 60,
+      e('side-plank', 'Side Plank', 4, '30 seconds each side', 60,
         ['Lie on your side, elbow under your shoulder.', 'Lift your hips into a straight line.', 'Hold and breathe. Switch sides.'],
         'Side plank on knees instead of feet.',
         'Dead bug', '3/1/1', undefined, 'dead-bug'),
@@ -875,7 +882,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Stand on one leg, soft knee.', 'Hinge and reach toward the floor.', 'Drive up fast and stand tall.'],
         'Touch a wall for balance.',
         'Romanian deadlift with two legs', '3/1/1', "Derek's video", 'romanian-deadlift'),
-      e('pallof-press', 'Pallof Press', 4, '5 reps each side', 60,
+      e('pallof-press', 'Pallof Press', 2, '5 reps each side', 60,
         ['Stand sideways to a cable or band at chest height.', 'Press the handle straight out and hold.', 'Resist the pull. Return slowly.'],
         'Use a lighter band or shorten the hold.',
         'Dead bug', '3/1/1', undefined, 'dead-bug'),
@@ -913,15 +920,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Hold dumbbells at shoulder height, palms forward.', 'Press up until your arms are straight.', 'Lower slowly for 3 to 4 seconds.'],
         'Press one arm at a time while seated.',
         'Push-up on a wall', '4/2/1', undefined, 'seated-dumbbell-overhead-press'),
-      e('plank', 'Plank', 1, '20 seconds', 30,
-        ['Rest on forearms and toes, body in one straight line.', 'Squeeze your glutes and brace your belly.', 'Breathe steadily. Do not let your hips sag.'],
-        'Plank on knees instead of toes.',
-        'Dead bug', '4/2/1', undefined, 'dead-bug'),
-      e('side-plank', 'Side Plank', 1, '15 seconds each side', 30,
-        ['Lie on your side, elbow under your shoulder.', 'Lift your hips into a straight line.', 'Hold and breathe. Switch sides.'],
-        'Side plank on knees instead of feet.',
-        'Dead bug', '4/2/1', undefined, 'dead-bug'),
-      e('pallof-press', 'Pallof Press', 1, '12 reps each side', 30,
+      e('pallof-press', 'Pallof Press', 3, '12 reps each side', 30,
         ['Stand sideways to a cable or band at chest height.', 'Press the handle straight out and hold.', 'Resist the pull. Return slowly.'],
         'Use a lighter band or shorten the hold.',
         'Dead bug', '4/2/1', undefined, 'dead-bug'),
@@ -963,15 +962,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Stand facing a low step or box.', 'Step up and drive through your heel.', 'Step down slowly and switch legs.'],
         'Use a lower step or hold a wall.',
         'Split squat', '3/2/1', undefined, 'split-squat'),
-      e('plank', 'Plank', 2, '30 seconds', 30,
-        ['Rest on forearms and toes, body in one straight line.', 'Squeeze your glutes and brace your belly.', 'Breathe steadily.'],
-        'Plank on knees.',
-        'Dead bug', '3/2/1', undefined, 'dead-bug'),
-      e('side-plank', 'Side Plank', 1, '30 seconds each side', 30,
-        ['Lie on your side, elbow under your shoulder.', 'Lift your hips into a straight line.', 'Hold and breathe. Switch sides.'],
-        'Side plank on knees instead of feet.',
-        'Dead bug', '3/2/1', undefined, 'dead-bug'),
-      e('pallof-press', 'Pallof Press', 1, '10 reps each side', 30,
+      e('pallof-press', 'Pallof Press', 4, '10 reps each side', 30,
         ['Stand sideways to a cable or band at chest height.', 'Press the handle straight out and hold.', 'Resist the pull. Return slowly.'],
         'Use a lighter band or shorten the hold.',
         'Dead bug', '3/2/1', undefined, 'dead-bug'),
@@ -1005,19 +996,11 @@ export const WORKOUTS: Workout[] = [  {
         ['Hold dumbbells at shoulder height.', 'Press up until your arms are straight.', 'Lower slowly.'],
         'Press one arm at a time while seated.',
         'Push-up on a bench', '3/1/1', undefined, 'seated-dumbbell-overhead-press'),
-      e('single-leg-rdl', 'Single-Leg Romanian Deadlift', 4, '8 reps each leg', 45,
+      e('single-leg-rdl', 'Single-Leg Romanian Deadlift', 5, '8 reps each leg', 45,
         ['Stand on one leg, soft knee.', 'Hinge at the hips and reach toward the floor.', 'Stand tall, squeezing your glute.'],
         'Touch a wall for balance.',
         'Romanian deadlift with two legs', '3/1/1', "Derek's video", 'romanian-deadlift'),
-      e('plank', 'Plank', 2, '40 seconds', 30,
-        ['Rest on forearms and toes, body in one straight line.', 'Squeeze your glutes and brace your belly.', 'Breathe steadily.'],
-        'Plank on knees.',
-        'Dead bug', '3/1/1', undefined, 'dead-bug'),
-      e('side-plank', 'Side Plank', 1, '30 seconds each side', 30,
-        ['Lie on your side, elbow under your shoulder.', 'Lift your hips into a straight line.', 'Hold and breathe. Switch sides.'],
-        'Side plank on knees instead of feet.',
-        'Dead bug', '3/1/1', undefined, 'dead-bug'),
-      e('pallof-press', 'Pallof Press', 1, '10 reps each side', 30,
+      e('pallof-press', 'Pallof Press', 5, '10 reps each side', 30,
         ['Stand sideways to a cable or band at chest height.', 'Press the handle straight out and hold.', 'Resist the pull. Return slowly.'],
         'Use a lighter band or shorten the hold.',
         'Dead bug', '3/1/1', undefined, 'dead-bug'),
@@ -1051,19 +1034,11 @@ export const WORKOUTS: Workout[] = [  {
         ['Hold dumbbells at shoulder height.', 'Press up until your arms are straight.', 'Lower slowly.'],
         'Press one arm at a time while seated.',
         'Push-up on a bench', '3/1/1', undefined, 'seated-dumbbell-overhead-press'),
-      e('split-squat', 'Split Squat', 4, '5 reps each leg', 120,
+      e('split-squat', 'Split Squat', 5, '5 reps each leg', 120,
         ['Take a long step forward, both feet flat on the floor.', 'Lower straight down until your back knee nearly touches the floor.', 'Press through your front foot to stand tall.'],
         'Hold a chair for balance and shorten the range.',
         'Glute bridge', '3/1/1', undefined, 'glute-bridge'),
-      e('plank', 'Plank', 2, '45 seconds', 60,
-        ['Rest on forearms and toes, body in one straight line.', 'Squeeze your glutes and brace your belly.', 'Breathe steadily.'],
-        'Plank on knees.',
-        'Dead bug', '3/1/1', undefined, 'dead-bug'),
-      e('side-plank', 'Side Plank', 2, '45 seconds each side', 60,
-        ['Lie on your side, elbow under your shoulder.', 'Lift your hips into a straight line.', 'Hold and breathe. Switch sides.'],
-        'Side plank on knees instead of feet.',
-        'Dead bug', '3/1/1', undefined, 'dead-bug'),
-      e('pallof-press', 'Pallof Press', 1, '5 reps each side', 60,
+      e('pallof-press', 'Pallof Press', 6, '5 reps each side', 60,
         ['Stand sideways to a cable or band at chest height.', 'Press the handle straight out and hold.', 'Resist the pull. Return slowly.'],
         'Use a lighter band.',
         'Dead bug', '3/1/1', undefined, 'dead-bug'),
@@ -1097,19 +1072,11 @@ export const WORKOUTS: Workout[] = [  {
         ['Sit tall, knees slightly bent.', 'Pull the handle to your belly button.', 'Lower slowly.'],
         'Use a lighter weight.',
         'Single-arm dumbbell row', '3/1/1', YMOVE, 'single-arm-dumbbell-row'),
-      e('single-leg-rdl', 'Single-Leg Romanian Deadlift', 4, '5 reps each leg', 180,
+      e('single-leg-rdl', 'Single-Leg Romanian Deadlift', 5, '5 reps each leg', 180,
         ['Stand on one leg, soft knee.', 'Hinge and reach toward the floor.', 'Drive up fast and stand tall.'],
         'Touch a wall for balance.',
         'Romanian deadlift with two legs', '3/1/1', "Derek's video", 'romanian-deadlift'),
-      e('plank', 'Plank', 2, '30 seconds', 60,
-        ['Rest on forearms and toes, body in one straight line.', 'Squeeze your glutes and brace your belly.', 'Breathe steadily.'],
-        'Plank on knees.',
-        'Dead bug', '3/1/1', undefined, 'dead-bug'),
-      e('side-plank', 'Side Plank', 1, '30 seconds each side', 60,
-        ['Lie on your side, elbow under your shoulder.', 'Lift your hips into a straight line.', 'Hold and breathe. Switch sides.'],
-        'Side plank on knees instead of feet.',
-        'Dead bug', '3/1/1', undefined, 'dead-bug'),
-      e('pallof-press', 'Pallof Press', 1, '5 reps each side', 60,
+      e('pallof-press', 'Pallof Press', 5, '5 reps each side', 60,
         ['Stand sideways to a cable or band at chest height.', 'Press the handle straight out and hold.', 'Resist the pull. Return slowly.'],
         'Use a lighter band.',
         'Dead bug', '3/1/1', undefined, 'dead-bug'),
@@ -1147,15 +1114,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Hold dumbbells at shoulder height, palms forward.', 'Press up until your arms are straight.', 'Lower slowly for 3 to 4 seconds.'],
         'Press one arm at a time while seated.',
         'Push-up on a wall', '4/2/1', undefined, 'seated-dumbbell-overhead-press'),
-      e('plank', 'Plank', 1, '20 seconds', 30,
-        ['Rest on forearms and toes, body in one straight line.', 'Squeeze your glutes and brace your belly.', 'Breathe steadily. Do not let your hips sag.'],
-        'Plank on knees instead of toes.',
-        'Dead bug', '4/2/1', undefined, 'dead-bug'),
-      e('side-plank', 'Side Plank', 1, '15 seconds each side', 30,
-        ['Lie on your side, elbow under your shoulder.', 'Lift your hips into a straight line.', 'Hold and breathe. Switch sides.'],
-        'Side plank on knees instead of feet.',
-        'Dead bug', '4/2/1', undefined, 'dead-bug'),
-      e('pallof-press', 'Pallof Press', 1, '12 reps each side', 30,
+      e('pallof-press', 'Pallof Press', 3, '12 reps each side', 30,
         ['Stand sideways to a cable or band at chest height.', 'Press the handle straight out and hold.', 'Resist the pull. Return slowly.'],
         'Use a lighter band or shorten the hold.',
         'Dead bug', '4/2/1', undefined, 'dead-bug'),
@@ -1193,15 +1152,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Hold dumbbells at shoulder height.', 'Press up until your arms are straight.', 'Lower slowly.'],
         'Press one arm at a time while seated.',
         'Push-up on a bench', '3/2/1', undefined, 'seated-dumbbell-overhead-press'),
-      e('plank', 'Plank', 2, '30 seconds', 30,
-        ['Rest on forearms and toes, body in one straight line.', 'Squeeze your glutes and brace your belly.', 'Breathe steadily.'],
-        'Plank on knees.',
-        'Dead bug', '3/2/1', undefined, 'dead-bug'),
-      e('side-plank', 'Side Plank', 1, '30 seconds each side', 30,
-        ['Lie on your side, elbow under your shoulder.', 'Lift your hips into a straight line.', 'Hold and breathe. Switch sides.'],
-        'Side plank on knees instead of feet.',
-        'Dead bug', '3/2/1', undefined, 'dead-bug'),
-      e('pallof-press', 'Pallof Press', 1, '10 reps each side', 30,
+      e('pallof-press', 'Pallof Press', 4, '10 reps each side', 30,
         ['Stand sideways to a cable or band at chest height.', 'Press the handle straight out and hold.', 'Resist the pull. Return slowly.'],
         'Use a lighter band or shorten the hold.',
         'Dead bug', '3/2/1', undefined, 'dead-bug'),
@@ -1223,7 +1174,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Hold dumbbells in front of your thighs, knees soft.', 'Push your hips back and lower the weights down your legs.', 'Stand tall, squeezing your glutes.'],
         'Use lighter dumbbells or no weight.',
         'Glute bridge', '3/1/1', undefined, 'glute-bridge'),
-      e('split-squat', 'Split Squat', 4, '10 reps each leg', 45,
+      e('split-squat', 'Split Squat', 5, '10 reps each leg', 45,
         ['Take a long step forward and plant both feet.', 'Lower straight down until your back knee nearly touches the floor.', 'Push through your front foot to stand.'],
         'Hold a chair for balance and shorten the range.',
         'Glute bridge', '3/1/1', undefined, 'glute-bridge'),
@@ -1239,15 +1190,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Hold dumbbells at shoulder height.', 'Press up until your arms are straight.', 'Lower slowly.'],
         'Press one arm at a time while seated.',
         'Push-up on a bench', '3/1/1', undefined, 'seated-dumbbell-overhead-press'),
-      e('plank', 'Plank', 2, '40 seconds', 30,
-        ['Rest on forearms and toes, body in one straight line.', 'Squeeze your glutes and brace your belly.', 'Breathe steadily.'],
-        'Plank on knees.',
-        'Dead bug', '3/1/1', undefined, 'dead-bug'),
-      e('side-plank', 'Side Plank', 1, '30 seconds each side', 30,
-        ['Lie on your side, elbow under your shoulder.', 'Lift your hips into a straight line.', 'Hold and breathe.'],
-        'Side plank on knees.',
-        'Dead bug', '3/1/1', undefined, 'dead-bug'),
-      e('pallof-press', 'Pallof Press', 1, '10 reps each side', 30,
+      e('pallof-press', 'Pallof Press', 5, '10 reps each side', 30,
         ['Stand sideways to a cable or band at chest height.', 'Press the handle straight out and hold.', 'Resist the pull. Return slowly.'],
         'Use a lighter band or shorten the hold.',
         'Dead bug', '3/1/1', undefined, 'dead-bug'),
@@ -1255,13 +1198,13 @@ export const WORKOUTS: Workout[] = [  {
   },
   {
     id: 'p4-45',
-    title: 'Phase 4 45-Minute Workout',
+    title: 'Phase 4 Full Session',
     phase: 4,
-    day: '45-minute day',
-    minutes: 45,
-    note: 'Maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Take 1 to 2 rest days between strength days.',
+    day: 'Full session',
+    minutes: 60,
+    note: 'A full session takes about 60 minutes. Maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Take 1 to 2 rest days between strength days.',
     exercises: [
-      e('barbell-back-squat', 'Barbell Back Squat', 4, '3 reps', 240,
+      e('barbell-back-squat', 'Barbell Back Squat', 4, '3 reps', 180,
         ['Set the bar across your upper back, feet shoulder width.', 'Sit back and down with control, chest up.', 'Drive through your whole foot to stand.'],
         'Drop to a goblet squat at a lighter load.',
         'Leg press', '3/1/1', YMOVE, 'goblet-squat'),
@@ -1269,7 +1212,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Hold dumbbells in front of your thighs, knees soft.', 'Push your hips back and lower the weights down your legs.', 'Stand tall, squeezing your glutes.'],
         'Use lighter dumbbells or no weight.',
         'Glute bridge', '3/1/1', undefined, 'glute-bridge'),
-      e('split-squat', 'Split Squat', 4, '5 reps each leg', 120,
+      e('split-squat', 'Split Squat', 5, '5 reps each leg', 120,
         ['Take a long step forward, both feet flat on the floor.', 'Lower straight down until your back knee nearly touches the floor.', 'Press through your front foot to stand tall.'],
         'Hold a chair for balance and shorten the range.',
         'Glute bridge', '3/1/1', undefined, 'glute-bridge'),
@@ -1285,15 +1228,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Hold dumbbells at shoulder height.', 'Press up until your arms are straight.', 'Lower slowly.'],
         'Press one arm at a time while seated.',
         'Push-up on a bench', '3/1/1', undefined, 'seated-dumbbell-overhead-press'),
-      e('plank', 'Plank', 2, '45 seconds', 60,
-        ['Rest on forearms and toes, body in one straight line.', 'Squeeze your glutes and brace your belly.', 'Breathe steadily.'],
-        'Plank on knees.',
-        'Dead bug', '3/1/1', undefined, 'dead-bug'),
-      e('side-plank', 'Side Plank', 2, '45 seconds each side', 60,
-        ['Lie on your side, elbow under your shoulder.', 'Lift your hips into a straight line.', 'Hold and breathe. Switch sides.'],
-        'Side plank on knees instead of feet.',
-        'Dead bug', '3/1/1', undefined, 'dead-bug'),
-      e('pallof-press', 'Pallof Press', 1, '5 reps each side', 60,
+      e('pallof-press', 'Pallof Press', 6, '5 reps each side', 60,
         ['Stand sideways to a cable or band at chest height.', 'Press the handle straight out and hold.', 'Resist the pull. Return slowly.'],
         'Use a lighter band.',
         'Dead bug', '3/1/1', undefined, 'dead-bug'),
@@ -1301,13 +1236,13 @@ export const WORKOUTS: Workout[] = [  {
   },
   {
     id: 'p5-45',
-    title: 'Phase 5 45-Minute Workout',
+    title: 'Phase 5 Full Session',
     phase: 5,
-    day: '45-minute day',
-    minutes: 45,
-    note: 'Power. Fast, controlled, explosive reps. Rest 3 to 5 minutes between sets on main lifts. Locked until a clean form retest AND Derek Coach approval.',
+    day: 'Full session',
+    minutes: 60,
+    note: 'A full session takes about 60 minutes. Power. Fast, controlled, explosive reps. Rest 3 to 5 minutes between sets on main lifts. Locked until a clean form retest AND Derek Coach approval.',
     exercises: [
-      e('barbell-back-squat', 'Barbell Back Squat', 4, '3 reps', 240,
+      e('barbell-back-squat', 'Barbell Back Squat', 4, '3 reps', 180,
         ['Set the bar across your upper back.', 'Lower with control, then drive up fast.', 'Land the rep with steady feet and a braced core.'],
         'Goblet squat at a lighter load, driven up fast.',
         'Leg press', '3/1/1', YMOVE, 'goblet-squat'),
@@ -1315,7 +1250,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Stand with feet wide, kettlebell on the floor in front of you.', 'Hinge at the hips and swing the weight up to chest height.', 'Let it fall back and hinge again. Keep your back flat.'],
         'Use a lighter kettlebell, or a dumbbell held with both hands.',
         'Romanian Deadlift', '1/0/1', undefined, 'romanian-deadlift'),
-      e('step-up', 'Step-Up', 4, '5 reps each leg', 180,
+      e('step-up', 'Step-Up', 5, '5 reps each leg', 180,
         ['Stand facing a step or box.', 'Step up fast and strong through your heel.', 'Step down slowly.'],
         'Use a lower step.',
         'Split squat', '3/1/1', undefined, 'split-squat'),
@@ -1331,15 +1266,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Hold dumbbells at shoulder height.', 'Press up fast and strong.', 'Lower slowly.'],
         'Press one arm at a time while seated.',
         'Push-up on a bench', '3/1/1', undefined, 'seated-dumbbell-overhead-press'),
-      e('plank', 'Plank', 2, '30 seconds', 60,
-        ['Rest on forearms and toes, body in one straight line.', 'Squeeze your glutes and brace your belly.', 'Breathe steadily.'],
-        'Plank on knees.',
-        'Dead bug', '3/1/1', undefined, 'dead-bug'),
-      e('side-plank', 'Side Plank', 1, '30 seconds each side', 60,
-        ['Lie on your side, elbow under your shoulder.', 'Lift your hips into a straight line.', 'Hold and breathe. Switch sides.'],
-        'Side plank on knees instead of feet.',
-        'Dead bug', '3/1/1', undefined, 'dead-bug'),
-      e('pallof-press', 'Pallof Press', 1, '5 reps each side', 60,
+      e('pallof-press', 'Pallof Press', 5, '5 reps each side', 60,
         ['Stand sideways to a cable or band at chest height.', 'Press the handle straight out and hold.', 'Resist the pull. Return slowly.'],
         'Use a lighter band.',
         'Dead bug', '3/1/1', undefined, 'dead-bug'),
@@ -1567,6 +1494,31 @@ export const CORE_BALANCE_WORKOUT: Workout = {
   ],
 };
 
+// Light Core, Balance and Mobility day: the extra day in a 5-day
+// Full-body or Upper / Lower week, and the 6th day in a 6-day Short
+// week. The full Core, Balance and Mobility day adds 8 core sets,
+// which pushes a 5-day week over the phase range when the 4-day
+// split is already at the top of it, so this day is one set each
+// on two balance and core moves only, no hinge work.
+export const CORE_BALANCE_LIGHT_WORKOUT: Workout = {
+  id: 'core-balance-mobility-light',
+  title: 'Balance and Mobility Day',
+  phase: 1,
+  day: 'Light core day',
+  minutes: 10,
+  note: 'A light extra day. Balance and core only, one set each. A good 5th or 6th day in the week.',
+  exercises: [
+    e('bird-dog', 'Bird Dog', 1, '12 reps each side', 30,
+      ['Start on hands and knees, back flat.', 'Reach one arm forward and the opposite leg back.', 'Hold for 2 seconds, then switch sides without rocking your hips.'],
+      'Lift only the arm, or only the leg.',
+      'Dead bug', '4/2/1', undefined, 'dead-bug'),
+    e('side-plank', 'Side Plank', 1, '15 seconds each side', 30,
+      ['Lie on your side, elbow under your shoulder.', 'Lift your hips into a straight line.', 'Hold and breathe. Switch sides.'],
+      'Side plank on knees instead of feet.',
+      'Dead bug', '4/2/1', undefined, 'dead-bug'),
+  ],
+};
+
 // ------------------------------------------------------- FOCUS AREAS
 // 8 sliders in the assessment: what the client wants to focus on.
 // 1 means not a focus, 5 means a big focus. They shape the plan's
@@ -1625,6 +1577,7 @@ export function splitForDays(days: number, phase = 1, style: TrainingStyle = 'fu
   const push = `p${p}push`;
   const pull = `p${p}pull`;
   const legs = `p${p}legs`;
+  const legsLight = `p${p}legs-light`;
   const upperA = `p${p}upper-a`;
   const upperB = `p${p}upper-b`;
   const lowerA = `p${p}lower-a`;
@@ -1632,12 +1585,15 @@ export function splitForDays(days: number, phase = 1, style: TrainingStyle = 'fu
   if (days <= 3) {
     if (sessionMinutes === 45 || sessionMinutes === 60) {
       const w = sessionMinutes === 45 ? w45 : w60;
+      // At Phase 4 and 5 a full session takes about 60 minutes, so a
+      // 45-minute pick runs the 60-minute session and the label says so.
+      const labelMin = sessionMinutes === 45 && p >= 4 ? 60 : sessionMinutes;
       return {
-        label: `Full-body, ${sessionMinutes} minutes, ${days} days a week`,
+        label: `Full-body, ${labelMin} minutes, ${days} days a week`,
         days: [
-          { name: `Day 1: Full-body, ${sessionMinutes} minutes`, workoutId: w, group: 'full' },
-          { name: `Day 2: Full-body, ${sessionMinutes} minutes`, workoutId: w, group: 'full' },
-          ...(days >= 3 ? [{ name: `Day 3: Full-body, ${sessionMinutes} minutes`, workoutId: w, group: 'full' as const }] : []),
+          { name: `Day 1: Full-body, ${labelMin} minutes`, workoutId: w, group: 'full' },
+          { name: `Day 2: Full-body, ${labelMin} minutes`, workoutId: w, group: 'full' },
+          ...(days >= 3 ? [{ name: `Day 3: Full-body, ${labelMin} minutes`, workoutId: w, group: 'full' as const }] : []),
         ],
       };
     }
@@ -1675,13 +1631,13 @@ export function splitForDays(days: number, phase = 1, style: TrainingStyle = 'fu
   if (style === 'upper-lower') {
     if (days === 5) {
       return {
-        label: 'Upper / Lower plus Core, Balance and Mobility, 5 days a week',
+        label: 'Upper / Lower plus Balance and Mobility, 5 days a week',
         days: [
           { name: 'Day 1: Upper A', workoutId: upperA, group: 'upper' },
           { name: 'Day 2: Lower A', workoutId: lowerA, group: 'lower' },
           { name: 'Day 3: Upper B', workoutId: upperB, group: 'upper' },
           { name: 'Day 4: Lower B', workoutId: lowerB, group: 'lower' },
-          { name: 'Day 5: Core, Balance and Mobility', workoutId: 'core-balance-mobility', group: 'short' },
+          { name: 'Day 5: Balance and Mobility', workoutId: 'core-balance-mobility-light', group: 'short' },
         ],
       };
     }
@@ -1696,7 +1652,7 @@ export function splitForDays(days: number, phase = 1, style: TrainingStyle = 'fu
         { name: 'Day 3: Legs', workoutId: legs, group: 'legs' },
         { name: 'Day 4: Push', workoutId: push, group: 'push' },
         { name: 'Day 5: Pull', workoutId: pull, group: 'pull' },
-        { name: 'Day 6: Legs', workoutId: legs, group: 'legs' },
+        { name: 'Day 6: Legs (Light)', workoutId: legsLight, group: 'legs' },
       ],
     };
   }
@@ -1709,7 +1665,7 @@ export function splitForDays(days: number, phase = 1, style: TrainingStyle = 'fu
         { name: 'Day 3: Legs', workoutId: legs, group: 'legs' },
         { name: 'Day 4: Push', workoutId: push, group: 'push' },
         { name: 'Day 5: Pull', workoutId: pull, group: 'pull' },
-        ...(days >= 6 ? [{ name: 'Day 6: Legs', workoutId: legs, group: 'legs' as const }] : []),
+        ...(days >= 6 ? [{ name: 'Day 6: Legs (Light)', workoutId: legsLight, group: 'legs' as const }] : []),
       ],
     };
   }
@@ -1732,7 +1688,7 @@ export function splitForDays(days: number, phase = 1, style: TrainingStyle = 'fu
           { name: 'Day 3: Legs', workoutId: legs, group: 'legs' },
           { name: 'Day 4: Push', workoutId: push, group: 'push' },
           { name: 'Day 5: Pull', workoutId: pull, group: 'pull' },
-          ...(days >= 6 ? [{ name: 'Day 6: Legs', workoutId: legs, group: 'legs' as const }] : []),
+          ...(days >= 6 ? [{ name: 'Day 6: Legs (Light)', workoutId: legsLight, group: 'legs' as const }] : []),
         ],
       };
     }
@@ -1746,19 +1702,19 @@ export function splitForDays(days: number, phase = 1, style: TrainingStyle = 'fu
         { name: 'Day 3: Core, Balance and Mobility', workoutId: 'core-balance-mobility', group: 'short' },
         { name: 'Day 4: Short session 1', workoutId: b1, group: 'short' },
         { name: 'Day 5: Short session 2', workoutId: b2, group: 'short' },
-        ...(days >= 6 ? [{ name: 'Day 6: Core, Balance and Mobility', workoutId: 'core-balance-mobility', group: 'short' as const }] : []),
+        ...(days >= 6 ? [{ name: 'Day 6: Balance and Mobility', workoutId: 'core-balance-mobility-light', group: 'short' as const }] : []),
       ],
     };
   }
   if (days === 5) {
     return {
-      label: 'Full-body A and B plus Core, Balance and Mobility, 5 days a week',
+      label: 'Full-body A and B plus Balance and Mobility, 5 days a week',
       days: [
         { name: 'Day 1: Full-body A', workoutId: a, group: 'full' },
         { name: 'Day 2: Full-body B', workoutId: b, group: 'full' },
         { name: 'Day 3: Full-body A', workoutId: a, group: 'full' },
         { name: 'Day 4: Full-body B', workoutId: b, group: 'full' },
-        { name: 'Day 5: Core, Balance and Mobility', workoutId: 'core-balance-mobility', group: 'full' },
+        { name: 'Day 5: Balance and Mobility', workoutId: 'core-balance-mobility-light', group: 'full' },
       ],
     };
   }
@@ -1774,7 +1730,7 @@ export function splitForDays(days: number, phase = 1, style: TrainingStyle = 'fu
       { name: 'Day 3: Legs', workoutId: legs, group: 'legs' },
       { name: 'Day 4: Push', workoutId: push, group: 'push' },
       { name: 'Day 5: Pull', workoutId: pull, group: 'pull' },
-      { name: 'Day 6: Legs', workoutId: legs, group: 'legs' },
+      { name: 'Day 6: Legs (Light)', workoutId: legsLight, group: 'legs' },
     ],
   };
 }
@@ -1854,6 +1810,25 @@ export const PPL_WORKOUTS: Workout[] = [
   pplWorkout('p5legs', 'Phase 5 Legs', 5, 60, 'Legs day: power. Fast, controlled, explosive reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '3/1/1', [
     ['Barbell Back Squat', 5, '3 reps', 240], ['Leg Press', 5, '3 reps', 240], ['Step-Up', 5, '5 reps each leg', 180], ['Single-Leg Romanian Deadlift', 5, '5 reps each leg', 120], ['Kettlebell Swing', 3, '5 reps', 120, '1/0/1'],
   ]),
+  // Light Legs day: the second Legs day in a 6-day week. Same moves
+  // and same loads as the first Legs day, fewer sets, so the second
+  // Legs day does not double the weekly squat and single-leg sets
+  // past the phase range. Used only as Day 6 (see splitForDays).
+  pplWorkout('p1legs-light', 'Phase 1 Legs (Light)', 1, 30, 'Second Legs day of the week. Lighter than the first Legs day, same moves and same loads, fewer sets. Each muscle rests 2 to 3 days before its next Legs day.', '4/2/1', [
+    ['Dumbbell Goblet Squat', 2, '12 reps', 60], ['Leg Press', 2, '12 reps', 60], ['Split Squat', 2, '12 reps each leg', 60], ['Single-Leg Romanian Deadlift', 2, '12 reps each leg', 60], ['Glute Bridge', 2, '15 reps', 30],
+  ]),
+  pplWorkout('p2legs-light', 'Phase 2 Legs (Light)', 2, 30, 'Second Legs day of the week. Lighter than the first Legs day, same moves and same loads, fewer sets. Each muscle rests 2 to 3 days before its next Legs day.', '3/2/1', [
+    ['Barbell Back Squat', 2, '8 reps', 60], ['Leg Press', 2, '8 reps', 120], ['Split Squat', 2, '10 reps each leg', 45], ['Single-Leg Romanian Deadlift', 2, '8 reps each leg', 45], ['Glute Bridge', 2, '12 reps', 30],
+  ]),
+  pplWorkout('p3legs-light', 'Phase 3 Legs (Light)', 3, 35, 'Second Legs day of the week. Lighter than the first Legs day, same moves and same loads, fewer sets. Each muscle rests 2 to 3 days before its next Legs day.', '3/1/1', [
+    ['Barbell Back Squat', 3, '6 reps', 120], ['Leg Press', 2, '6 reps', 120], ['Split Squat', 2, '10 reps each leg', 45], ['Single-Leg Romanian Deadlift', 3, '8 reps each leg', 45], ['Glute Bridge', 2, '12 reps', 30],
+  ]),
+  pplWorkout('p4legs-light', 'Phase 4 Legs (Light)', 4, 40, 'Second Legs day of the week. Lighter than the first Legs day, same moves and same loads, fewer sets. Maximal strength. Only after Phase 3 and a clean Week 12 retest. Each muscle rests 2 to 3 days before its next Legs day.', '3/1/1', [
+    ['Barbell Back Squat', 3, '3 reps', 240], ['Leg Press', 3, '3 reps', 240], ['Split Squat', 3, '5 reps each leg', 120], ['Single-Leg Romanian Deadlift', 3, '5 reps each leg', 120], ['Glute Bridge', 2, '5 reps', 60],
+  ]),
+  pplWorkout('p5legs-light', 'Phase 5 Legs (Light)', 5, 35, 'Second Legs day of the week. Lighter than the first Legs day, same moves and same loads, fewer sets. Locked until a clean form retest AND Derek approves it in Coach. Each muscle rests 2 to 3 days before its next Legs day.', '3/1/1', [
+    ['Barbell Back Squat', 3, '3 reps', 240], ['Leg Press', 2, '3 reps', 240], ['Step-Up', 2, '5 reps each leg', 180], ['Single-Leg Romanian Deadlift', 3, '5 reps each leg', 120], ['Kettlebell Swing', 2, '5 reps', 120, '1/0/1'],
+  ]),
 ];
 
 // PPL workouts live in the main WORKOUTS list, so phase gating, the
@@ -1897,7 +1872,7 @@ export const UPPER_LOWER_WORKOUTS: Workout[] = [
     ['Dumbbell Goblet Squat', 3, '12 reps', 60], ['Romanian Deadlift', 3, '12 reps', 60], ['Step-Up', 2, '12 reps each leg', 60], ['Single-Leg Romanian Deadlift', 2, '12 reps each leg', 60], ['Dead Bug', 2, '12 reps', 30],
   ]),
   ulWorkout('p2upper-a', 'Phase 2 Upper A', 2, 40, 'Upper day: chest, back, shoulders, and core. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/2/1', [
-    ['Dumbbell Bench Press', 3, '10 reps', 45], ['Seated Cable Row', 3, '10 reps', 45], ['Dumbbell Overhead Press', 3, '10 reps', 45], ['Seated Dumbbell Overhead Press', 3, '10 reps', 45], ['Pallof Press', 3, '10 reps each side', 30],
+    ['Dumbbell Bench Press', 3, '10 reps', 45], ['Seated Cable Row', 3, '10 reps', 45], ['Dumbbell Overhead Press', 3, '10 reps', 45], ['Seated Dumbbell Overhead Press', 3, '10 reps', 45], ['Pallof Press', 2, '10 reps each side', 30],
   ]),
   ulWorkout('p2upper-b', 'Phase 2 Upper B', 2, 45, 'Upper day: chest, back, shoulders, and core. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/2/1', [
     ['Dumbbell Bench Press', 3, '10 reps', 45], ['Push-Up', 3, '10 reps', 45], ['Seated Dumbbell Overhead Press', 3, '10 reps', 45], ['Lat Pulldown', 3, '10 reps', 45], ['Single-Arm Dumbbell Row', 3, '10 reps each arm', 45], ['Side Plank', 3, '30 seconds each side', 30],
@@ -1906,7 +1881,7 @@ export const UPPER_LOWER_WORKOUTS: Workout[] = [
     ['Barbell Back Squat', 4, '8 reps', 60], ['Split Squat', 3, '10 reps each leg', 45], ['Glute Bridge', 4, '12 reps', 30], ['Bird Dog', 3, '8 reps each side', 30],
   ]),
   ulWorkout('p2lower-b', 'Phase 2 Lower B', 2, 45, 'Lower day: legs, glutes, and core. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/2/1', [
-    ['Leg Press', 4, '8 reps', 120], ['Romanian Deadlift', 4, '10 reps', 45], ['Step-Up', 3, '10 reps each leg', 45], ['Single-Leg Romanian Deadlift', 3, '8 reps each leg', 45], ['Dead Bug', 3, '8 reps', 30],
+    ['Leg Press', 4, '8 reps', 120], ['Romanian Deadlift', 4, '10 reps', 45], ['Step-Up', 3, '10 reps each leg', 45], ['Single-Leg Romanian Deadlift', 3, '8 reps each leg', 45], ['Dead Bug', 2, '8 reps', 30],
   ]),
   ulWorkout('p3upper-a', 'Phase 3 Upper A', 3, 45, 'Upper day: chest, back, shoulders, and core. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
     ['Dumbbell Bench Press', 3, '8 reps', 90], ['Seated Cable Row', 3, '10 reps', 90], ['Dumbbell Overhead Press', 3, '8 reps', 90], ['Seated Dumbbell Overhead Press', 4, '8 reps', 90], ['Pallof Press', 3, '10 reps each side', 30],
@@ -1932,8 +1907,8 @@ export const UPPER_LOWER_WORKOUTS: Workout[] = [
   ulWorkout('p4lower-b', 'Phase 4 Lower B', 4, 55, 'Lower day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/1/1', [
     ['Leg Press', 6, '3 reps', 240], ['Barbell Deadlift', 6, '3 reps', 240], ['Step-Up', 4, '5 reps each leg', 120], ['Single-Leg Romanian Deadlift', 4, '5 reps each leg', 120], ['Dead Bug', 3, '5 reps', 60],
   ]),
-  ulWorkout('p5upper-a', 'Phase 5 Upper A', 5, 50, 'Upper day: power. Fast, controlled reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
-    ['Dumbbell Bench Press', 3, '5 reps', 180], ['Dumbbell Overhead Press', 4, '5 reps', 180], ['Seated Dumbbell Overhead Press', 4, '5 reps', 180], ['Push-Up', 4, '5 reps', 180], ['Pallof Press', 3, '5 reps each side', 60],
+  ulWorkout('p5upper-a', 'Phase 5 Upper A', 5, 55, 'Upper day: power. Fast, controlled reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
+    ['Dumbbell Bench Press', 3, '5 reps', 180], ['Seated Cable Row', 3, '5 reps', 180], ['Dumbbell Overhead Press', 4, '5 reps', 180], ['Seated Dumbbell Overhead Press', 4, '5 reps', 180], ['Push-Up', 4, '5 reps', 180], ['Pallof Press', 3, '5 reps each side', 60],
   ]),
   ulWorkout('p5upper-b', 'Phase 5 Upper B', 5, 55, 'Upper day: power. Fast, controlled reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
     ['Lat Pulldown', 4, '5 reps', 180], ['Seated Cable Row', 3, '5 reps', 180], ['Single-Arm Dumbbell Row', 3, '5 reps each arm', 180], ['Seated Dumbbell Overhead Press', 4, '5 reps', 180], ['Push-Up', 4, '5 reps', 180], ['Side Plank', 3, '30 seconds each side', 60],
@@ -2121,16 +2096,20 @@ export const VOLUME_MUSCLES: { id: MuscleGroup; label: string }[] = [
 /** Sets per muscle per week, from the workouts in the client's current
  * split. Counts each exercise once, under its primary muscle. Legs run
  * high on purpose: squats, hinges, and single-leg moves all count
- * toward legs, so being over the range on legs is normal. */
-export function weeklyVolumeForSplit(split: { days: SplitDay[] }, workouts: Workout[]): Record<MuscleGroup, number> {
+ * toward legs, so being over the range on legs is normal. With a class
+ * id, the sets are the class-adjusted sets the player actually uses
+ * (applyClassFocus, same as the workout player), so the table shows
+ * the volume the client really does, not the base volume. */
+export function weeklyVolumeForSplit(split: { days: SplitDay[] }, workouts: Workout[], classId?: string): Record<MuscleGroup, number> {
   const out: Record<MuscleGroup, number> = { chest: 0, back: 0, shoulders: 0, legs: 0, core: 0 };
   const byId = new Map(workouts.map((w) => [w.id, w]));
   for (const day of split.days) {
     const w = byId.get(day.workoutId);
     if (!w) continue;
     for (const ex of w.exercises) {
+      const sets = classId ? applyClassFocus(ex, classId, w.phase).exercise.sets : ex.sets;
       const m = EXERCISE_MUSCLE[ex.name];
-      if (m) out[m] += ex.sets;
+      if (m) out[m] += sets;
     }
   }
   return out;
@@ -2183,19 +2162,22 @@ export interface WeeklyVolumeDetail {
 }
 
 /** Weekly sets per muscle, with legs split into squat, hinge, and
- * single-leg, from the workouts in the client's current split. */
-export function weeklyVolumeDetailForSplit(split: { days: SplitDay[] }, workouts: Workout[]): WeeklyVolumeDetail {
-  const base = weeklyVolumeForSplit(split, workouts);
+ * single-leg, from the workouts in the client's current split. With a
+ * class id, the sets are the class-adjusted sets the player actually
+ * uses, so the table matches what the client does. */
+export function weeklyVolumeDetailForSplit(split: { days: SplitDay[] }, workouts: Workout[], classId?: string): WeeklyVolumeDetail {
+  const base = weeklyVolumeForSplit(split, workouts, classId);
   const out: WeeklyVolumeDetail = { ...base, squat: 0, hinge: 0, singleLeg: 0 };
   const byId = new Map(workouts.map((w) => [w.id, w]));
   for (const day of split.days) {
     const w = byId.get(day.workoutId);
     if (!w) continue;
     for (const ex of w.exercises) {
+      const sets = classId ? applyClassFocus(ex, classId, w.phase).exercise.sets : ex.sets;
       const sub = LEG_SUBGROUP[ex.name];
-      if (sub === 'squat') out.squat += ex.sets;
-      else if (sub === 'hinge') out.hinge += ex.sets;
-      else if (sub === 'single-leg') out.singleLeg += ex.sets;
+      if (sub === 'squat') out.squat += sets;
+      else if (sub === 'hinge') out.hinge += sets;
+      else if (sub === 'single-leg') out.singleLeg += sets;
     }
   }
   return out;
