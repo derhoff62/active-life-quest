@@ -459,6 +459,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     }
     // Ansel cheers a PR: +5 XP once per workout with a new personal record.
     if (met.has('ansel') && prCount > 0) { bonus += 5; bonusNames.push('Ansel'); }
+    // Goal finisher: +5 XP, paid at finish and only when the workout
+    // itself earns XP, so a second workout the same day or a backdated
+    // workout earns nothing from the finisher either (Dec 7, 2026).
+    const finisherXp = finisherDone && earnsXp ? 5 : 0;
     update((d) => {
       d.workouts.push({
         id: `w${Date.now()}`,
@@ -486,20 +490,24 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           d.prs.push({ exercise: ex.name, weight: w, reps: Number(entry.r) || 0, date: chosenIso });
         }
       }
-      if (earnsXp) d.xp += 50 + bonus + prCount * 10;
+      if (earnsXp) d.xp += 50 + bonus + prCount * 10 + finisherXp;
       awardBadges(d);
     });
     setActiveId(null);
     setActiveShortened(false);
     setLog({});
     setWorkoutDate(todayDayKey());
-    const xpEarned = earnsXp ? 50 + bonus + prCount * 10 : 0;
+    const xpEarned = earnsXp ? 50 + bonus + prCount * 10 + finisherXp : 0;
+    const minuteWord = minutes === 1 ? 'minute' : 'minutes';
+    const xpParts: string[] = [];
+    if (bonusNames.length) xpParts.push(`+5 XP from ${bonusNames.join(' and ')}`);
+    if (finisherXp) xpParts.push('+5 XP from the goal finisher');
     const noXpWhy = backdated
       ? ' Workouts logged for a past day earn no XP or mana.'
       : ' Your first workout today already earned the XP, so a second one earns none.';
-    const savedText = `Workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} minutes, +${xpEarned} XP.${earnsXp ? `${bonusNames.length ? ` Includes +5 XP from ${bonusNames.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''} Mana +2.` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}`;
+    const savedText = `Workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} ${minuteWord}, +${xpEarned} XP.${earnsXp ? `${xpParts.length ? ` Includes ${xpParts.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''} Mana +2.` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}`;
     setNotice(savedText);
-    toast(`Workout saved. ${minutes} minutes, +${xpEarned} XP.`);
+    toast(`Workout saved. ${minutes} ${minuteWord}, +${xpEarned} XP.`);
   }
 
   // Custom workout: moves the client can do with their gear, resolved
@@ -686,12 +694,13 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     setCustomDate(todayDayKey());
     setShowCustom(false);
     const xpEarned = earnsXp ? 50 + bonus + prCount * 10 : 0;
+    const minuteWord = minutes === 1 ? 'minute' : 'minutes';
     const noXpWhy = backdated
       ? ' Workouts logged for a past day earn no XP or mana.'
       : ' Your first workout today already earned the XP, so a second one earns none.';
-    const savedText = `My workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} minutes, +${xpEarned} XP.${earnsXp ? `${bonusNames.length ? ` Includes +5 XP from ${bonusNames.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''} Mana +2.` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}`;
+    const savedText = `My workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} ${minuteWord}, +${xpEarned} XP.${earnsXp ? `${bonusNames.length ? ` Includes +5 XP from ${bonusNames.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''} Mana +2.` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}`;
     setNotice(savedText);
-    toast(`My workout saved. ${minutes} minutes, +${xpEarned} XP.`);
+    toast(`My workout saved. ${minutes} ${minuteWord}, +${xpEarned} XP.`);
   }
 
   if (active) {
@@ -1036,12 +1045,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                     <>
                       <p className="small" style={{ margin: 0 }}>Goal finisher: {finisher.name} (+5 XP). {finisher.text}</p>
                       {finisherDone ? (
-                        <p className="small ok" style={{ margin: 0 }}>Finisher done. +5 XP earned.</p>
+                        <p className="small ok" style={{ margin: 0 }}>Finisher done. It counts when the workout saves.</p>
                       ) : (
                         <button
                           className="primary"
                           onClick={() => {
-                            update((d) => { d.xp += 5; });
                             setFinisherDone(true);
                           }}
                         >
