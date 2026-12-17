@@ -6,7 +6,7 @@
 // logged, not from the slider positions.
 import { useState } from 'react';
 import type { Ctx } from '../App';
-import { metCompanionIds, loggedToday, recoveryScore, lastLoggedLabel, awardBadges } from '../lib/store';
+import { metCompanionIds, loggedToday, recoveryScore, recoveryPartsLine, lastSleepLabel, awardBadges } from '../lib/store';
 import { sleepIsCoreForGoal } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
 import { metricSeries, TrendChart } from './Metrics';
@@ -17,7 +17,7 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
   const [sleepMsg, setSleepMsg] = useState('');
   const [sleepBusy, setSleepBusy] = useState(false);
 
-  const lastSleep = (doc.sleep || [])[(doc.sleep || []).length - 1] as { hours?: number } | undefined;
+  const lastSleep = (doc.sleep || [])[(doc.sleep || []).length - 1] as { date?: string; hours?: number } | undefined;
   const lastCheckin = (doc.checkins || [])[(doc.checkins || []).length - 1] as { energy?: number; sleepHours?: number; soreness?: number } | undefined;
   // Recovery score comes from the last check-in you actually logged, not
   // from the slider positions. Until the first check-in, it uses last
@@ -37,6 +37,7 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
   // later today (the form hides once sleep is logged today).
   // Hours are whole or half hours from the slider.
   const fmtH = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+  const fmtHours = (n: number) => `${fmtH(n)} ${n === 1 ? 'hour' : 'hours'}`;
   const sleepEntries = doc.sleep || [];
   const todaySleep = loggedToday(sleepEntries)
     ? (sleepEntries[sleepEntries.length - 1] as { hours?: number })
@@ -57,34 +58,34 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
   function sleepFeedback(hours: number): { short: string; line: string } {
     if (hours >= 7 && hours <= 9) {
       return {
-        short: `${fmtH(hours)} hours, in range.`,
-        line: `Good night. ${fmtH(hours)} hours is in the 7 to 9 hour range. Train as planned today.`,
+        short: `${fmtHours(hours)}, in range.`,
+        line: `Good night. ${fmtHours(hours)} is in the 7 to 9 hour range. Train as planned today.`,
       };
     }
     if (hours >= 6 && hours < 7) {
       return {
-        short: `${fmtH(hours)} hours, a bit short.`,
-        line: `A bit short. ${fmtH(hours)} hours is under the 7 to 9 hour range, so recovery will be a bit lower today. Take the next workout a little easier.`,
+        short: `${fmtHours(hours)}, a bit short.`,
+        line: `A bit short. ${fmtHours(hours)} is under the 7 to 9 hour range, so recovery will be a bit lower today. Take the next workout a little easier.`,
       };
     }
     if (hours < 6) {
       return {
-        short: `${fmtH(hours)} hours, a short night.`,
-        line: `Short night. ${fmtH(hours)} hours is well under the 7 to 9 hour range, so recovery is down today. Do the short session or a Zone 2 walk instead, no PR attempt today, and keep a steady bedtime.`,
+        short: `${fmtHours(hours)}, a short night.`,
+        line: `Short night. ${fmtHours(hours)} is well under the 7 to 9 hour range, so recovery is down today. Do the short session or a Zone 2 walk instead, no PR attempt today, and keep a steady bedtime.`,
       };
     }
     return {
-      short: `${fmtH(hours)} hours, a long night.`,
-      line: `Long night. ${fmtH(hours)} hours is over the 7 to 9 hour range. That is fine on its own. If you feel groggy, or you sleep this long most nights, tell Derek in a check-in.`,
+      short: `${fmtHours(hours)}, a long night.`,
+      line: `Long night. ${fmtHours(hours)} is over the 7 to 9 hour range. That is fine on its own. If you feel groggy, or you sleep this long most nights, tell Derek in a check-in.`,
     };
   }
   const feedback = todaySleep ? sleepFeedback(Number(todaySleep.hours ?? 0)) : null;
   const feedbackCompare: string[] = [];
   if (todaySleep && prevSleep !== undefined) {
     const diff = Number(todaySleep.hours ?? 0) - Number(prevSleep);
-    if (diff > 0) feedbackCompare.push(`That is ${fmtH(diff)} hour${diff === 1 ? '' : 's'} more than last night.`);
-    else if (diff < 0) feedbackCompare.push(`That is ${fmtH(-diff)} hour${-diff === 1 ? '' : 's'} less than last night.`);
-    else feedbackCompare.push('That is the same as last night.');
+    if (diff > 0) feedbackCompare.push(`That is ${fmtH(diff)} hour${diff === 1 ? '' : 's'} more than your last sleep log.`);
+    else if (diff < 0) feedbackCompare.push(`That is ${fmtH(-diff)} hour${-diff === 1 ? '' : 's'} less than your last sleep log.`);
+    else feedbackCompare.push('That is the same as your last sleep log.');
   }
   if (todaySleep && avgSleep !== null) {
     const diff = Number(todaySleep.hours ?? 0) - avgSleep;
@@ -118,10 +119,9 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
         <summary>Sleep and recovery</summary>
         <p>Recovery is part of training. The gym gives the stimulus, recovery builds on it.</p>
         <p>
-          Recovery score from your last check-in: {lastCheckin ? `${rec}/100` : 'not set yet, log your first check-in on Today'}. Sleep 40, aches 25, energy 25, rest rhythm 10.
+          Recovery score from your last check-in: {lastCheckin ? `${rec} of 100. ${recoveryPartsLine(lastCheckin.sleepHours ?? lastSleep?.hours ?? 7, lastCheckin.soreness ?? 3, lastCheckin.energy ?? 7, true)}` : 'not set yet, log your first check-in on Today. It is scored out of 100: sleep up to 40, aches up to 25, energy up to 25, rest rhythm up to 10.'}
         </p>
-        <p className="small muted">Last night: {lastSleep?.hours ?? 'not logged yet'} hours. Most adults do best on 7 to 9 hours.</p>
-        {lastLoggedLabel(doc.sleep) && <p className="small muted">{lastLoggedLabel(doc.sleep)}.</p>}
+        <p className="small muted">{lastSleepLabel(lastSleep)}. Most adults do best on 7 to 9 hours.</p>
         {!lastCheckin && (
           <button onClick={() => go('today')}>Log today&apos;s check-in on Today</button>
         )}
@@ -168,7 +168,7 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
           <div style={{ marginTop: 10 }}>
             {recent.map((s) => (
               <p key={s.id} className="small" style={{ margin: '2px 0' }}>
-                {new Date(String(s.date)).toLocaleDateString()}: {Number((s as { hours?: number }).hours ?? 0)} hours
+                {new Date(String(s.date)).toLocaleDateString()}: {Number((s as { hours?: number }).hours ?? 0)} {Number((s as { hours?: number }).hours ?? 0) === 1 ? 'hour' : 'hours'}
               </p>
             ))}
           </div>

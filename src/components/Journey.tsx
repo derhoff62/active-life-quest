@@ -197,7 +197,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
           {mapAttention && <AttentionBadge />}
         </summary>
       <div className="card">
-        <p><strong>Next: {nextRetestLabel(journeyNextRetest)} {nextBossLabel(journeyNextBoss)}</strong></p>
+        <p><strong>{nextRetestLabel(journeyNextRetest)} {nextBossLabel(journeyNextBoss)}</strong></p>
         <JourneyMap currentWeek={currentWeekForDoc(doc)} met={met} bossHp={doc.bossHp || {}} />
         <p className="small muted">Boss rounds at Weeks 4, 8, and 12 of every cycle, plus a review retest at the end of the road. Win the round with your class moves and mana, then do the retest to open the next land. The map above shows the first stretch, Weeks 1 to 12. The road continues below.</p>
         <p className="small"><button onClick={() => go('journey', undefined, 'companions')}>See companions</button> The portraits on the map are the companions you meet on that step. A ? is someone you have not met yet. Companions live on this tab, in "Your companions, in full" below.</p>
@@ -208,7 +208,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
           collapsed behind Show more. Combat starts closed too (Nov 28, 2026). */}
       <details className="card" id="road-ahead">
         <summary>
-          <strong>Show more: Your road ahead</strong>
+          <strong>Your road ahead</strong>
         </summary>
         <p className="small muted">Each stretch is different: a new goal, a new land, new boss rounds, and new companions. A stretch only opens after the last stretch's retest, the same gate as Week 13.</p>
         {cycleBlock(currentCycle)}
@@ -308,12 +308,12 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
           behind Show more. Combat starts closed too (Nov 28, 2026). */}
       <details className="card">
         <summary>
-          <strong>Show more: The story</strong>
+          <strong>The story</strong>
         </summary>
         <p>{STORY.firstLine}</p>
         {!doc.storySkipped && (
           <>
-            <button onClick={() => setShowStory((v) => !v)}>{showStory ? 'Show less' : 'Show more: the story'}</button>
+            <button onClick={() => setShowStory((v) => !v)}>{showStory ? 'Hide the story' : 'Read the story'}</button>
             {showStory && STORY.expanded.map((p, i) => <p key={i}>{p}</p>)}
             <button
               onClick={() => update((d) => { d.storySkipped = true; })}
@@ -336,7 +336,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
           open. */}
       <details className="card" id="companions">
         <summary>
-          <strong>Show more: Your companions, in full</strong>
+          <strong>Your companions, in full</strong>
         </summary>
         <p className="small muted">People and animals you befriend along the road, one at a time as you get further. Bosses are not companions. They are challenges you beat.</p>
         {visibleCompanions.map((c) => creatureRow(c))}
@@ -350,7 +350,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
           starts collapsed behind Show more. Combat starts closed too (Nov 28, 2026). */}
       <details className="card">
         <summary>
-          <strong>Show more: How it all fits together</strong>
+          <strong>How it all fits together</strong>
         </summary>
         <p>1. Assessment draws your map. 2. Correctives clear the path. 3. Workouts move you through the lands. 4. Retests open the next castle. 5. After Week 12, pick a new goal and cycle back.</p>
         {/* Tier 3, item 24: the "Phases 1 to 5" details are deleted.

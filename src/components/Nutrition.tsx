@@ -78,7 +78,10 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
       {/* Header: title and toggle, separate from everything else. */}
       <div className="card nut-header">
         <div className="switch-row">
-          <h2 style={{ margin: 0 }}>Nutrition, optional, always</h2>
+          <span>
+            <h2 style={{ margin: 0 }}>Nutrition, optional, always</h2>
+            <span className="switch-helper">Track my food only when this is on. Off is fine too.</span>
+          </span>
           <Switch
             checked={enabled}
             onChange={() => { update((d) => { d.nutritionEnabled = !d.nutritionEnabled; }); toast(enabled ? 'Nutrition turned off.' : 'Nutrition turned on.'); }}

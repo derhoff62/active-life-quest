@@ -80,10 +80,18 @@ function GearIcon({ piece }: { piece: ArmorPiece }) {
         <g {...common}><path d="M12 8 L28 8 L28 20 Q28 30 20 34 Q12 30 12 20 Z" fill={tierColor} stroke="none" opacity="0.85" /><path d="M20 12 L20 30" stroke="#fff" /></g>
       ) : n.includes('cloak') || n.includes('mantle') ? (
         <g {...common}><path d="M20 6 L30 34 L10 34 Z" fill={tierColor} stroke="none" opacity="0.85" /><circle cx="20" cy="12" r="2.5" fill="#fff" stroke="none" /></g>
+      ) : n.includes('crown') ? (
+        <g {...common}><path d="M7 28 L9 12 L15 20 L20 9 L25 20 L31 12 L33 28 Z" fill={tierColor} stroke="none" opacity="0.9" /><rect x="7" y="28" width="26" height="5" rx="2" fill={tierColor} stroke="none" /><circle cx="20" cy="24" r="2.2" fill="#fff" stroke="none" /><circle cx="12" cy="25" r="1.6" fill="#fff" stroke="none" /><circle cx="28" cy="25" r="1.6" fill="#fff" stroke="none" /></g>
       ) : n.includes('circlet') ? (
         <g {...common}><polygon points="8,26 12,12 18,22 20,10 22,22 28,12 32,26" fill={tierColor} stroke="none" opacity="0.9" /><circle cx="20" cy="26" r="2" fill={tierColor} stroke="none" /></g>
+      ) : n.includes('pauldron') ? (
+        <g {...common}><path d="M4 24 Q4 12 14 11 Q20 11 20 18 L20 26 L6 26 Q4 26 4 24 Z" fill={tierColor} stroke="none" opacity="0.9" /><path d="M36 24 Q36 12 26 11 Q20 11 20 18 L20 26 L34 26 Q36 26 36 24 Z" fill={tierColor} stroke="none" opacity="0.75" /><path d="M6 21 Q12 19 18 21 M22 21 Q28 19 34 21" stroke="#fff" strokeWidth="1.6" /><circle cx="12" cy="15" r="1.8" fill="#fff" stroke="none" /><circle cx="28" cy="15" r="1.8" fill="#fff" stroke="none" /></g>
+      ) : n.includes('leggings') ? (
+        <g {...common}><path d="M11 6 L29 6 L28 20 L27 34 L21 34 L20 19 L19 34 L13 34 L12 20 Z" fill={tierColor} stroke="none" opacity="0.85" /><rect x="11" y="6" width="18" height="5" fill={tierColor} stroke="none" /><path d="M13 29 L19 29 M21 29 L27 29" stroke="#fff" strokeWidth="1.6" /></g>
+      ) : n.includes('greaves') ? (
+        <g {...common}><path d="M9 8 L17 8 L17 30 Q13 34 9 30 Z" fill={tierColor} stroke="none" opacity="0.9" /><path d="M23 8 L31 8 L31 30 Q27 34 23 30 Z" fill={tierColor} stroke="none" opacity="0.75" /><circle cx="13" cy="14" r="3" fill="#fff" stroke="none" /><circle cx="27" cy="14" r="3" fill="#fff" stroke="none" /><path d="M9 22 L17 22 M23 22 L31 22" stroke="#fff" strokeWidth="1.6" /></g>
       ) : n.includes('boots') ? (
-        <g {...common}><path d="M12 8 L18 8 L18 26 L30 26 L30 32 L12 32 Z" fill={tierColor} stroke="none" opacity="0.85" /></g>
+        <g {...common}><path d="M7 7 L15 7 L15 22 Q15 25 19 26 L19 31 L7 31 Z" fill={tierColor} stroke="none" opacity="0.9" /><path d="M22 7 L30 7 L30 22 Q30 25 34 26 L34 31 L22 31 Z" fill={tierColor} stroke="none" opacity="0.72" /><rect x="6" y="5" width="10" height="5" rx="2" fill={tierColor} stroke="none" /><rect x="21" y="5" width="10" height="5" rx="2" fill={tierColor} stroke="none" /><path d="M6 31 L20 31 M21 31 L35 31" strokeWidth="3" /><path d="M9 14 L13 14 M9 18 L13 18 M24 14 L28 14 M24 18 L28 18" stroke="#fff" strokeWidth="1.5" /></g>
       ) : n.includes('belt') ? (
         <g {...common}><rect x="8" y="15" width="24" height="9" rx="4" fill={tierColor} stroke="none" opacity="0.85" /><rect x="17" y="16" width="6" height="7" fill="#fff" stroke="none" /></g>
       ) : n.includes('gauntlet') || n.includes('gloves') || n.includes('bracers') ? (
@@ -345,12 +353,12 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
 
       <details className="card gold-frame">
         <summary>
-          <strong>Show more: Armor vault</strong>
+          <strong>Armor vault</strong>
         </summary>
         <div className="creature">
           <div>
             <p>
-              {doc.guardian ? `${doc.guardian.name}, Level ${doc.level}` : 'Your guardian'} · {earnedCount} {earnedCount === 1 ? 'piece' : 'pieces'} earned
+              {earnedCount} {earnedCount === 1 ? 'piece' : 'pieces'} earned
               {next ? ` · Next: ${nextHidden ? '??? (hidden until earned)' : next.name}` : ''}
             </p>
             <p className="small muted">Armor and weapons never block a workout, quest, check-in, or retest. They are earned, one at a time, from real milestones.</p>
@@ -552,10 +560,9 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
       {(equippedWeapon || equippedArmors.length > 0) && (
       <details className="card">
         <summary>
-          <strong>Show more: Wearing now</strong>
+          <strong>Wearing now</strong>
           {newGearAttention && <AttentionBadge />}
         </summary>
-        <h3>Wearing now</h3>
         <p className="small muted">What your guardian has on. Tap Details on a piece to see how you earned it and what it does.</p>
         {equippedWeapon && <GearCard key={equippedWeapon.id} piece={equippedWeapon} {...gearCardProps(equippedWeapon)} />}
         {equippedArmors.map((p) => <GearCard key={p.id} piece={p} {...gearCardProps(p)} />)}
@@ -568,9 +575,8 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           closed too, with a badge when new gear is waiting. */}
       <details className="card" id="gear-list">
         <summary>
-          <strong>Show more: All gear</strong>
+          <strong>All gear</strong>
         </summary>
-        <h3>All gear</h3>
         <p className="small muted">
           {earnedCount} of {ARMOR.length} pieces earned. Grouped by type, earned pieces first in each group.
           Legendary and Mythical pieces stay hidden as ??? until earned. Equipping a full helmet puts it on your guardian.

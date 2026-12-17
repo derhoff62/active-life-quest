@@ -61,7 +61,7 @@ export default function Auth({ onAuth }: { onAuth: (a: { email: string; displayN
 
       <div className="card gold-frame">
         <h2>Free plan</h2>
-        <p>The assessment and Week 1 are free. After that, a {TRIAL_DAYS}-day trial, then paid coaching. No one is charged in beta.</p>
+        <p>The assessment and Week 1 are free. After that, {'a '}{TRIAL_DAYS}-day trial, then paid coaching. No one is charged in beta.</p>
         <p className="small muted">
           Have a code from Derek? Enter it here after you sign up.
         </p>
@@ -125,7 +125,12 @@ export default function Auth({ onAuth }: { onAuth: (a: { email: string; displayN
 
       <div className="card">
         <h3>How it works</h3>
-        <p>1. Pick your guardian. 2. Do the short assessment. 3. Find your next step on Today. 4. Start your first workout, about 10 to 15 minutes.</p>
+        <ol className="how-steps">
+          <li>Pick your guardian.</li>
+          <li>Do the short assessment.</li>
+          <li>Find your next step on Today.</li>
+          <li>Start your first workout, about 10 to 15 minutes.</li>
+        </ol>
         <p className="small muted">Derek reviews your assessment, then your workouts unlock.</p>
         <p className="small muted">Derek cannot fix, treat, diagnose, or cure pain. This app helps you move better with less discomfort. For sharp, new, worsening, or non-improving pain, see a doctor or physical therapist.</p>
       </div>

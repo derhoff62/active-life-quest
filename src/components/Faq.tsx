@@ -42,7 +42,10 @@ export default function Faq({ ctx }: { ctx: Ctx }) {
           </button>
         </div>
         <div className="switch-row">
-          <span><strong>Reduced motion</strong></span>
+          <span>
+            <strong>Reduced motion</strong>
+            <span className="switch-helper">Turns off the bobbing, glowing, and shimmer animations.</span>
+          </span>
           <Switch
             checked={doc.reducedMotion}
             onChange={() => { update((d) => { d.reducedMotion = !d.reducedMotion; }); toast(doc.reducedMotion ? 'Reduced motion turned off.' : 'Reduced motion turned on.'); }}
@@ -50,7 +53,6 @@ export default function Faq({ ctx }: { ctx: Ctx }) {
             hint="Tap to turn reduced motion on or off"
           />
         </div>
-        <p className="small muted">Reduced motion turns off the bobbing, glowing, and shimmer animations.</p>
         <h4>Reminders</h4>
         <p>Email and phone for reminders if you forget to log in. We only use them to remind you, never to share them.</p>
         <label htmlFor="reminder-email">Email for reminders</label>

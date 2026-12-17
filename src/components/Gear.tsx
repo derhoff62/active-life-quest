@@ -30,7 +30,7 @@ export default function Gear({ ctx }: { ctx: Ctx }) {
           aim at, and the full list all sit inside. */}
       <details className="card" id="badges">
         <summary>
-          <strong>Show more: Badges</strong>
+          <strong>Badges</strong>
         </summary>
         <p>
           <strong>{earnedCount} of {BADGES.length} earned.</strong>
@@ -46,7 +46,7 @@ export default function Gear({ ctx }: { ctx: Ctx }) {
         {nextUp.length === 0 && <p className="small">Every badge earned.</p>}
         <details>
           <summary>
-            <strong>Show all badges</strong>
+            <strong>All badges</strong>
           </summary>
           <BadgesSection earnedIds={earnedIds} />
         </details>

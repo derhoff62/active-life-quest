@@ -492,12 +492,43 @@ export function titleForLevel(level: number): string {
   return 'Apprentice';
 }
 
-export function recoveryScore(sleepHours: number, aches: number, energy: number, rested: boolean): number {
-  // Sleep 40 / Aches 25 / Energy 25 / Rest rhythm 10
+export function recoveryParts(sleepHours: number, aches: number, energy: number, rested: boolean) {
+  // Sleep 40 / Aches 25 / Energy 25 / Rest rhythm 10. Each part is
+  // points earned out of its own top score, so the parts add to the
+  // total. Display only: the score math is unchanged.
   const sleep = Math.max(0, Math.min(40, (sleepHours / 8) * 40));
   const ache = Math.max(0, Math.min(25, ((10 - aches) / 10) * 25));
   const en = Math.max(0, Math.min(25, (energy / 10) * 25));
-  return Math.round(sleep + ache + en + (rested ? 10 : 0));
+  const rest = rested ? 10 : 0;
+  return { sleep, aches: ache, energy: en, rest, total: Math.round(sleep + ache + en + rest) };
+}
+
+export function recoveryScore(sleepHours: number, aches: number, energy: number, rested: boolean): number {
+  return recoveryParts(sleepHours, aches, energy, rested).total;
+}
+
+/** Plain line naming each recovery part as points earned of its top
+ * score, so 40, 25, 25, 10 never reads as parts that should add to
+ * the total. One decimal where needed, so the parts do add up. */
+export function recoveryPartsLine(sleepHours: number, aches: number, energy: number, rested: boolean): string {
+  const p = recoveryParts(sleepHours, aches, energy, rested);
+  const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+  return `Sleep ${fmt(p.sleep)} of 40, aches ${fmt(p.aches)} of 25, energy ${fmt(p.energy)} of 25, rest rhythm ${fmt(p.rest)} of 10.`;
+}
+
+/** Sleep label by the actual log date. Only a log from today is
+ * "Last night" (sleep is logged in the morning for the night just
+ * past). Anything older names its date, so a stale log never reads
+ * as last night. */
+export function lastSleepLabel(entry: { date?: string; hours?: number } | undefined): string {
+  if (!entry || typeof entry.hours !== 'number') return 'No sleep logged yet';
+  const hours = `${entry.hours} ${entry.hours === 1 ? 'hour' : 'hours'}`;
+  const d = new Date(String(entry.date || ''));
+  if (Number.isNaN(d.getTime())) return `Last logged: ${hours}`;
+  const key = localDayKey(d);
+  if (key === todayDayKey()) return `Last night: ${hours}`;
+  if (key === yesterdayDayKey()) return `Last logged yesterday: ${hours}`;
+  return `Last logged ${d.toLocaleDateString()}: ${hours}`;
 }
 
 export function proteinRange(goalWeightLb: number | null): string {

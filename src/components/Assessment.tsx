@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Ctx } from '../App';
 import { ASSESSMENT_EXAMPLES, ASSESSMENT_QUESTIONS, CES_TEMPLATES, CONTRAINDICATIONS, DEFAULT_EQUIPMENT, EQUIPMENT_NOTES, EQUIPMENT_OPTIONS, FOCUS_AREAS, recommendPhase } from '../lib/data';
 import { bestBalanceSec, lastLoggedLabel, loggedToday, hasApprovedRetest, pendingRetests, retestStatus, retestNextPhase, assessmentStatus, phaseForDoc } from '../lib/store';
@@ -13,6 +13,16 @@ const FINDING_LABELS: { id: FindingId; label: string }[] = CES_TEMPLATES.map((t)
 export default function Assessment({ ctx }: { ctx: Ctx }) {
   const { doc, update, toast } = ctx;
   const [step, setStep] = useState(0);
+  // Step changes land at the top of the step, not wherever the Next
+  // or Back button sat at the bottom of the step before.
+  const topRef = useRef<HTMLDivElement | null>(null);
+  const prevStep = useRef(step);
+  useEffect(() => {
+    if (prevStep.current !== step) {
+      prevStep.current = step;
+      topRef.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [step]);
   const [parq, setParq] = useState<string[]>([]);
   const [flags, setFlags] = useState<string[]>([]);
   const [findings, setFindings] = useState<FindingId[]>([]);
@@ -166,10 +176,10 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
           <button className="primary" onClick={startRetake}>Retake the assessment</button>
         </div>
         <div className="card" id="retest">
-          <h3>Retest (Weeks 4, 8, and 12 of each cycle)</h3>
+          <h3>Retests every 4 weeks</h3>
           <details>
-            <summary>Show more about retests {(nextRetestDueWeek(doc) !== null || pendingRetests(doc).length > 0) && <AttentionBadge />}</summary>
-            <p className="small muted">A retest is a short check, not the full assessment. Do it at Weeks 4, 8, and 12 of each 12-week cycle. There is a review retest too, then you keep going with a new goal. You may not be able to see your own imbalance, so Derek reviews your movement screen before your phase moves. A retest Derek approves as clean moves you to the next phase and moves your corrective steps one step forward. Week 12 of each cycle is also a deload week: lighter loads that week. The next cycle only opens after that cycle's retest is approved.</p>
+            <summary>About retests {(nextRetestDueWeek(doc) !== null || pendingRetests(doc).length > 0) && <AttentionBadge />}</summary>
+            <p className="small muted">A retest is a short check, not the full assessment. Do one every 4 weeks, at the week shown on the buttons below. There is a review retest too, then you keep going with a new goal. You may not be able to see your own imbalance, so Derek reviews your movement screen before your phase moves. A retest Derek approves as clean moves you to the next phase and moves your corrective steps one step forward. Every fourth retest week is also a deload week: lighter loads that week. The next stretch only opens after that retest is approved.</p>
           </details>
           {pendingRetests(doc).length > 0 && (
             <p className="notice">Waiting for Derek to review: {pendingRetests(doc).map((r) => weekLabel(Number((r as { week?: number }).week || 0))).join(', ')}. Your phase does not move until he approves it.</p>
@@ -354,7 +364,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
   }
 
   return (
-    <div className="card" id="assessment-start">
+    <div className="card" id="assessment-start" ref={topRef}>
       <h2>Assessment, 30 to 45 minutes</h2>
       <p className="muted small">Goals and history, then the movement screen: overhead squat, single-leg squat, and postural assessment. Filming is optional and never required. Skip any video and you can still finish.</p>
 
@@ -409,11 +419,18 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
             <option value="1to3">1 to 3 years</option>
             <option value="over3">More than 3 years</option>
           </select>
-          <label>What do you want to focus on? (1 = not a focus, 5 = a big focus)</label>
+          <label>What do you want to focus on?</label>
           {FOCUS_AREAS.map((f) => (
-            <div key={f.id} style={{ marginBottom: 8 }}>
-              <label style={{ fontWeight: 400 }}>{f.label}: {focus[f.id] || 3} of 5</label>
-              <input type="range" min={1} max={5} step={1} value={focus[f.id] || 3} onChange={(e) => setFocus((p) => ({ ...p, [f.id]: Number(e.target.value) }))} />
+            <div key={f.id} className="focus-slider">
+              <label htmlFor={`focus-${f.id}`}>
+                <span>{f.label}</span>
+                <span className="focus-value">{focus[f.id] || 3} of 5</span>
+              </label>
+              <input id={`focus-${f.id}`} type="range" min={1} max={5} step={1} value={focus[f.id] || 3} aria-label={`${f.label}, ${focus[f.id] || 3} of 5`} onChange={(e) => setFocus((p) => ({ ...p, [f.id]: Number(e.target.value) }))} />
+              <div className="range-labels" aria-hidden>
+                <span>1, not a focus</span>
+                <span>5, a big focus</span>
+              </div>
             </div>
           ))}
           <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontWeight: 400 }}>
@@ -438,7 +455,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
             ))}
           </div>
           <details>
-            <summary>Show more: body details (optional)</summary>
+            <summary>Body details (optional)</summary>
             <div className="grid2">
               <div>
                 <label htmlFor="a-sex">Sex (for nutrition numbers)</label>

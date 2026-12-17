@@ -43,7 +43,7 @@ export default function Train({ ctx }: { ctx: Ctx }) {
           {needsAssessment && <AttentionBadge />}
           {needsAssessment && <span className="small muted"> · Something is due here.</span>}
         </summary>
-        <p className="small muted">Your first assessment sets your starting phase. Retests at Weeks 4, 8, and 12 check your movement again. Derek reviews every one before your phase moves.</p>
+        <p className="small muted">Your first assessment sets your starting phase. Retests every 4 weeks check your movement again. Derek reviews every one before your phase moves.</p>
         <Assessment ctx={ctx} />
       </details>
     </div>

@@ -11,6 +11,22 @@ import { cycleForWeek, nextRetestWeek, nextRetestLabel, isDeloadWeek } from '../
 import type { Workout } from '../lib/types';
 import ExampleVideo from './ExampleVideo';
 
+// Display-layer dedupe by workout id (Dec 17, 2026): data.ts pushes
+// PPL_WORKOUTS and UPPER_LOWER_WORKOUTS into WORKOUTS, and the lists
+// below spread those arrays again, so every Push / Pull / Legs and
+// Upper / Lower session (the light Legs days included) was in the
+// "Workouts for Phase" list twice. First occurrence wins, so list
+// order and every by-id lookup (player, resume, split, volume) read
+// exactly what they read before. Routing and volume are untouched.
+function dedupeWorkoutsById(list: Workout[]): Workout[] {
+  const seen = new Set<string>();
+  return list.filter((w) => {
+    if (seen.has(w.id)) return false;
+    seen.add(w.id);
+    return true;
+  });
+}
+
 function resolveForDoc(ex: Parameters<typeof resolveExercise>[0], doc: { equipment: string[]; dislikedExercises?: string[]; hurtExercises?: string[] }) {
   const disliked = (doc.dislikedExercises || []).includes(ex.id) || (doc.hurtExercises || []).includes(ex.id);
   if (!disliked) return resolveExercise(ex, doc.equipment);
@@ -76,7 +92,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const [activeShortened, setActiveShortened] = useState(false);
   const customKey = useRef(0);
   const [notice, setNotice] = useState('');
-  const [timeMin, setTimeMin] = useState<15 | 30 | 45 | 60>(30);
+  const [timeMin, setTimeMin] = useState<15 | 30 | 45 | 60>(doc.sessionMinutes || 30);
   const [editId, setEditId] = useState<string | null>(null);
   const [editMinutes, setEditMinutes] = useState('');
   const [regressionPick, setRegressionPick] = useState<Record<string, string>>({});
@@ -111,7 +127,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     // 'ALL_WORKOUTS' before initialization" and crashed Train on
     // every load. Build the same list inline from the imported
     // arrays instead; the useMemo below still owns the shared copy.
-    const all = [...WORKOUTS, ...PPL_WORKOUTS, ...UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT];
+    const all = dedupeWorkoutsById([...WORKOUTS, ...PPL_WORKOUTS, ...UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT]);
     return all.some((w) => w.phase === p && styleOf(w.id) === saved) ? saved : null;
   });
   const timerRef = useRef<number | null>(null);
@@ -316,6 +332,22 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       // light day in any phase's split, not a strength workout.
       if (plannedW && unlocked(plannedW) && (plannedW.phase === phase || plannedW.id === 'core-balance-mobility' || plannedW.id === 'core-balance-mobility-light')) return plannedW;
     }
+    // Under 4 days, Best is the next workout in the same rotation
+    // Today previews (Day 1, then A, then B; the 45 or 60 minute
+    // session every day at those lengths). The old longest-that-fits
+    // pick re-picked Day 1 at 12 minutes while Today previewed the
+    // 35 minute A session, so the two tabs quoted different sessions.
+    // A rotation pick longer than the time cap is shortened in the
+    // player, not swapped, same as the split pick above.
+    if (daysPerWeek < 4) {
+      const rotation = WORKOUTS.filter((w) => w.phase === phase && (w.id === 'day1-first' || w.id === `p${phase}a` || w.id === `p${phase}b`));
+      const lastId = latestWorkout(doc) ? String(latestWorkout(doc)!.workoutId || '') : '';
+      const lastIdx = rotation.findIndex((w) => w.id === lastId);
+      const nextW = (doc.sessionMinutes === 45 || doc.sessionMinutes === 60)
+        ? WORKOUTS.find((w) => w.id === resolveWorkoutId(`p${phase}-${doc.sessionMinutes}`)) || rotation[(lastIdx + 1) % Math.max(1, rotation.length)]
+        : rotation[(lastIdx + 1) % Math.max(1, rotation.length)];
+      if (nextW && unlocked(nextW)) return nextW;
+    }
     const fits = pool.filter((w) => w.minutes <= bestCap);
     if (fits.length) return [...fits].sort((a, b) => b.minutes - a.minutes)[0];
     // Nothing in the client's phase fits the cap: take the shortest
@@ -345,10 +377,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
 
   // Every planned workout, all styles: the player, resume, the split
   // display, and the "Workouts for Phase {phase}" list all look a
-  // workout up here by id. Push / Pull / Legs and Upper / Lower live
-  // in their own arrays in data.ts, so they must be included here or
-  // a workout started from its style tab would have no player.
-  const ALL_WORKOUTS: Workout[] = useMemo(() => [...WORKOUTS, ...PPL_WORKOUTS, ...UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT], []);
+  // workout up here by id. Push / Pull / Legs and Upper / Lower are
+  // spread in from their own arrays, and data.ts also pushes them
+  // into WORKOUTS, so the concatenation holds each of those sessions
+  // twice. Deduped by id (first occurrence wins) so each session
+  // shows once in the list; by-id lookups are unchanged.
+  const ALL_WORKOUTS: Workout[] = useMemo(() => dedupeWorkoutsById([...WORKOUTS, ...PPL_WORKOUTS, ...UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT]), []);
   const active: Workout | undefined = useMemo(() => {
     const found = ALL_WORKOUTS.find((w) => w.id === resolveWorkoutId(activeId || ''));
     if (found) return found;
@@ -1309,7 +1343,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             )}
             {classFocus && (
               <details>
-                <summary>Show more about your class focus</summary>
+                <summary>About your class focus</summary>
                 <p className="small">{classFocus.detail}</p>
               </details>
             )}
@@ -1479,7 +1513,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       </details>
 
       <details>
-        <summary>Show more about your weekly sets and time</summary>
+        <summary>About your weekly sets and time</summary>
       <div className="card">
         <h3>Fit the workout to your time</h3>
         <p>Shorter workouts need more days: at {timeMin === 45 ? '45 or more' : timeMin} minutes, train {daysNeeded} days a week to hit your Phase {phase} weekly sets ({weeklySets} per muscle). {style === 'ppl' ? 'Push, Pull, and Legs work different muscles, so each muscle gets 2 to 3 days off before its next session.' : style === 'short' ? 'Short sessions are short daily sessions, not full strength sessions, so they do not add heavy volume every day.' : 'Full-body days work the same muscles each day, so take 1 to 2 rest days between strength days.'}</p>

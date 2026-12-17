@@ -117,7 +117,7 @@ const HAIR_L = '#8a6238';
 // chin crescent was 15 wide, ~3 units thick at the centre, in the same
 // medium brown as the hair, and it vanished at preview size. Still brown,
 // not black, and still chin-only (see the beard block below).
-const BEARD_C = '#40260f';
+// Beard fill now rides beardGrad (premium pass); base tone #40260f.
 
 export default function GuardianAvatar({
   guardian,
@@ -322,7 +322,7 @@ export default function GuardianAvatar({
   const capeName = partName(g.capeColor);
   const armMain = COLOR_HEX[armName];
   const armDark = shade(armMain, -45);
-  const armLight = shade(armMain, 40);
+  // Sleeve fill rides armGrad (premium pass), lighter than torso.
   // Sleeve fill, LIGHTER than the torso: the old arms used armMain
   // itself, so on Ranger and Spellweaver (no pauldrons, torso and
   // arms the same Navy) the arm was a thin dark strip that read as
@@ -428,12 +428,12 @@ export default function GuardianAvatar({
         <>
           <circle cx="92.5" cy={eyeCy} r={eyeR} fill="#1c2b3a" />
           <circle cx="107.5" cy={eyeCy} r={eyeR} fill="#1c2b3a" />
-          {isRanger && (
-            <g fill="#fff" opacity="0.9">
-              <circle cx="91" cy={eyeCy - 1} r="0.9" />
-              <circle cx="106" cy={eyeCy - 1} r="0.9" />
-            </g>
-          )}
+          {/* Eye highlights, all classes (premium pass Dec 17): tiny
+              white glints, no sclera, per Derek's face rules. */}
+          <g fill="#fff" opacity="0.95">
+            <circle cx="91.4" cy={eyeCy - 1.1} r="0.95" />
+            <circle cx="106.4" cy={eyeCy - 1.1} r="0.95" />
+          </g>
           {faceId === 'determined' && (
             <path d="M96 34.5 L104 34.5" fill="none" stroke={mouthStroke} strokeWidth={mouthWidth} strokeLinecap="round" />
           )}
@@ -736,7 +736,7 @@ export default function GuardianAvatar({
   // strand line sits near the crown, so the brows stay visible.
   const hairCap = (
     <g>
-      <path d="M86 32 Q84 14 100 13 Q116 14 114 32 Q112 21 100 20 Q88 21 86 32 Z" fill={HAIR_C} />
+      <path d="M86 32 Q84 14 100 13 Q116 14 114 32 Q112 21 100 20 Q88 21 86 32 Z" fill={`url(#${id('hairGrad')})`} />
       <path d="M94 17 Q100 15.5 106 17" fill="none" stroke={HAIR_L} strokeWidth="2" opacity="0.8" strokeLinecap="round" />
     </g>
   );
@@ -751,7 +751,7 @@ export default function GuardianAvatar({
       ? `M85 ${topY + 12} Q84 ${topY + 20} 85 ${endY - 2}`
       : `M115 ${topY + 12} Q116 ${topY + 20} 115 ${endY - 2}`;
     return (
-      <g fill={HAIR_C}>
+      <g fill={`url(#${id('hairGrad')})`}>
         <path d={d} />
         <path d={strand} fill="none" stroke={HAIR_L} strokeWidth="2" opacity="0.7" strokeLinecap="round" />
       </g>
@@ -793,7 +793,7 @@ export default function GuardianAvatar({
         ? `M91 ${topY + 12} Q91 ${topY + 20} 92 ${tipY - 4}`
         : `M109 ${topY + 12} Q109 ${topY + 20} 108 ${tipY - 4}`;
       return (
-        <g fill={HAIR_C}>
+        <g fill={`url(#${id('hairGrad')})`}>
           <path d={d} />
           <path d={strand} fill="none" stroke={HAIR_L} strokeWidth="2" opacity="0.7" strokeLinecap="round" />
           <path d={strand2} fill="none" stroke={HAIR_L} strokeWidth="1.6" opacity="0.55" strokeLinecap="round" />
@@ -805,7 +805,7 @@ export default function GuardianAvatar({
         {/* Male only: the old under-chin band (Female has no centre
             panel any more — see the comment above). */}
         {!isFemale && (
-          <path d={`M93 ${bandTop} Q100 ${bandDip} 107 ${bandTop} L107 ${bandBottom - 1} Q100 ${bandBottom + 1} 93 ${bandBottom - 1} Z`} fill={HAIR_C} />
+          <path d={`M93 ${bandTop} Q100 ${bandDip} 107 ${bandTop} L107 ${bandBottom - 1} Q100 ${bandBottom + 1} 93 ${bandBottom - 1} Z`} fill={`url(#${id('hairGrad')})`} />
         )}
         {lock(true)}
         {lock(false)}
@@ -831,7 +831,7 @@ export default function GuardianAvatar({
   // the thin tail and read as two blue earrings.
   const ponytailTail = (
     <g>
-      <path d="M113 25 Q121 31 121 46 Q121 56 116 58 Q111 57 112 47 Q113 34 111 28 Z" fill={HAIR_C} />
+      <path d="M113 25 Q121 31 121 46 Q121 56 116 58 Q111 57 112 47 Q113 34 111 28 Z" fill={`url(#${id('hairGrad')})`} />
       <path d="M117 36 Q118 46 117 54" fill="none" stroke={HAIR_L} strokeWidth="2" opacity="0.7" strokeLinecap="round" />
       <circle cx="117" cy="34" r="3" fill={gem} stroke="#fff" strokeWidth="1.2" />
       <circle cx="117" cy="55" r="3" fill={gem} stroke="#fff" strokeWidth="1.2" />
@@ -843,7 +843,7 @@ export default function GuardianAvatar({
   // loose circles hidden behind two big gem ties, plus a stray thin
   // lock on the left that did not match — both are gone.
   const braid = (
-    <g fill={HAIR_C}>
+    <g fill={`url(#${id('hairGrad')})`}>
       <path d="M112 32 Q116 44 113 57 L110 57 Q108 44 110 32 Z" />
       <circle cx="113" cy="37" r="3.8" />
       <circle cx="112" cy="43" r="3.8" />
@@ -859,7 +859,7 @@ export default function GuardianAvatar({
   // the pauldrons. The old side balls at (85,35)/(115,35) and chest
   // balls at (86,50)/(114,50) floated with visible gaps.
   const curlyTop = (
-    <g fill={HAIR_C}>
+    <g fill={`url(#${id('hairGrad')})`}>
       <circle cx="90" cy="20" r="6" />
       <circle cx="100" cy="17" r="6.5" />
       <circle cx="110" cy="20" r="6" />
@@ -869,7 +869,7 @@ export default function GuardianAvatar({
     </g>
   );
   const curlySides = (
-    <g fill={HAIR_C}>
+    <g fill={`url(#${id('hairGrad')})`}>
       <circle cx="86" cy="36" r="5.5" />
       <circle cx="114" cy="36" r="5.5" />
       <circle cx="85" cy="44" r="4.5" />
@@ -882,7 +882,7 @@ export default function GuardianAvatar({
   // hat cone): centre y11, r7.5, so its bottom overlaps by ~4 units
   // instead of balancing on top like a pom-pom.
   const knot = (withGemBand: boolean) => (
-    <g fill={HAIR_C}>
+    <g fill={`url(#${id('hairGrad')})`}>
       <circle cx="100" cy="11" r="7.5" />
       <path d="M94 8 Q100 5 106 8" fill="none" stroke={HAIR_L} strokeWidth="2" opacity="0.8" strokeLinecap="round" />
       {withGemBand && <path d="M93 14 Q100 11 107 14" fill="none" stroke={gem} strokeWidth="3" strokeLinecap="round" />}
@@ -890,7 +890,7 @@ export default function GuardianAvatar({
   );
   const buzzCap = (
     <g>
-      <path d="M86 30 Q85 15 100 14 Q115 15 114 30 Q112 23 100 22 Q88 23 86 30 Z" fill={HAIR_C} />
+      <path d="M86 30 Q85 15 100 14 Q115 15 114 30 Q112 23 100 22 Q88 23 86 30 Z" fill={`url(#${id('hairGrad')})`} />
       <path d="M95 17 Q100 16 105 17" fill="none" stroke={HAIR_L} strokeWidth="2" opacity="0.8" strokeLinecap="round" />
     </g>
   );
@@ -952,14 +952,14 @@ export default function GuardianAvatar({
   // Male Long gets NO under-chin band here — the shared band merges
   // with the beard into a bib (see the Ranger beard below).
   const rangerLongLocks = (
-    <g fill={HAIR_C}>
+    <g fill={`url(#${id('hairGrad')})`}>
       <path d="M87 30 Q78 38 79 50 Q80 57 87 57 Q90 50 90 38 Q90 31 87 30 Z" />
       <path d="M113 30 Q122 38 121 50 Q120 57 113 57 Q110 50 110 38 Q110 31 113 30 Z" />
       <path d="M84 40 Q84 48 85 54 M116 40 Q116 48 115 54" fill="none" stroke={HAIR_L} strokeWidth="2" opacity="0.7" strokeLinecap="round" />
     </g>
   );
   const rangerSideLock = (left: boolean) => (
-    <g fill={HAIR_C}>
+    <g fill={`url(#${id('hairGrad')})`}>
       {left ? (
         <path d="M87 31 Q80 38 80 48 Q81 53 87 52 Q89 44 89 36 Z" />
       ) : (
@@ -968,7 +968,7 @@ export default function GuardianAvatar({
     </g>
   );
   const rangerCurlySides = (
-    <g fill={HAIR_C}>
+    <g fill={`url(#${id('hairGrad')})`}>
       <circle cx="82" cy="36" r="4.5" />
       <circle cx="118" cy="36" r="4.5" />
       <circle cx="81" cy="44" r="4" />
@@ -979,14 +979,14 @@ export default function GuardianAvatar({
   );
   const rangerPonytailTail = (
     <g>
-      <path d="M114 25 Q120 31 120 46 Q120 56 116 58 Q112 57 113 47 Q113 34 112 28 Z" fill={HAIR_C} />
+      <path d="M114 25 Q120 31 120 46 Q120 56 116 58 Q112 57 113 47 Q113 34 112 28 Z" fill={`url(#${id('hairGrad')})`} />
       <path d="M117 36 Q118 46 117 54" fill="none" stroke={HAIR_L} strokeWidth="2" opacity="0.7" strokeLinecap="round" />
       <circle cx="117" cy="34" r="2" fill={gem} stroke="#fff" strokeWidth="0.8" />
       <circle cx="117" cy="55" r="2" fill={gem} stroke="#fff" strokeWidth="0.8" />
     </g>
   );
   const rangerBraid = (
-    <g fill={HAIR_C}>
+    <g fill={`url(#${id('hairGrad')})`}>
       <path d="M114 32 Q118 44 116 58 L113 58 Q111 44 113 32 Z" />
       <circle cx="116" cy="37" r="3.2" />
       <circle cx="115" cy="43" r="3.2" />
@@ -1012,7 +1012,7 @@ export default function GuardianAvatar({
   const rangerTop = (
     <g>
       {hair === 'Bald' ? null : hair === 'Curly' ? (
-        <g fill={HAIR_C}>
+        <g fill={`url(#${id('hairGrad')})`}>
           <circle cx="91" cy="18" r="4" />
           <circle cx="100" cy="16.5" r="4.5" />
           <circle cx="109" cy="18" r="4" />
@@ -1031,7 +1031,7 @@ export default function GuardianAvatar({
                     ? 'M88 30 Q86 14 100 14 Q114 14 112 30 L112 21.5 Q100 19 88 17.5 Z'
                     : 'M88 30 Q86 14 100 14 Q114 14 112 30 Q110 21 100 20 Q90 21 88 30 Z'
             }
-            fill={HAIR_C}
+            fill={`url(#${id('hairGrad')})`}
           />
           {(hair === 'Short' || hair === 'ShortBeard' || hair === 'Bun' || hair === 'Topknot' || hair === 'ManBun') && (
             <path d="M94 17 Q100 15.5 106 17" fill="none" stroke={HAIR_L} strokeWidth="2" opacity="0.8" strokeLinecap="round" />
@@ -1041,7 +1041,7 @@ export default function GuardianAvatar({
             <path d="M92 17 Q100 18.5 108 20.5" fill="none" stroke={HAIR_L} strokeWidth="2" opacity="0.8" strokeLinecap="round" />
           )}
           {hair === 'Braided' && (
-            <g fill={HAIR_C}>
+            <g fill={`url(#${id('hairGrad')})`}>
               <circle cx="92" cy="15.5" r="2.5" />
               <circle cx="100" cy="14.5" r="2.5" />
               <circle cx="108" cy="15.5" r="2.5" />
@@ -1059,7 +1059,7 @@ export default function GuardianAvatar({
   // shows none, by design.
   const hoodHair = (
     <g>
-      <path d="M85 46 Q80 15 100 15 Q120 15 115 46 L112 36 Q110 20 100 20 Q90 20 88 36 Z" fill={capeMain} stroke={dark} strokeWidth="2.5" />
+      <path d="M85 46 Q80 15 100 15 Q120 15 115 46 L112 36 Q110 20 100 20 Q90 20 88 36 Z" fill={`url(#${id('capeGrad')})`} stroke={dark} strokeWidth="2.5" />
       <path d="M91 23 Q95 20 100 20" fill="none" stroke={light} strokeWidth="2" opacity="0.6" strokeLinecap="round" />
       {rangerTop}
       {isFemale && hair === 'Long' && rangerLongLocks}
@@ -1125,7 +1125,7 @@ export default function GuardianAvatar({
   // cone tip (drawn AFTER the hat), overlapping it by ~3.5 units.
   // Cone tip is at (101,-4), so the knot centre is (101,-6).
   const knotOnHat = (
-    <g fill={HAIR_C}>
+    <g fill={`url(#${id('hairGrad')})`}>
       <circle cx="101" cy="-6" r="5.5" />
       <path d="M97 -8 Q101 -10 105 -8" fill="none" stroke={HAIR_L} strokeWidth="1.8" opacity="0.8" strokeLinecap="round" />
       {(hair === 'Topknot' || hair === 'ManBun') && <path d="M96 -3 Q101 -5 106 -3" fill="none" stroke={gem} strokeWidth="2.5" strokeLinecap="round" />}
@@ -1158,6 +1158,10 @@ export default function GuardianAvatar({
             <ellipse cx="150" cy="14" rx="12" ry="4.5" />
             <ellipse cx="162" cy="18" rx="9" ry="3.5" />
           </g>
+          {/* Distant hills + far towers (depth layer, premium pass) */}
+          <path d="M0 92 Q40 62 84 84 Q128 58 200 88 L200 120 L0 120 Z" fill="#c9d6c2" opacity="0.65" />
+          <rect x="44" y="66" width="16" height="34" fill="#aebcc9" opacity="0.7" />
+          <rect x="140" y="62" width="16" height="38" fill="#aebcc9" opacity="0.7" />
           {/* Castle wall with crenellations and stone courses */}
           <rect x="6" y="88" width="188" height="80" fill="#b9c2cc" />
           {Array.from({ length: 12 }, (_, i) => (
@@ -1201,6 +1205,10 @@ export default function GuardianAvatar({
           {/* Sun through the canopy */}
           <circle cx="168" cy="26" r="12" fill="#f2d878" />
           <path d="M168 6 L168 12 M168 40 L168 46 M148 26 L154 26 M182 26 L188 26" stroke="#f2d878" strokeWidth="2.5" strokeLinecap="round" />
+          {/* Far tree line + light rays (depth layer, premium pass) */}
+          <path d="M0 150 L24 96 L48 150 L76 104 L104 150 L132 98 L160 150 L184 110 L200 150 L200 168 L0 168 Z" fill="#9fd3ae" opacity="0.55" />
+          <path d="M150 30 L96 168 L118 168 L168 44 Z" fill="#fff8d6" opacity="0.22" />
+          <path d="M178 34 L140 168 L154 168 L190 52 Z" fill="#fff8d6" opacity="0.16" />
           {/* Back trees, dark green */}
           <polygon points="8,168 28,66 48,168" fill="#1e7a46" />
           <polygon points="54,168 74,82 94,168" fill="#1e7a46" />
@@ -1252,6 +1260,10 @@ export default function GuardianAvatar({
           {/* Mist bands */}
           <rect x="0" y="138" width="200" height="10" rx="5" fill="#fff" opacity="0.1" />
           <rect x="0" y="158" width="200" height="10" rx="5" fill="#fff" opacity="0.1" />
+          {/* Distant peaks + hill (depth layer, premium pass) */}
+          <path d="M0 168 L44 104 L84 150 L122 96 L162 146 L200 112 L200 168 Z" fill="#2c4d6e" opacity="0.75" />
+          <path d="M36 118 L44 104 L52 118 L47 114 L44 120 L40 114 Z" fill="#dbe9f5" opacity="0.8" />
+          <path d="M114 110 L122 96 L130 110 L125 106 L122 112 L118 106 Z" fill="#dbe9f5" opacity="0.8" />
           {/* Pine silhouettes */}
           <polygon points="18,168 30,118 42,168" fill="#24455f" />
           <polygon points="158,168 170,126 182,168" fill="#24455f" />
@@ -1304,12 +1316,16 @@ export default function GuardianAvatar({
   // Flat scene background colour (no gradient wash, like the reference sheets).
   // Spellweaver sky is STEEL BLUE, not navy — the navy robe and the light
   // hat must both read against it.
-  const sceneBg =
-    scene === 'spellweaver' ? '#35567e'
-    : scene === 'peaks' ? '#eef5fb'
-    : scene === 'shores' ? '#eef5fb'
-    : scene === 'ranger' || scene === 'forest' ? '#dcefe0'
-    : '#f6ecd0';
+  // Premium pass (Dec 17, 2026): gradient skies + vignette + richer
+  // shading throughout. Derek's rules kept: SVG only, no nose/ears/
+  // sclera/blush, glow contextual only, staff non-demonic, hair and
+  // face geometry untouched so alignment cannot drift.
+  const skyStops: [string, string, string] =
+    scene === 'spellweaver' ? ['#4a6f9e', '#35567e', '#223c5c']
+    : scene === 'peaks' ? ['#ffffff', '#eef5fb', '#cfe2f2']
+    : scene === 'shores' ? ['#ffffff', '#eef5fb', '#cfe8f2']
+    : scene === 'ranger' || scene === 'forest' ? ['#f2faf0', '#dcefe0', '#b7dcbc']
+    : ['#fff8e2', '#f6ecd0', '#ecd9a8'];
 
   return (
     <div className="guardian-wrap">
@@ -1351,17 +1367,87 @@ export default function GuardianAvatar({
             <stop offset="70%" stopColor={weaponTier ?? gem} stopOpacity="0.3" />
             <stop offset="100%" stopColor={weaponTier ?? gem} stopOpacity="0" />
           </radialGradient>
+          <linearGradient id={id('skyGrad')} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={skyStops[0]} />
+            <stop offset="55%" stopColor={skyStops[1]} />
+            <stop offset="100%" stopColor={skyStops[2]} />
+          </linearGradient>
+          <radialGradient id={id('vignette')} cx="50%" cy="42%" r="75%">
+            <stop offset="62%" stopColor="#000" stopOpacity="0" />
+            <stop offset="100%" stopColor="#0b2239" stopOpacity="0.28" />
+          </radialGradient>
+          <linearGradient id={id('steelGrad')} x1="0" y1="0" x2="0.7" y2="1">
+            <stop offset="0%" stopColor="#eef4fa" />
+            <stop offset="45%" stopColor={STEEL} />
+            <stop offset="100%" stopColor={STEEL_DARK} />
+          </linearGradient>
+          <linearGradient id={id('goldGrad')} x1="0" y1="0" x2="0.6" y2="1">
+            <stop offset="0%" stopColor="#f2d878" />
+            <stop offset="55%" stopColor={GOLD} />
+            <stop offset="100%" stopColor={GOLD_DARK} />
+          </linearGradient>
+          <linearGradient id={id('mainGrad')} x1="0" y1="0" x2="0.8" y2="1">
+            <stop offset="0%" stopColor={shade(main, 42)} />
+            <stop offset="55%" stopColor={main} />
+            <stop offset="100%" stopColor={shade(main, -38)} />
+          </linearGradient>
+          <linearGradient id={id('armGrad')} x1="0" y1="0" x2="0.8" y2="1">
+            <stop offset="0%" stopColor={shade(armMain, 78)} />
+            <stop offset="55%" stopColor={shade(armMain, 34)} />
+            <stop offset="100%" stopColor={shade(armMain, -18)} />
+          </linearGradient>
+          <linearGradient id={id('legGrad')} x1="0" y1="0" x2="0.8" y2="1">
+            <stop offset="0%" stopColor={shade(legMain, 34)} />
+            <stop offset="60%" stopColor={legMain} />
+            <stop offset="100%" stopColor={shade(legMain, -42)} />
+          </linearGradient>
+          <linearGradient id={id('capeGrad')} x1="0" y1="0" x2="0.7" y2="1">
+            <stop offset="0%" stopColor={shade(capeMain, 36)} />
+            <stop offset="55%" stopColor={capeMain} />
+            <stop offset="100%" stopColor={shade(capeMain, -52)} />
+          </linearGradient>
+          <radialGradient id={id('skinGrad')} cx="42%" cy="36%" r="78%">
+            <stop offset="0%" stopColor={shade(SKIN, 22)} />
+            <stop offset="70%" stopColor={SKIN} />
+            <stop offset="100%" stopColor={shade(SKIN, -26)} />
+          </radialGradient>
+          <linearGradient id={id('hairGrad')} x1="0" y1="0" x2="0.6" y2="1">
+            <stop offset="0%" stopColor="#8a6238" />
+            <stop offset="55%" stopColor={HAIR_C} />
+            <stop offset="100%" stopColor="#3c2410" />
+          </linearGradient>
+          <linearGradient id={id('beardGrad')} x1="0" y1="0" x2="0.6" y2="1">
+            <stop offset="0%" stopColor="#5b3a1e" />
+            <stop offset="100%" stopColor="#2e1a08" />
+          </linearGradient>
+          <linearGradient id={id('tierGrad')} x1="0" y1="0" x2="0.7" y2="1">
+            <stop offset="0%" stopColor={shade(equipTier ?? STEEL, 70)} />
+            <stop offset="55%" stopColor={equipTier ?? STEEL} />
+            <stop offset="100%" stopColor={shade(equipTier ?? STEEL, -55)} />
+          </linearGradient>
+          <radialGradient id={id('gemGrad')} cx="38%" cy="32%" r="80%">
+            <stop offset="0%" stopColor="#ffffff" />
+            <stop offset="35%" stopColor={gemLight} />
+            <stop offset="100%" stopColor={gem} />
+          </radialGradient>
+          <linearGradient id={id('hatGrad')} x1="0" y1="0" x2="0.7" y2="1">
+            <stop offset="0%" stopColor={shade(main, 128)} />
+            <stop offset="60%" stopColor={shade(main, 92)} />
+            <stop offset="100%" stopColor={shade(main, 48)} />
+          </linearGradient>
         </defs>
 
         {/* Flat background scene, clipped to the rounded frame */}
         <g clipPath={`url(#${id('frame')})`}>
-          <rect x="0" y="0" width="200" height="200" fill={sceneBg} />
+          <rect x="0" y="0" width="200" height="200" fill={`url(#${id('skyGrad')})`} />
           {sceneArt}
         </g>
-        {/* Thin gold frame, the one epic touch kept: flat, clean, reads at any size */}
-        <rect x="2" y="2" width="196" height="196" rx="16" fill="none" stroke={GOLD} strokeWidth="3" opacity="0.8" />
+        <rect x="0" y="0" width="200" height="200" fill={`url(#${id('vignette')})`} pointerEvents="none" />
+        {/* Gold frame with inner shadow line (premium pass) */}
+        <rect x="5.5" y="5.5" width="189" height="189" rx="14" fill="none" stroke="#0b2239" strokeWidth="2" opacity="0.18" />
+        <rect x="2" y="2" width="196" height="196" rx="16" fill="none" stroke={`url(#${id('goldGrad')})`} strokeWidth="3.5" opacity="0.95" />
         {/* Ground shadow */}
-        <ellipse className="guardian-shadow" cx="100" cy="172" rx={g.classId === 'Guardian' ? 56 : 44} ry="6" fill="#124571" opacity="0.18" />
+        <ellipse className="guardian-shadow" cx="100" cy="172" rx={g.classId === 'Guardian' ? 58 : 46} ry="7" fill="#0b2239" opacity="0.3" />
 
         {/* Compact figure: the whole figure is shifted down 17 in the
             frame by this plain wrapper <g> (no CSS class — the
@@ -1376,24 +1462,29 @@ export default function GuardianAvatar({
               darker cape colour, so it reads against the tunic instead
               of vanishing into it (same colour, no edge). */}
           {g.cape && (
-            <g>
-              <path d="M100 48 L124 58 L121 108 Q100 116 79 108 L76 58 Z" fill={capeMain} stroke={capeDark} strokeWidth="2" opacity="0.96" />
-              <path d="M86 64 Q84 88 86 106" fill="none" stroke={capeDark} strokeWidth="2" opacity="0.6" />
-              <path d="M114 64 Q116 88 114 106" fill="none" stroke={capeDark} strokeWidth="2" opacity="0.6" />
-              <path d="M100 58 Q100 88 100 110" fill="none" stroke={capeDark} strokeWidth="1.5" opacity="0.4" />
+            <g className="guardian-cape">
+              {/* Premium cape (Dec 17): flowing shape flaring past the
+                  shoulders to a waved hem behind the legs, fold shading
+                  light/dark, gold hem line. Colored by capeColor. */}
+              <path d="M100 44 Q122 48 128 66 Q134 96 128 128 Q118 138 108 132 Q100 140 92 132 Q82 138 72 128 Q66 96 72 66 Q78 48 100 44 Z" fill={`url(#${id('capeGrad')})`} stroke={capeDark} strokeWidth="2" />
+              <path d="M84 58 Q78 92 82 124 Q88 130 92 126 Q86 92 90 60 Z" fill="#fff" opacity="0.14" />
+              <path d="M116 58 Q122 92 118 124 Q112 130 108 126 Q114 92 110 60 Z" fill="#000" opacity="0.18" />
+              <path d="M100 56 Q100 94 100 130" fill="none" stroke={capeDark} strokeWidth="2" opacity="0.45" />
+              <path d="M74 124 Q84 134 92 128 Q100 136 108 128 Q116 134 126 124" fill="none" stroke={GOLD} strokeWidth="2" opacity="0.75" strokeLinecap="round" />
             </g>
           )}
           {/* Wings, Level 8+ : flat white feathers */}
           {showWings && (
-            <g>
-              <g fill="#ffffff" stroke={main} strokeWidth="2.5" opacity="0.95">
-                <ellipse cx="66" cy="82" rx="13" ry="24" transform="rotate(-25 66 92)" />
-                <ellipse cx="134" cy="82" rx="13" ry="24" transform="rotate(25 134 92)" />
-              </g>
-              <g fill={gem} opacity="0.35">
-                <ellipse cx="66" cy="88" rx="7" ry="15" transform="rotate(-25 66 98)" />
-                <ellipse cx="134" cy="88" rx="7" ry="15" transform="rotate(25 134 98)" />
-              </g>
+            <g className="guardian-wings">
+              {/* Premium wings (Dec 17): layered feather shapes sweeping
+                  up and out, not pale ovals. White with gem tint tips. */}
+              {[-1, 1].map((dir) => (
+                <g key={dir} transform={`translate(100 0) scale(${dir} 1) translate(-100 0)`}>
+                  <path d="M84 60 Q62 34 46 34 Q56 48 57 60 Q47 56 41 64 Q54 72 58 84 Q48 84 44 94 Q64 106 82 100 Q90 80 84 60 Z" fill="#ffffff" stroke={shade(main, -10)} strokeWidth="2" strokeLinejoin="round" opacity="0.97" />
+                  <path d="M82 66 Q66 46 54 44 Q62 56 63 68 Q55 66 50 73 Q62 80 66 92 Q57 92 53 100 Q70 106 82 100 Q86 82 82 66 Z" fill={gemLight} opacity="0.45" />
+                  <path d="M80 72 Q66 82 58 98 M78 66 Q62 70 52 80" fill="none" stroke={shade(main, 30)} strokeWidth="1.6" opacity="0.55" strokeLinecap="round" />
+                </g>
+              ))}
             </g>
           )}
           {/* Ranger quiver, worn on the back: peeks over the left shoulder
@@ -1421,7 +1512,7 @@ export default function GuardianAvatar({
               left, one dark strip on the right (reference image 2 shading).
               Top edge (y46) sits under the collar (y41.5-50), which
               bridges chin to torso, so the neck never shows a gap. */}
-          <path d={torsoD} fill={main} stroke={dark} strokeWidth="2.5" />
+          <path d={torsoD} fill={`url(#${id('mainGrad')})`} stroke={dark} strokeWidth="2.5" />
           <path d="M88 62 Q86 76 88 90 Q93 92 95 90 Q91 76 93 64 Z" fill="#fff" opacity="0.22" />
           <path d="M112 62 Q114 76 112 90 Q107 92 105 90 Q109 76 107 64 Z" fill="#000" opacity="0.14" />
           {/* Belt: drawn AFTER the legs and the Spellweaver robe (see
@@ -1449,8 +1540,8 @@ export default function GuardianAvatar({
           <g transform={legSpread !== 1 ? `translate(100 0) scale(${legSpread} 1) translate(-100 0)` : undefined}>
           {g.classId === 'Guardian' ? (
             <>
-              <path d={isFemale ? 'M89 94 L79 142 L89 142 L95 94 Z' : 'M87 94 L77 142 L88 142 L97 94 Z'} fill={legMain} stroke={legDark} strokeWidth="1.5" />
-              <path d={isFemale ? 'M105 94 L111 142 L121 142 L111 94 Z' : 'M103 94 L112 142 L123 142 L113 94 Z'} fill={legMain} stroke={legDark} strokeWidth="1.5" />
+              <path d={isFemale ? 'M89 94 L79 142 L89 142 L95 94 Z' : 'M87 94 L77 142 L88 142 L97 94 Z'} fill={`url(#${id('legGrad')})`} stroke={legDark} strokeWidth="1.5" />
+              <path d={isFemale ? 'M105 94 L111 142 L121 142 L111 94 Z' : 'M103 94 L112 142 L123 142 L113 94 Z'} fill={`url(#${id('legGrad')})`} stroke={legDark} strokeWidth="1.5" />
               <path d={isFemale ? 'M92 96 L84 140 L87 140 L95 96 Z' : 'M91 96 L82 140 L85 140 L94 96 Z'} fill="#000" opacity="0.14" />
               <path d={isFemale ? 'M108 96 L116 140 L113 140 L105 96 Z' : 'M109 96 L117 140 L114 140 L106 96 Z'} fill="#000" opacity="0.14" />
               <path d={isFemale ? 'M84 120 L91 120 M109 120 L116 120' : 'M82 120 L92 120 M108 120 L118 120'} fill="none" stroke={legDark} strokeWidth="2.5" opacity="0.85" strokeLinecap="round" />
@@ -1467,8 +1558,8 @@ export default function GuardianAvatar({
             </>
           ) : (
             <>
-          <path d={isFemale ? 'M89 94 L88 142 L95 142 L95 94 Z' : 'M87 94 L86 142 L97 142 L97 94 Z'} fill={legMain} stroke={legDark} strokeWidth="1.5" />
-          <path d={isFemale ? 'M105 94 L105 142 L112 142 L111 94 Z' : 'M103 94 L103 142 L114 142 L113 94 Z'} fill={legMain} stroke={legDark} strokeWidth="1.5" />
+          <path d={isFemale ? 'M89 94 L88 142 L95 142 L95 94 Z' : 'M87 94 L86 142 L97 142 L97 94 Z'} fill={`url(#${id('legGrad')})`} stroke={legDark} strokeWidth="1.5" />
+          <path d={isFemale ? 'M105 94 L105 142 L112 142 L111 94 Z' : 'M103 94 L103 142 L114 142 L113 94 Z'} fill={`url(#${id('legGrad')})`} stroke={legDark} strokeWidth="1.5" />
           <rect x={isFemale ? 92 : 94} y="96" width="3" height="44" fill="#000" opacity="0.14" />
           <rect x={isFemale ? 109 : 111} y="96" width="3" height="44" fill="#000" opacity="0.14" />
           <path d={isFemale ? 'M88.5 120 L95 120 M105 120 L111.5 120' : 'M86.5 120 L97 120 M103 120 L113.5 120'} fill="none" stroke={legDark} strokeWidth="2.5" opacity="0.85" strokeLinecap="round" />
@@ -1515,7 +1606,7 @@ export default function GuardianAvatar({
               lines, a hem trim, and a gem. */}
           {g.classId === 'Spellweaver' && (
             <g>
-              <path d="M84 92 L116 92 L126 138 Q100 146 74 138 Z" fill={main} stroke={dark} strokeWidth="2.5" />
+              <path d="M84 92 L116 92 L126 138 Q100 146 74 138 Z" fill={`url(#${id('mainGrad')})`} stroke={dark} strokeWidth="2.5" />
               <path d="M92 100 Q90 120 92 134 M100 102 Q100 120 100 138 M108 100 Q110 120 108 134" fill="none" stroke={dark} strokeWidth="1.5" opacity="0.4" />
               <path d="M88 104 Q86 122 88 132" fill="#fff" opacity="0.18" />
               <path d="M76 134 Q100 142 124 134" fill="none" stroke={GOLD} strokeWidth="2" opacity="0.7" />
@@ -1525,7 +1616,7 @@ export default function GuardianAvatar({
           {/* Belt with buckle and studs — AFTER the legs, boots and
               Spellweaver robe, so the full gold belt reads across the
               waist and the legs start BELOW it, never over it. */}
-          <rect x={100 - beltW / 2} y="88" width={beltW} height="9" rx="4.5" fill={GOLD} stroke={GOLD_DARK} strokeWidth="1.5" />
+          <rect x={100 - beltW / 2} y="88" width={beltW} height="9" rx="4.5" fill={`url(#${id('goldGrad')})`} stroke={GOLD_DARK} strokeWidth="1.5" />
           <rect x="94" y="89" width="12" height="7" rx="2" fill="#fffdf4" stroke={GOLD_DARK} strokeWidth="1.5" />
           <circle cx={100 - beltW / 2 + 5} cy="92.5" r="1.5" fill={GOLD_DARK} />
           <circle cx={100 + beltW / 2 - 5} cy="92.5" r="1.5" fill={GOLD_DARK} />
@@ -1540,7 +1631,7 @@ export default function GuardianAvatar({
               stick, never a wide block. Drawn AFTER the torso and
               BEFORE the head; the chin sits ON the neck, the neck
               disappears INTO the collar. */}
-          <path d="M95 38 L105 38 L107 50 L93 50 Z" fill={SKIN} />
+          <path d="M95 38 L105 38 L107 50 L93 50 Z" fill={`url(#${id('skinGrad')})`} />
           <path d="M102 40 L105 40 L105 42.5 L102.5 42.5 Z" fill={shade(SKIN, -30)} opacity="0.45" />
           {/* Collar: a SHALLOW dome-topped cap rising to just under the
               chin (top edge y41.5, bottom edge y50) — it joins chin to
@@ -1549,10 +1640,10 @@ export default function GuardianAvatar({
               look perched high above the shoulders (Derek, Nov 22
               7:24 PM). Main colour (hood colour for the Ranger, so it
               reads as the cowl). Light trim along the top edge. */}
-          <path d="M85 50 Q85 41.5 100 41.5 Q115 41.5 115 50 Z" fill={g.classId === 'Ranger' ? capeMain : main} stroke={dark} strokeWidth="2" />
+          <path d="M85 50 Q85 41.5 100 41.5 Q115 41.5 115 50 Z" fill={g.classId === 'Ranger' ? `url(#${id('capeGrad')})` : `url(#${id('mainGrad')})`} stroke={dark} strokeWidth="2" />
           <path d="M88 44.5 Q100 42.5 112 44.5" fill="none" stroke={light} strokeWidth="1.5" opacity="0.5" />
           {/* Cape clasp on the collar, joining neck to shoulders */}
-          <circle cx="100" cy="47" r="3.5" fill={GOLD} stroke={GOLD_DARK} strokeWidth="1.5" />
+          <circle cx="100" cy="47" r="3.5" fill={`url(#${id('goldGrad')})`} stroke={GOLD_DARK} strokeWidth="1.5" />
           <circle cx="100" cy="47" r="1.8" fill={gem} stroke="#fff" strokeWidth="1" />
           {/* Head: one flat skin circle, r13 at (100,29), 26 units tall
               (hair top y13.5 to chin y42 is ~28 of the ~139-unit figure,
@@ -1564,7 +1655,7 @@ export default function GuardianAvatar({
               are UNCHANGED (both verified FIXED live): the neck path
               and the thin light mouth line at y34.5 are exactly as
               they were. */}
-          <circle cx="100" cy="29" r="13" fill={SKIN} stroke={headStroke} strokeWidth="1.2" />
+          <circle cx="100" cy="29" r="13" fill={`url(#${id('skinGrad')})`} stroke={headStroke} strokeWidth="1.2" />
           {/* NO jaw lines: the old dark strokes down the face sides
               (M90 31.5 L92 37) read at preview size as grey streaks
               running down the cheeks — they looked like stubble/tears
@@ -1616,10 +1707,10 @@ export default function GuardianAvatar({
               wizardStaff: ox handRx+24, pose rotate +8). */}
           {!helmEquipped && g.classId === 'Spellweaver' && (
             <g>
-              <path d="M82 18 C85 9 92 0 101 -4 C110 -1 115 8 118 18 Z" fill={light} stroke={dark} strokeWidth="2" strokeLinejoin="round" />
+              <path d="M82 18 C85 9 92 0 101 -4 C110 -1 115 8 118 18 Z" fill={`url(#${id('hatGrad')})`} stroke={dark} strokeWidth="2" strokeLinejoin="round" />
               <path d="M88 13 Q94 6 99 1" fill="none" stroke="#fff" strokeWidth="2" opacity="0.55" strokeLinecap="round" />
-              <ellipse cx="100" cy="15.5" rx="33" ry="7" fill={shade(main, 70)} stroke={dark} strokeWidth="2.5" />
-              <path d="M85 13.5 Q100 11 115 13.5 L115 18 L85 18 Z" fill={GOLD} stroke={GOLD_DARK} strokeWidth="1" />
+              <ellipse cx="100" cy="15.5" rx="33" ry="7" fill={`url(#${id('hatGrad')})`} stroke={dark} strokeWidth="2.5" /><ellipse cx="100" cy="17.5" rx="30" ry="4.5" fill="#000" opacity="0.14" />
+              <path d="M85 13.5 Q100 11 115 13.5 L115 18 L85 18 Z" fill={`url(#${id('goldGrad')})`} stroke={GOLD_DARK} strokeWidth="1" />
               <circle cx="100" cy="15.5" r="2.8" fill={gem} stroke="#fff" strokeWidth="1" />
             </g>
           )}
@@ -1657,7 +1748,7 @@ export default function GuardianAvatar({
               solid block. Still NO mustache, NO sideburns, NO jaw lines.
               Female never has a beard. */}
           {hasBeard && (
-            <g fill={BEARD_C}>
+            <g fill={`url(#${id('beardGrad')})`}>
               {/* RANGER BEARD (Derek, Nov 23 6:44 PM: "the beard isn't
                   on the face"): the shared beard is a wide flat band
                   (x91-109, y37-44.5) below the mouth, reading as a
@@ -1695,7 +1786,7 @@ export default function GuardianAvatar({
               crown, the hood is the Ranger's). */}
           {showCrown && (
             <g>
-              <polygon points="88,18 91,7 96,14 100,5 104,14 109,7 112,18 112,22 88,22" fill={GOLD} stroke={GOLD_DARK} strokeWidth="2" />
+              <polygon points="88,18 91,7 96,14 100,5 104,14 109,7 112,18 112,22 88,22" fill={`url(#${id('goldGrad')})`} stroke={GOLD_DARK} strokeWidth="2" />
               <circle cx="100" cy="18" r="2.4" fill={gem} stroke="#fff" strokeWidth="1.5" />
               <circle cx="91" cy="18" r="1.8" fill={gem} stroke="#fff" strokeWidth="1" />
               <circle cx="109" cy="18" r="1.8" fill={gem} stroke="#fff" strokeWidth="1" />
@@ -1724,14 +1815,14 @@ export default function GuardianAvatar({
               hood and hat are replaced by it, not worn under it. */}
           {helmEquipped && equipTier && (
             <g>
-              <path d="M84 28 Q83 4 100 3 Q117 4 116 28 Q108 20.5 100 20.5 Q92 20.5 84 28 Z" fill={STEEL} stroke={dark} strokeWidth="2" />
+              <path d="M84 28 Q83 4 100 3 Q117 4 116 28 Q108 20.5 100 20.5 Q92 20.5 84 28 Z" fill={`url(#${id('steelGrad')})`} stroke={dark} strokeWidth="2" />
               <path d="M100 5 L100 19" fill="none" stroke={STEEL_DARK} strokeWidth="2.5" strokeLinecap="round" />
               <path d="M90 10 Q94 6 98 5" fill="none" stroke="#fff" strokeWidth="2" opacity="0.5" strokeLinecap="round" />
-              <path d="M87 22 Q100 17 113 22 L113 19 Q100 14 87 19 Z" fill={equipTier} stroke="#fff" strokeWidth="1" />
-              <path d="M84 26 L88 26 L88 32 Q84 32 84 26 Z" fill={STEEL} stroke={dark} strokeWidth="1.5" />
-              <path d="M116 26 L112 26 L112 32 Q116 32 116 26 Z" fill={STEEL} stroke={dark} strokeWidth="1.5" />
-              <rect x="98.5" y="20" width="3" height="13" rx="1.5" fill={STEEL} stroke={dark} strokeWidth="1" />
-              <circle cx="100" cy="11" r="2.6" fill={gem} stroke="#fff" strokeWidth="1" />
+              <path d="M87 22 Q100 17 113 22 L113 19 Q100 14 87 19 Z" fill={`url(#${id('tierGrad')})`} stroke="#fff" strokeWidth="1" />
+              <path d="M84 26 L88 26 L88 32 Q84 32 84 26 Z" fill={`url(#${id('steelGrad')})`} stroke={dark} strokeWidth="1.5" />
+              <path d="M116 26 L112 26 L112 32 Q116 32 116 26 Z" fill={`url(#${id('steelGrad')})`} stroke={dark} strokeWidth="1.5" />
+              <rect x="98.5" y="20" width="3" height="13" rx="1.5" fill={`url(#${id('steelGrad')})`} stroke={dark} strokeWidth="1" />
+              <circle cx="100" cy="11" r="2.6" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="1" />
             </g>
           )}
           {faceArt}
@@ -1769,16 +1860,16 @@ export default function GuardianAvatar({
           {isFemale ? (
             <g>
               {g.classId === 'Spellweaver' ? (
-                <path d="M95 52 Q88 42 79 54 Q72 58 71 62 L79 68 Q86 60 95 52 Z" fill={armLight} stroke={armDark} strokeWidth="2" />
+                <path d="M95 52 Q88 42 79 54 Q72 58 71 62 L79 68 Q86 60 95 52 Z" fill={`url(#${id('armGrad')})`} stroke={armDark} strokeWidth="2" />
               ) : rangerBowRaised ? (
-                <path d="M95 52 Q86 44 78 52 Q72 56 74 62 L84 64 Q88 58 95 52 Z" fill={armLight} stroke={armDark} strokeWidth="2" />
+                <path d="M95 52 Q86 44 78 52 Q72 56 74 62 L84 64 Q88 58 95 52 Z" fill={`url(#${id('armGrad')})`} stroke={armDark} strokeWidth="2" />
               ) : (
-                <path d="M95 52 Q88 42 79 54 Q74 68 74 88 L84 89 Q87 72 95 52 Z" fill={armLight} stroke={armDark} strokeWidth="2" />
+                <path d="M95 52 Q88 42 79 54 Q74 68 74 88 L84 89 Q87 72 95 52 Z" fill={`url(#${id('armGrad')})`} stroke={armDark} strokeWidth="2" />
               )}
               {rangerBowRaised ? (
-                <path d="M105 52 Q114 44 122 52 Q128 56 126 62 L116 64 Q112 58 105 52 Z" fill={armLight} stroke={armDark} strokeWidth="2" />
+                <path d="M105 52 Q114 44 122 52 Q128 56 126 62 L116 64 Q112 58 105 52 Z" fill={`url(#${id('armGrad')})`} stroke={armDark} strokeWidth="2" />
               ) : (
-                <path d="M105 52 Q112 42 121 54 Q126 68 126 88 L116 89 Q113 72 105 52 Z" fill={armLight} stroke={armDark} strokeWidth="2" />
+                <path d="M105 52 Q112 42 121 54 Q126 68 126 88 L116 89 Q113 72 105 52 Z" fill={`url(#${id('armGrad')})`} stroke={armDark} strokeWidth="2" />
               )}
               <path d="M80 56 Q77 66 77 84" fill="none" stroke="#fff" strokeWidth="2" opacity="0.3" strokeLinecap="round" />
               <path d="M120 56 Q123 66 123 84" fill="none" stroke="#fff" strokeWidth="2" opacity="0.3" strokeLinecap="round" />
@@ -1786,16 +1877,16 @@ export default function GuardianAvatar({
           ) : (
             <g>
               {g.classId === 'Spellweaver' ? (
-                <path d="M92 52 Q84 41 76 54 Q68 58 66 62 L74 68 Q84 60 92 52 Z" fill={armLight} stroke={armDark} strokeWidth="2" />
+                <path d="M92 52 Q84 41 76 54 Q68 58 66 62 L74 68 Q84 60 92 52 Z" fill={`url(#${id('armGrad')})`} stroke={armDark} strokeWidth="2" />
               ) : rangerBowRaised ? (
-                <path d="M92 52 Q84 41 76 54 Q68 58 70 62 L80 64 Q84 58 92 52 Z" fill={armLight} stroke={armDark} strokeWidth="2" />
+                <path d="M92 52 Q84 41 76 54 Q68 58 70 62 L80 64 Q84 58 92 52 Z" fill={`url(#${id('armGrad')})`} stroke={armDark} strokeWidth="2" />
               ) : (
-                <path d="M92 52 Q84 41 76 54 Q70 68 70 88 L80 89 Q83 72 92 52 Z" fill={armLight} stroke={armDark} strokeWidth="2" />
+                <path d="M92 52 Q84 41 76 54 Q70 68 70 88 L80 89 Q83 72 92 52 Z" fill={`url(#${id('armGrad')})`} stroke={armDark} strokeWidth="2" />
               )}
               {rangerBowRaised ? (
-                <path d="M108 52 Q116 41 124 54 Q130 58 128 62 L118 64 Q114 58 108 52 Z" fill={armLight} stroke={armDark} strokeWidth="2" />
+                <path d="M108 52 Q116 41 124 54 Q130 58 128 62 L118 64 Q114 58 108 52 Z" fill={`url(#${id('armGrad')})`} stroke={armDark} strokeWidth="2" />
               ) : (
-                <path d="M108 52 Q116 41 124 54 Q130 68 130 88 L120 89 Q117 72 108 52 Z" fill={armLight} stroke={armDark} strokeWidth="2" />
+                <path d="M108 52 Q116 41 124 54 Q130 68 130 88 L120 89 Q117 72 108 52 Z" fill={`url(#${id('armGrad')})`} stroke={armDark} strokeWidth="2" />
               )}
               <path d="M76 56 Q73 66 73 84" fill="none" stroke="#fff" strokeWidth="2" opacity="0.3" strokeLinecap="round" />
               <path d="M124 56 Q127 66 127 84" fill="none" stroke="#fff" strokeWidth="2" opacity="0.3" strokeLinecap="round" />
@@ -1810,14 +1901,41 @@ export default function GuardianAvatar({
               with rivets and a gem stud each. */}
           {g.classId === 'Guardian' && (
             <g>
-              <ellipse cx={100 - pauldronDx} cy="52" rx={pauldronRx} ry={isFemale ? 7.5 : 8} fill={equipTier ?? STEEL} stroke={dark} strokeWidth="2" />
-              <ellipse cx={100 + pauldronDx} cy="52" rx={pauldronRx} ry={isFemale ? 7.5 : 8} fill={equipTier ?? STEEL} stroke={dark} strokeWidth="2" />
-              <circle cx={100 - pauldronDx} cy="52" r="2.5" fill={gem} />
-              <circle cx={100 + pauldronDx} cy="52" r="2.5" fill={gem} />
-              <circle cx={100 - pauldronDx - 5} cy="49" r="1.2" fill={STEEL_DARK} />
-              <circle cx={100 - pauldronDx + 5} cy="49" r="1.2" fill={STEEL_DARK} />
-              <circle cx={100 + pauldronDx - 5} cy="49" r="1.2" fill={STEEL_DARK} />
-              <circle cx={100 + pauldronDx + 5} cy="49" r="1.2" fill={STEEL_DARK} />
+              {/* Premium pauldrons (Dec 17): shaped layered shoulder
+                  armor, not pale discs. Dome plate, lower lame, gold
+                  trim edge, gem stud, rivets. Tier gradient when any
+                  armor is equipped, steel otherwise. */}
+              {[-1, 1].map((dir) => {
+                const cx = 100 + dir * pauldronDx;
+                const rx = pauldronRx + 1.5;
+                return (
+                  <g key={dir}>
+                    <path d={`M${cx - rx} 57 Q${cx - rx} 42 ${cx} 41 Q${cx + rx} 42 ${cx + rx} 57 Q${cx} 63 ${cx - rx} 57 Z`} fill={equipTier ? `url(#${id('tierGrad')})` : `url(#${id('steelGrad')})`} stroke={dark} strokeWidth="2" strokeLinejoin="round" />
+                    <path d={`M${cx - rx + 2.5} 55 Q${cx} 60.5 ${cx + rx - 2.5} 55`} fill="none" stroke={GOLD} strokeWidth="2" opacity="0.9" strokeLinecap="round" />
+                    <path d={`M${cx - rx + 3} 52 Q${cx - 4} 44 ${cx + 2} 43.5`} fill="none" stroke="#fff" strokeWidth="2.2" opacity="0.65" strokeLinecap="round" />
+                    <circle cx={cx} cy="51" r="2.7" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="1" />
+                    <circle cx={cx - 6} cy="54" r="1.2" fill={STEEL_DARK} />
+                    <circle cx={cx + 6} cy="54" r="1.2" fill={STEEL_DARK} />
+                  </g>
+                );
+              })}
+            </g>
+          )}
+          {/* Equipped pauldrons on Ranger/Spellweaver: same shaped
+              plates in tier colors, so the kind reads on every class. */}
+          {g.classId !== 'Guardian' && equippedArmorInKind(g, 'pauldrons') && (
+            <g>
+              {[-1, 1].map((dir) => {
+                const cx = 100 + dir * (isFemale ? 13 : 18);
+                const rx = (isFemale ? 10 : 11) + 1.5;
+                return (
+                  <g key={dir}>
+                    <path d={`M${cx - rx} 57 Q${cx - rx} 42 ${cx} 41 Q${cx + rx} 42 ${cx + rx} 57 Q${cx} 63 ${cx - rx} 57 Z`} fill={`url(#${id('tierGrad')})`} stroke={dark} strokeWidth="2" strokeLinejoin="round" />
+                    <path d={`M${cx - rx + 2.5} 55 Q${cx} 60.5 ${cx + rx - 2.5} 55`} fill="none" stroke={GOLD} strokeWidth="2" opacity="0.9" strokeLinecap="round" />
+                    <circle cx={cx} cy="51" r="2.7" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="1" />
+                  </g>
+                );
+              })}
             </g>
           )}
           {/* Guardian chest plate over the tunic, with emblem, etched
@@ -1829,9 +1947,11 @@ export default function GuardianAvatar({
                   does not look tiny next to it. Raised 10 with the
                   shoulders (top y50, was y62) so the chin sits just
                   above it. */}
-              <path d="M90 50 L110 50 L112 68 L100 78 L88 68 Z" fill={STEEL} stroke={STEEL_DARK} strokeWidth="2" opacity="0.95" />
-              <path d="M90 50 L110 50 L111 60 L89 60 Z" fill={main} opacity="0.85" />
-              <path d="M94 54 L92 66 M106 54 L108 66" stroke={STEEL_DARK} strokeWidth="1.5" opacity="0.6" strokeLinecap="round" />
+              <path d="M90 50 L110 50 L112 68 L100 78 L88 68 Z" fill={`url(#${id('steelGrad')})`} stroke={STEEL_DARK} strokeWidth="2" />
+              <path d="M90 50 L110 50 L111 60 L89 60 Z" fill={`url(#${id('mainGrad')})`} opacity="0.92" />
+              <path d="M91.5 51.5 L108.5 51.5 L110 67 L100 75.5 L90 67 Z" fill="none" stroke={GOLD} strokeWidth="1.4" opacity="0.8" strokeLinejoin="round" />
+              <path d="M100 60 L100 74 M94 54 L92 66 M106 54 L108 66" stroke={STEEL_DARK} strokeWidth="1.5" opacity="0.55" strokeLinecap="round" />
+              <path d="M92 52 Q96 51 99 51.5" fill="none" stroke="#fff" strokeWidth="2" opacity="0.7" strokeLinecap="round" />
               {/* Chest gem GLOW (GLOW FIX, Derek Nov 23 2:55 PM):
                   r18 radialGradient disc drawn AFTER the plate, so
                   the plate can no longer cover it — it spills past
@@ -1839,7 +1959,7 @@ export default function GuardianAvatar({
                   pulses (.guardian-glow-pulse); the gem itself is
                   static. The old plate gem had no glow disc at all. */}
               {glowDisc(100, 70, 15, `url(#${id('glowGem')})`, gemLight)}
-              <circle cx="100" cy="70" r="4" fill={gem} stroke="#fff" strokeWidth="1.5" />
+              <circle cx="100" cy="70" r="4.2" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="1.5" />
             </g>
           )}
           {/* Chest gem for Ranger / Spellweaver (no plate): the flat
@@ -1850,7 +1970,7 @@ export default function GuardianAvatar({
           {g.classId !== 'Guardian' && (
             <g>
               {glowDisc(100, 71, 15, `url(#${id('glowGem')})`, gemLight)}
-              <polygon points="100,62 109,71 100,80 91,71" fill={gem} stroke="#fff" strokeWidth="2" />
+              <polygon points="100,62 109,71 100,80 91,71" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="2" />
               <polygon points="100,66 104,71 100,76 96,71" fill="#fff" opacity="0.55" />
             </g>
           )}
@@ -1870,8 +1990,9 @@ export default function GuardianAvatar({
               hands and weapons stay on top. */}
           {equippedArmors.length > 0 && equipTier && (
             <g>
-              <path d="M88 58 L112 58 L112 64 L88 64 Z" fill={equipTier} stroke="#fff" strokeWidth="1" opacity="0.95" />
-              <circle cx="100" cy="61" r="3" fill="#fff" stroke={equipTier} strokeWidth="1.5" />
+              <path d="M88 58 L112 58 L112 64 L88 64 Z" fill={`url(#${id('tierGrad')})`} stroke="#fff" strokeWidth="1" opacity="0.97" />
+              <path d="M89 59.5 L111 59.5" stroke="#fff" strokeWidth="1.4" opacity="0.65" strokeLinecap="round" />
+              <circle cx="100" cy="61" r="3" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="1.5" />
               {equippedArmors.some((a) => a.tier === 'Legendary' || a.tier === 'Mythical') && (
                 glowDisc(100, 70, 18, `url(#${id('glowTier')})`, shade(weaponTier ?? gemLight, 80))
               )}
@@ -1880,26 +2001,72 @@ export default function GuardianAvatar({
                   (see fullHelmet above), so this block draws
                   nothing extra for helms. */}
               {(() => { const p = equippedArmorInKind(g, 'crown'); return p ? (
-                <g fill={tierColor(p.tier)} stroke="#fff" strokeWidth="1">
-                  <polygon points="88,16 92,6 96,16" />
-                  <polygon points="96,16 100,4 104,16" />
-                  <polygon points="104,16 108,6 112,16" />
+                <g>
+                  <polygon points="87,17 91,5 96,14 100,3 104,14 109,5 113,17 113,21 87,21" fill={`url(#${id('goldGrad')})`} stroke={GOLD_DARK} strokeWidth="1.6" strokeLinejoin="round" />
+                  <circle cx="100" cy="17" r="2.6" fill={tierColor(p.tier)} stroke="#fff" strokeWidth="1.2" />
+                  <circle cx="91.5" cy="17.5" r="1.7" fill={tierColor(p.tier)} stroke="#fff" strokeWidth="1" />
+                  <circle cx="108.5" cy="17.5" r="1.7" fill={tierColor(p.tier)} stroke="#fff" strokeWidth="1" />
                 </g>
               ) : null; })()}
               {(() => { const p = equippedArmorInKind(g, 'chest'); return p ? (
-                <path d="M90 50 L110 50 L112 68 L100 78 L88 68 Z" fill={tierColor(p.tier)} stroke="#fff" strokeWidth="1.5" opacity="0.4" />
+                <g>
+                  {/* Solid tier chestplate (was a translucent tint):
+                      metal gradient, gold bevel, engraved chevrons,
+                      gem redrawn on top so it never hides. Richer
+                      engraving on Legendary/Mythical. */}
+                  <path d="M90 50 L110 50 L112 68 L100 78 L88 68 Z" fill={`url(#${id('tierGrad')})`} stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
+                  <path d="M91.5 51.5 L108.5 51.5 L110 67 L100 75.5 L90 67 Z" fill="none" stroke={GOLD} strokeWidth="1.5" opacity="0.95" strokeLinejoin="round" />
+                  <path d="M93 57 L100 61 L107 57 M93 64 L100 68 L107 64" fill="none" stroke="#fff" strokeWidth="1.6" opacity="0.75" strokeLinecap="round" strokeLinejoin="round" />
+                  {(p.tier === 'Legendary' || p.tier === 'Mythical') && (
+                    <path d="M92 52 Q96 51 99 51.5 M101 51.5 Q105 51 108 52" fill="none" stroke="#fff" strokeWidth="2" opacity="0.8" strokeLinecap="round" />
+                  )}
+                  {glowDisc(100, 70, 15, `url(#${id('glowGem')})`, gemLight)}
+                  <circle cx="100" cy="70" r="4.2" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="1.5" />
+                </g>
               ) : null; })()}
               {(() => { const p = equippedArmorInKind(g, 'boots'); return p ? (
-                <g fill={tierColor(p.tier)} stroke="#fff" strokeWidth="1">
-                  <rect x="86" y="136" width="12" height="6" rx="2" />
-                  <rect x="102" y="136" width="12" height="6" rx="2" />
+                <g>
+                  {/* Greave plates over the shins with knee cops. */}
+                  <path d={g.classId === 'Guardian' ? 'M83 116 L92 116 L90 140 L80 140 Z' : 'M86 116 L96 116 L96 140 L86 140 Z'} fill={`url(#${id('tierGrad')})`} stroke="#fff" strokeWidth="1.2" strokeLinejoin="round" />
+                  <path d={g.classId === 'Guardian' ? 'M108 116 L117 116 L120 140 L110 140 Z' : 'M104 116 L114 116 L114 140 L104 140 Z'} fill={`url(#${id('tierGrad')})`} stroke="#fff" strokeWidth="1.2" strokeLinejoin="round" />
+                  <circle cx={g.classId === 'Guardian' ? 87.5 : 91} cy="120" r="3" fill={GOLD} stroke="#fff" strokeWidth="1" />
+                  <circle cx={g.classId === 'Guardian' ? 112.5 : 109} cy="120" r="3" fill={GOLD} stroke="#fff" strokeWidth="1" />
+                  <path d="M84 134 L94 134 M106 134 L116 134" stroke={GOLD} strokeWidth="1.8" opacity="0.9" strokeLinecap="round" />
                 </g>
               ) : null; })()}
               {(() => { const p = equippedArmorInKind(g, 'cloak'); return p && g.cape ? (
-                <path d="M100 48 L124 58 L121 122 Q100 130 79 122 L76 58 Z" fill="none" stroke={tierColor(p.tier)} strokeWidth="3" opacity="0.9" />
+                <g>
+                  <path d="M100 44 Q122 48 128 66 Q134 96 128 128 Q118 138 108 132 Q100 140 92 132 Q82 138 72 128 Q66 96 72 66 Q78 48 100 44 Z" fill="none" stroke={tierColor(p.tier)} strokeWidth="3" opacity="0.95" />
+                  <circle cx="84" cy="52" r="2.4" fill={tierColor(p.tier)} stroke="#fff" strokeWidth="1" />
+                  <circle cx="116" cy="52" r="2.4" fill={tierColor(p.tier)} stroke="#fff" strokeWidth="1" />
+                </g>
               ) : null; })()}
               {(() => { const p = equippedArmorInKind(g, 'belt'); return p ? (
-                <rect x="86" y="88" width="28" height="6" rx="3" fill={tierColor(p.tier)} stroke="#fff" strokeWidth="1" />
+                <g>
+                  <rect x="84" y="87" width="32" height="10" rx="5" fill={`url(#${id('tierGrad')})`} stroke="#fff" strokeWidth="1.2" />
+                  <rect x="93" y="88.5" width="14" height="7" rx="2.5" fill={`url(#${id('goldGrad')})`} stroke="#fff" strokeWidth="1.2" />
+                  <circle cx="100" cy="92" r="2.4" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="1" />
+                </g>
+              ) : null; })()}
+              {(() => { const p = equippedArmorInKind(g, 'hands'); return p ? (
+                <g>
+                  {/* Gauntlet cuffs at both wrists (distinct shape for
+                      the hands kind, Dec 17). Positions follow the
+                      class pose so cuffs sit on the forearms. */}
+                  <rect x={(castHand && !equippedWeapon ? castHand.x : rangerBowRaised ? handLx + 4 : handLx) - 7} y={(castHand && !equippedWeapon ? castHand.y : rangerBowRaised ? 60 : 84) - 3} width="14" height="8" rx="4" fill={`url(#${id('tierGrad')})`} stroke="#fff" strokeWidth="1.2" />
+                  {!shieldCoversRightHand && (
+                    <rect x={handRx - 7} y={(rangerBowRaised ? 60 : isStaffGrip ? 96 : 84) - 3} width="14" height="8" rx="4" fill={`url(#${id('tierGrad')})`} stroke="#fff" strokeWidth="1.2" />
+                  )}
+                  <circle cx={castHand && !equippedWeapon ? castHand.x : rangerBowRaised ? handLx + 4 : handLx} cy={(castHand && !equippedWeapon ? castHand.y : rangerBowRaised ? 60 : 84) + 1} r="1.8" fill={GOLD} stroke="#fff" strokeWidth="0.8" />
+                </g>
+              ) : null; })()}
+              {(() => { const p = equippedArmorInKind(g, 'trim'); return p ? (
+                <g fill="none" stroke={tierColor(p.tier)} strokeWidth="2.4" opacity="0.95" strokeLinecap="round">
+                  {/* Trim kind: tier piping down the torso edges and
+                      across the hem (distinct shape, Dec 17). */}
+                  <path d="M88 54 Q86 74 90 92 M112 54 Q114 74 110 92" />
+                  <path d="M89 92 L111 92" stroke={GOLD} />
+                </g>
               ) : null; })()}
             </g>
           )}
@@ -1918,7 +2085,7 @@ export default function GuardianAvatar({
               )}
               {equippedWeaponKind === 'sword' && (
                 <g transform={`rotate(-12 ${handLx} 68)`}>
-                  <rect x={handLx - 3} y="40" width="6" height="44" rx="3" fill={equippedWeapon.id === 'epic-excalibur' ? GOLD : STEEL} stroke={weaponTier ?? STEEL_DARK} strokeWidth="2" />
+                  <rect x={handLx - 3} y="40" width="6" height="44" rx="3" fill={equippedWeapon.id === 'epic-excalibur' ? `url(#${id('goldGrad')})` : `url(#${id('steelGrad')})`} stroke={weaponTier ?? STEEL_DARK} strokeWidth="2" />
                   <rect x={handLx - 1} y="42" width="1.8" height="38" fill="#fff" opacity="0.7" />
                   <rect x={handLx - 10} y="82" width="20" height="6" rx="3" fill={weaponTier ?? GOLD} stroke={GOLD_DARK} strokeWidth="1.5" />
                   <rect x={handLx - 4.5} y="88" width="9" height="8" rx="3" fill={WOOD} />
@@ -1937,20 +2104,20 @@ export default function GuardianAvatar({
               )}
               {equippedWeaponKind === 'dagger' && (
                 <g transform={`rotate(-12 ${handLx} 72)`}>
-                  <path d={`M${handLx} 52 L${handLx + 4} 62 L${handLx} 84 L${handLx - 4} 62 Z`} fill={STEEL} stroke={weaponTier ?? STEEL_DARK} strokeWidth="2" />
+                  <path d={`M${handLx} 52 L${handLx + 4} 62 L${handLx} 84 L${handLx - 4} 62 Z`} fill={`url(#${id('steelGrad')})`} stroke={weaponTier ?? STEEL_DARK} strokeWidth="2" />
                   <rect x={handLx - 8} y="84" width="16" height="5" rx="2.5" fill={weaponTier ?? GOLD} />
                   <rect x={handLx - 3.5} y="89" width="7" height="10" rx="3" fill={WOOD} />
                 </g>
               )}
               {equippedWeaponKind === 'hammer' && (
                 <g>
-                  <rect x={handLx - 13} y="38" width="26" height="13" rx="3" fill={weaponTier ?? STEEL} stroke={GOLD_DARK} strokeWidth="2" />
+                  <rect x={handLx - 13} y="38" width="26" height="13" rx="3" fill={`url(#${id('tierGrad')})`} stroke={GOLD_DARK} strokeWidth="2" />
                   <circle cx={handLx} cy="44" r="3" fill="#fff" />
                   <rect x={handLx - 3} y="51" width="6" height="42" rx="3" fill={WOOD} stroke={WOOD_DARK} strokeWidth="1.5" />
                 </g>
               )}
               {equippedWeaponKind === 'claws' && (
-                <g fill={STEEL} stroke={weaponTier ?? STEEL_DARK} strokeWidth="2">
+                <g fill={`url(#${id('steelGrad')})`} stroke={weaponTier ?? STEEL_DARK} strokeWidth="2">
                   <path d={`M${handLx - 8} 92 L${handLx - 14} 62 L${handLx - 6} 64 Z`} />
                   <path d={`M${handLx} 92 L${handLx} 58 L${handLx + 6} 64 Z`} />
                   <path d={`M${handLx + 8} 92 L${handLx + 14} 62 L${handLx + 6} 64 Z`} />
@@ -1970,10 +2137,10 @@ export default function GuardianAvatar({
               {equippedWeaponKind === 'staff' && wizardStaff(gem, weaponTier ?? gem)}
               {equippedWeaponKind === 'shield' && (
                 <g>
-                  <path d={`M${handRx - 2} 66 L${handRx + 28} 66 L${handRx + 28} 86 Q${handRx + 13} 102 ${handRx - 2} 86 Z`} fill={STEEL} stroke={weaponTier ?? GOLD} strokeWidth="3" />
-                  <path d={`M${handRx + 3} 71 L${handRx + 23} 71 L${handRx + 23} 85 Q${handRx + 13} 96 ${handRx + 3} 85 Z`} fill={main} opacity="0.9" />
+                  <path d={`M${handRx - 2} 66 L${handRx + 28} 66 L${handRx + 28} 86 Q${handRx + 13} 102 ${handRx - 2} 86 Z`} fill={`url(#${id('steelGrad')})`} stroke={weaponTier ?? GOLD} strokeWidth="3" />
+                  <path d={`M${handRx + 3} 71 L${handRx + 23} 71 L${handRx + 23} 85 Q${handRx + 13} 96 ${handRx + 3} 85 Z`} fill={`url(#${id('mainGrad')})`} opacity="0.95" />
                   {glowDisc(handRx + 13, 81, 14, `url(#${id('glowTier')})`, shade(weaponTier ?? gemLight, 80))}
-                  <circle cx={handRx + 13} cy="81" r="5.5" fill={weaponTier ?? gem} stroke="#fff" strokeWidth="1.5" />
+                  <circle cx={handRx + 13} cy="81" r="5.5" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="1.5" />
                 </g>
               )}
               {equippedWeaponKind === 'lasso' && (
@@ -1997,14 +2164,14 @@ export default function GuardianAvatar({
                   +4 down from the waist, so it reads pushed out in
                   front of the body instead of flat at the side. The
                   shield hand stays hidden behind it, as before. */}
-              <path d={`M${handRx + 4} 70 L${handRx + 34} 70 L${handRx + 34} 90 Q${handRx + 19} 106 ${handRx + 4} 90 Z`} fill={STEEL} stroke={GOLD} strokeWidth="3" />
-              <path d={`M${handRx + 9} 75 L${handRx + 29} 75 L${handRx + 29} 89 Q${handRx + 19} 100 ${handRx + 9} 89 Z`} fill={main} opacity="0.9" />
+              <path d={`M${handRx + 4} 70 L${handRx + 34} 70 L${handRx + 34} 90 Q${handRx + 19} 106 ${handRx + 4} 90 Z`} fill={`url(#${id('steelGrad')})`} stroke={`url(#${id('goldGrad')})`} strokeWidth="3" />
+              <path d={`M${handRx + 9} 75 L${handRx + 29} 75 L${handRx + 29} 89 Q${handRx + 19} 100 ${handRx + 9} 89 Z`} fill={`url(#${id('mainGrad')})`} opacity="0.95" />
               {/* Shield gem GLOW (GLOW FIX): the old r10 disc was the
                   same colour as the gem, no gradient — a flat slightly
                   larger blue disc. Now a r14 radialGradient glow,
                   light centre fading out, pulsing. */}
               {glowDisc(handRx + 19, 85, 14, `url(#${id('glowGem')})`, gemLight)}
-              <circle cx={handRx + 19} cy="85" r="5.5" fill={gem} stroke="#fff" strokeWidth="1.5" />
+              <circle cx={handRx + 19} cy="85" r="5.5" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="1.5" />
               {/* POSE (Guardian): sword RAISED — blade up-left at -38
                   about the grip point (handLx, 90), so the hand stays
                   on the grip and the blade points up, ready, instead
@@ -2018,9 +2185,9 @@ export default function GuardianAvatar({
               <g transform={`rotate(-38 ${handLx} 90)`}>
               {/* Sword, image-left: blade with fuller line, gold
                   crossguard, wrapped grip, gem in the pommel */}
-                <rect x={handLx - 3} y="40" width="6" height="44" rx="3" fill={STEEL} stroke={STEEL_DARK} strokeWidth="1.5" />
+                <rect x={handLx - 3} y="40" width="6" height="44" rx="3" fill={`url(#${id('steelGrad')})`} stroke={STEEL_DARK} strokeWidth="1.5" /><rect className="guardian-glint" x={handLx - 1.6} y="42" width="1.6" height="20" rx="0.8" fill="#fff" opacity="0.85" />
                 <rect x={handLx - 1} y="42" width="1.8" height="38" fill="#fff" opacity="0.7" />
-                <rect x={handLx - 10} y="82" width="20" height="6" rx="3" fill={GOLD} stroke={GOLD_DARK} strokeWidth="1.5" />
+                <rect x={handLx - 10} y="82" width="20" height="6" rx="3" fill={`url(#${id('goldGrad')})`} stroke={GOLD_DARK} strokeWidth="1.5" />
                 {/* Grip, BOLDER wrap — the old thin lines were invisible
                     at preview size live (grip read as solid brown). */}
                 <rect x={handLx - 4.5} y="88" width="9" height="8" rx="3" fill={WOOD} />
@@ -2043,7 +2210,7 @@ export default function GuardianAvatar({
                     cap and grip to the hand. NO glow disc: a pommel
                     gem is solid, and the old r12 disc is what glowed
                     in the crotch. */}
-                <rect x={handLx - 5.5} y="95" width="11" height="5.5" rx="2.5" fill={GOLD} stroke={GOLD_DARK} strokeWidth="1.5" />
+                <rect x={handLx - 5.5} y="95" width="11" height="5.5" rx="2.5" fill={`url(#${id('goldGrad')})`} stroke={GOLD_DARK} strokeWidth="1.5" />
                 <circle cx={handLx} cy="97.8" r="3" fill={gem} stroke="#fff" strokeWidth="1.5" />
               </g>
               )}
@@ -2153,16 +2320,16 @@ export default function GuardianAvatar({
                   half-arc outline stays, so it reads as a palm, not
                   a closed coin. */}
               {castHand && glowDisc(castHand.x, castHand.y, 11, `url(#${id('glowGem')})`, gemLight)}
-              <circle cx={castHand ? castHand.x : handLx} cy={castHand ? castHand.y : 87} r={handR + 0.5} fill={SKIN} />
+              <circle cx={castHand ? castHand.x : handLx} cy={castHand ? castHand.y : 87} r={handR + 0.5} fill={`url(#${id('skinGrad')})`} />
               <path d={`M${(castHand ? castHand.x : handLx) - handR - 0.5} ${castHand ? castHand.y : 87} A${handR + 0.5} ${handR + 0.5} 0 0 0 ${(castHand ? castHand.x : handLx) + handR + 0.5} ${castHand ? castHand.y : 87}`} fill="none" stroke={dark} strokeWidth="1" strokeLinecap="round" />
               {/* Palm column (left / body side), joins the fingers. */}
-              <rect x={handRx - 10.5} y="84.7" width="4" height="11.6" rx="1.8" fill={SKIN} stroke={skinIsDark ? '#ffe3c2' : dark} strokeWidth="1.2" />
+              <rect x={handRx - 10.5} y="84.7" width="4" height="11.6" rx="1.8" fill={`url(#${id('skinGrad')})`} stroke={skinIsDark ? '#ffe3c2' : dark} strokeWidth="1.2" />
               {/* Three finger capsules across the shaft; the 1.3-unit
                   gaps between them show the dark wood shaft, so the
                   fingers read as separate bands wrapping the wood. */}
-              <rect x={handRx - 7.5} y="84.7" width="9.5" height="3" rx="1.5" fill={SKIN} stroke={skinIsDark ? '#ffe3c2' : dark} strokeWidth="1" />
-              <rect x={handRx - 7.5} y="89" width="9.5" height="3" rx="1.5" fill={SKIN} stroke={skinIsDark ? '#ffe3c2' : dark} strokeWidth="1" />
-              <rect x={handRx - 7.5} y="93.3" width="9.5" height="3" rx="1.5" fill={SKIN} stroke={skinIsDark ? '#ffe3c2' : dark} strokeWidth="1" />
+              <rect x={handRx - 7.5} y="84.7" width="9.5" height="3" rx="1.5" fill={`url(#${id('skinGrad')})`} stroke={skinIsDark ? '#ffe3c2' : dark} strokeWidth="1" />
+              <rect x={handRx - 7.5} y="89" width="9.5" height="3" rx="1.5" fill={`url(#${id('skinGrad')})`} stroke={skinIsDark ? '#ffe3c2' : dark} strokeWidth="1" />
+              <rect x={handRx - 7.5} y="93.3" width="9.5" height="3" rx="1.5" fill={`url(#${id('skinGrad')})`} stroke={skinIsDark ? '#ffe3c2' : dark} strokeWidth="1" />
             </g>
           ) : (
             <g>
@@ -2175,11 +2342,11 @@ export default function GuardianAvatar({
                   string V (handLx+4, 60) and the right hand grips
                   the bow at (handRx, 60) — both on the raised sleeves
                   above, never floating at the waist. */}
-              <circle cx={castHand && !equippedWeapon ? castHand.x : rangerBowRaised ? handLx + 4 : handLx} cy={castHand && !equippedWeapon ? castHand.y : rangerBowRaised ? 60 : 87} r={handR} fill={SKIN} />
+              <circle cx={castHand && !equippedWeapon ? castHand.x : rangerBowRaised ? handLx + 4 : handLx} cy={castHand && !equippedWeapon ? castHand.y : rangerBowRaised ? 60 : 87} r={handR} fill={`url(#${id('skinGrad')})`} />
               <path d={`M${(castHand && !equippedWeapon ? castHand.x : rangerBowRaised ? handLx + 4 : handLx) - handR} ${castHand && !equippedWeapon ? castHand.y : rangerBowRaised ? 60 : 87} A${handR} ${handR} 0 0 0 ${(castHand && !equippedWeapon ? castHand.x : rangerBowRaised ? handLx + 4 : handLx) + handR} ${castHand && !equippedWeapon ? castHand.y : rangerBowRaised ? 60 : 87}`} fill="none" stroke={dark} strokeWidth="1" strokeLinecap="round" />
               {!shieldCoversRightHand && (
                 <g>
-                  <circle cx={handRx} cy={rangerBowRaised ? 60 : 87} r={handR} fill={SKIN} />
+                  <circle cx={handRx} cy={rangerBowRaised ? 60 : 87} r={handR} fill={`url(#${id('skinGrad')})`} />
                   <path d={`M${handRx - handR} ${rangerBowRaised ? 60 : 87} A${handR} ${handR} 0 0 0 ${handRx + handR} ${rangerBowRaised ? 60 : 87}`} fill="none" stroke={dark} strokeWidth="1" strokeLinecap="round" />
                 </g>
               )}

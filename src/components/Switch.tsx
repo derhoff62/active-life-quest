@@ -17,6 +17,7 @@ export default function Switch({
         role="switch"
         aria-checked={checked}
         aria-label={label}
+        title={hint}
         className={`switch ${checked ? 'switch-on' : 'switch-off'}`}
         onClick={onChange}
       >
@@ -25,7 +26,6 @@ export default function Switch({
         <span className="switch-track-label switch-on-label" aria-hidden>ON</span>
       </button>
       <span className="switch-state">{checked ? 'On' : 'Off'}</span>
-      {hint && <span className="switch-hint">{hint}</span>}
     </span>
   );
 }

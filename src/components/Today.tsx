@@ -3,7 +3,7 @@ import type { Ctx } from '../App';
 import * as api from '../lib/api';
 import { PHASES, WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, WEEK13, CLASS_GOOD_FOR, GOAL_TYPES, splitForDays, foodQuestForDate, DELOAD_LINE, resolveWorkoutId } from '../lib/data';
 import type { TrainingStyle } from '../lib/data';
-import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, isTodayLocal, todayDayKey, yesterdayDayKey, awardBadges, streakDaysForDoc, checkinStreakDays, awardStreakBonuses, messageXpEarnedToday, STREAK_BONUSES, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, volumeTierForDoc, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked } from '../lib/store';
+import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, isTodayLocal, todayDayKey, yesterdayDayKey, awardBadges, streakDaysForDoc, checkinStreakDays, awardStreakBonuses, messageXpEarnedToday, STREAK_BONUSES, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, hasFullAccess, volumeTierForDoc, recoveryPartsLine, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked } from '../lib/store';
 import { cycleForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel, isDeloadWeek, challengeForWeek } from '../lib/yearPlan';
 import type { AssessmentVideo } from '../lib/store';
 import GuardianAvatar from './GuardianAvatar';
@@ -293,7 +293,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           check-in is not done today. */}
       <details className="card guardian-hero" open>
         <summary>
-          <strong>{doc.guardian ? `${doc.guardian.name} is ready` : 'Your next step'}</strong>
+          <strong>{moodToday?.face === 'struggling' ? 'Take today gently' : moodToday?.face === 'tired' ? 'A gentle start today' : moodToday?.face === 'celebrate' ? 'Nice work. Keep going' : moodToday?.face === 'strong' ? 'Strong work today' : heroAttention ? 'One small step today' : 'Ready for your next step'}</strong>
           {heroAttention && <AttentionBadge />}
         </summary>
         {moodToday && (
@@ -369,15 +369,15 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       {doc.assessmentDone && (
         <details className="card">
           <summary>
-            <strong>Show more: Where you are</strong>
+            <strong>Where you are</strong>
             {whereAttention && <AttentionBadge />}
           </summary>
-          <h3 style={{ margin: 0 }}>Where you are: Week {weekInCycle} · {yearCycle.name}</h3>
+          <h3 style={{ margin: 0 }}>Week {weekInCycle} · {yearCycle.name}</h3>
           <p className="small">Week {weekInCycle} of this stretch{isReview ? ' · Review retest' : ''}. This stretch's goal: <strong>{yearCycle.goal}</strong> · {yearCycle.phases} · {yearCycle.track}</p>
           <p className="small">{nextRetestLabel(yearNextRetest)} {nextBossLabel(yearNextBoss)}</p>
           {pendingRetests(doc).length > 0 && <p className="small"><strong>Retest waiting for Derek to review:</strong> {pendingRetests(doc).map((r) => `Week ${Number((r as { week?: number }).week || 0)}`).join(', ')}. Your phase does not move until he approves it.</p>}
           {isDeloadWeek(yearWeek) && <p className="small"><strong>{DELOAD_LINE}</strong></p>}
-          <p className="small muted">Results so far: {doc.prs.length} personal record{doc.prs.length === 1 ? '' : 's'} · {yearCardioTotal.toLocaleString()} cardio minutes · Streak {yearStreak} {yearStreak === 1 ? 'day' : 'days'}{yearWaistChange !== null ? ` · Waist ${yearWaistChange > 0 ? '+' : ''}${yearWaistChange} in since your first measurement` : ''} · {doc.badges.length} badges</p>
+          <p className="small muted">Results so far: {doc.prs.length} personal record{doc.prs.length === 1 ? '' : 's'} · {yearCardioTotal.toLocaleString()} cardio minutes · Streak {yearStreak} {yearStreak === 1 ? 'day' : 'days'}{yearWaistChange !== null ? ` · Waist ${yearWaistChange > 0 ? '+' : ''}${yearWaistChange} in since your first measurement` : ''} · {doc.badges.length} {doc.badges.length === 1 ? 'badge' : 'badges'}</p>
           <p className="small">This month's challenge: <strong>{yearChallenge.title}</strong> · {yearChallenge.detail}</p>
           <p className="small">This week: {strengthDaysThisWeek} strength, 2 walks, 1 check-in.</p>
           <p className="small muted">Cardio target: 150 minutes this week. Weigh in once, same day each week. Take 1 to 2 rest days between strength days.</p>
@@ -422,7 +422,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           {checkinAttention && <AttentionBadge />}
         </summary>
         <p className="muted small">
-          Recovery score from your last check-in: {lastCheckin ? `${rec}/100` : 'not set yet, log your first check-in below'}. Sleep 40, aches 25, energy 25, rest rhythm 10.
+          Recovery score from your last check-in: {lastCheckin ? `${rec} of 100. ${recoveryPartsLine(lastCheckin.sleepHours ?? lastSleep?.hours ?? 7, lastCheckin.soreness ?? 3, lastCheckin.energy ?? 7, true)}` : 'not set yet, log your first check-in below. It is scored out of 100: sleep up to 40, aches up to 25, energy up to 25, rest rhythm up to 10.'}
         </p>
         <p className="small">Sleep is logged in Health. <button onClick={() => go('health', 'sleep')}>Log sleep in Health</button></p>
         {lastCheckin && <p className="small"><strong>{vol.line}</strong></p>}
@@ -724,7 +724,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         </summary>
         <p>Phase {phase}: {phaseInfo?.name}. {phaseInfo?.description}</p>
         <p className="small muted">{phaseInfo?.why}</p>
-        {nextWorkout && <p className="small">Next workout: {nextWorkout.title}, about {nextWorkout.minutes} minutes.</p>}
+        {nextWorkout && <p className="small">Next workout: {nextWorkout.title}, about {nextWorkout.minutes} minutes.{!hasFullAccess(doc) && nextWorkout.id !== 'day1-first' ? ' It unlocks with the trial or beta access. Train shows the Week 1 workout open now.' : ''}</p>}
       </details>
 
       <details className="card">

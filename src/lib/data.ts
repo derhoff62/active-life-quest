@@ -327,6 +327,13 @@ const EXERCISE_DEMO_LINKS: Record<string, string> = {
   'Glute Bridge': 'https://www.youtube.com/watch?v=J1MfTMH_Vm4',
   'Split Squat': 'https://www.youtube.com/watch?v=s0DGUHAfJgk',
   'Seated Dumbbell Overhead Press': 'https://www.youtube.com/watch?v=poD_-zaG9hk',
+  // Added Dec 17, 2026, the three planned moves still showing no
+  // demo. Each checked frame by frame the same day: standing
+  // dumbbell overhead press (White Coat Trainer), leg press
+  // (ShapeSense), kettlebell swing (Anytime Fitness).
+  'Dumbbell Overhead Press': 'https://www.youtube.com/watch?v=yizMbcuwCj4',
+  'Leg Press': 'https://www.youtube.com/watch?v=D9ek5ejc4-I',
+  'Kettlebell Swing': 'https://www.youtube.com/watch?v=lFXqK9NVxdo',
 };
 
 function e(

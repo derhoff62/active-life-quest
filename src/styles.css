@@ -294,12 +294,29 @@ details summary { cursor: pointer; font-weight: 600; color: var(--navy); padding
   50% { transform: scaleX(0.8); opacity: 0.1; }
 }
 .guardian-sparkle { animation: sparkle-twinkle 2.2s ease-in-out infinite; }
+/* Premium avatar pass (Dec 17, 2026): cape sway, wing flutter, sword
+   glint. Subtle, contextual, reduced-motion safe below. */
+.guardian-cape { animation: guardian-cape-sway 3.2s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 0%; }
+@keyframes guardian-cape-sway {
+  0%, 100% { transform: rotate(-1.1deg); }
+  50% { transform: rotate(1.1deg); }
+}
+.guardian-wings { animation: guardian-wing-flutter 2.6s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 30%; }
+@keyframes guardian-wing-flutter {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(0.96); }
+}
+.guardian-glint { animation: guardian-glint 3.4s ease-in-out infinite; }
+@keyframes guardian-glint {
+  0%, 72%, 100% { opacity: 0.25; }
+  84% { opacity: 0.95; }
+}
 @keyframes sparkle-twinkle {
   0%, 100% { opacity: 0.25; }
   50% { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .guardian-bob, .guardian-aura, .guardian-halo, .guardian-gem, .guardian-glow-pulse, .guardian-shadow, .guardian-sparkle, .xp-glow > div { animation: none; }
+  .guardian-bob, .guardian-aura, .guardian-halo, .guardian-gem, .guardian-glow-pulse, .guardian-shadow, .guardian-sparkle, .guardian-cape, .guardian-wings, .guardian-glint, .xp-glow > div { animation: none; }
 }
 /* Hero card on Today: plain white card, like every other section.
    The gold gradient, gold border, and gold glow were removed Nov 28,
@@ -531,8 +548,11 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line
 .nut-examples { margin: 6px 0 4px; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
 .nut-examples li { line-height: 1.5; }
 .nut-cal { font-size: 1.15rem; }
-/* Obvious slider switches: big track, sliding thumb, OFF left / ON right. */
-.switch-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+/* Obvious slider switches: big track, sliding thumb, OFF left / ON right.
+   One clean row everywhere (Dec 17, 2026): label and helper text on the
+   left, toggle and its On/Off state on the right. The old column layout
+   scattered the state and hint under the toggle with a white void. */
+.switch-wrap { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; flex-shrink: 0; }
 .switch {
   position: relative; width: 84px; height: 44px; min-height: 44px; padding: 0;
   border-radius: 999px; border: 2px solid var(--line); background: #d7e3ee;
@@ -555,8 +575,44 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line
 .switch-off .switch-on-label { display: none; }
 .switch-on .switch-off-label { display: none; }
 .switch-state { font-weight: 700; color: var(--navy); font-size: 0.9rem; }
-.switch-hint { font-size: 0.8rem; color: var(--muted); text-align: right; max-width: 180px; }
-.switch-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.switch-row { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.switch-row > :first-child { flex: 1; min-width: 0; }
+.switch-helper { display: block; font-size: 0.875rem; color: var(--muted); margin-top: 2px; }
+/* How it works steps: a real list, not one run-on line. */
+.how-steps { margin: 0 0 10px; padding-left: 22px; display: flex; flex-direction: column; gap: 4px; }
+/* Range sliders in brand navy and gold, not default browser blue.
+   Big thumb for thumbs on a phone, and for Large text. */
+input[type='range'] {
+  -webkit-appearance: none; appearance: none;
+  width: 100%; min-height: 44px; padding: 0; border: none; background: transparent;
+  accent-color: var(--navy); cursor: pointer;
+}
+input[type='range']::-webkit-slider-runnable-track {
+  height: 8px; border-radius: 999px;
+  background: linear-gradient(90deg, var(--navy), var(--blue));
+  border: 1px solid var(--line);
+}
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 30px; height: 30px; margin-top: -12px; border-radius: 50%;
+  background: var(--gold); border: 3px solid var(--navy);
+  box-shadow: 0 2px 6px rgba(18, 69, 113, 0.35);
+}
+input[type='range']::-moz-range-track {
+  height: 8px; border-radius: 999px;
+  background: linear-gradient(90deg, var(--navy), var(--blue));
+  border: 1px solid var(--line);
+}
+input[type='range']::-moz-range-thumb {
+  width: 24px; height: 24px; border-radius: 50%;
+  background: var(--gold); border: 3px solid var(--navy);
+  box-shadow: 0 2px 6px rgba(18, 69, 113, 0.35);
+}
+input[type='range']:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; border-radius: 12px; }
+.range-labels { display: flex; justify-content: space-between; gap: 8px; font-size: 0.85rem; color: var(--muted); margin-top: -4px; }
+.focus-slider { margin: 0 0 14px; }
+.focus-slider label { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-weight: 600; margin: 0; }
+.focus-value { background: var(--gold-soft); border: 1px solid var(--gold); color: #5c4a00; border-radius: 999px; padding: 1px 10px; font-size: 0.9rem; white-space: nowrap; }
 footer.appfoot { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 20px 0; }
 footer.appfoot .appfoot-line { margin: 14px 0 0; }
 .note-line { margin: 0 16px; }

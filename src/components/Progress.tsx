@@ -5,7 +5,7 @@ import Metrics, { metricSeries, TrendChart } from './Metrics';
 import Community from './Community';
 import { GOAL_TYPES, BADGES } from '../lib/data';
 import { cycleForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
-import { levelForXp, titleForLevel, daysInMonthSet, streakDaysForDoc, currentWeekForDoc, cardioCreditedSum, latestWorkout, assessmentPending } from '../lib/store';
+import { levelForXp, titleForLevel, daysInMonthSet, streakDaysForDoc, currentWeekForDoc, cardioCreditedSum, latestWorkout, assessmentPending, lastSleepLabel } from '../lib/store';
 import { retestDue, weighInDue, mainGoalType } from '../lib/badges';
 import { autoMood } from '../lib/mood';
 import AttentionBadge from './AttentionBadge';
@@ -35,7 +35,6 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoMsg, setPhotoMsg] = useState('');
   const [photoError, setPhotoError] = useState('');
-  const [showGoals, setShowGoals] = useState(false);
   // History (Derek, Nov 25, 2026): latest PR and latest photo stay
   // visible, the full history hides behind Show more.
   const [showAllPrs, setShowAllPrs] = useState(false);
@@ -86,7 +85,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
   if (lastWeigh !== null && prevWeigh !== null && lastWeigh > 0 && prevWeigh > 0) changedParts.push(`Weight: ${fmtDelta(Math.round((lastWeigh - prevWeigh) * 10) / 10, 'lb')} since your last weigh-in`);
   if (lastWaist !== null && prevWaist !== null) changedParts.push(`Waist: ${fmtDelta(Math.round((lastWaist - prevWaist) * 10) / 10, 'in')} since your last measurement`);
   changedParts.push(`Streak: ${streak} ${streak === 1 ? 'day' : 'days'}`);
-  const lastSleep = sleepArr[sleepArr.length - 1] as { hours?: number } | undefined;
+  const lastSleep = sleepArr[sleepArr.length - 1] as { date?: string; hours?: number } | undefined;
   // Latest PR by DATE, not insertion order: a backdated PR logged
   // later must not hide a newer one. Ties keep the last inserted.
   const latestPr = prs.length ? prs.reduce((best, p) => (String(p.date || '').slice(0, 10) >= String(best.date || '').slice(0, 10) ? p : best), prs[0]) : undefined;
@@ -148,13 +147,13 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
           closed, with a badge when the assessment is waiting for
           Derek or a retest is due. */}
       <details className="card">
-        <summary>Progress {(assessmentPending(doc) || retestDue(doc)) && <AttentionBadge />}</summary>
-        <p>Level {level} · {titleForLevel(level)} · {doc.xp} XP · Streak {streak} {streak === 1 ? 'day' : 'days'}</p>
+        <summary>Your progress so far {(assessmentPending(doc) || retestDue(doc)) && <AttentionBadge />}</summary>
+        <p>Streak {streak} {streak === 1 ? 'day' : 'days'}</p>
         <p>Week {yearWeekInCycle} · {yearCycle.name} · {yearCycle.goal}</p>
         <p className="small">{nextRetestLabel(yearNextRetest)} {nextBossLabel(yearNextBoss)}</p>
         <p>Workouts this week: {workoutsThisWeek} · Cardio logged: {cardioTotal} min · Check-ins: {checkins.length}</p>
         <p className="small"><strong>What changed since last week:</strong> {changedParts.join(' · ')}.</p>
-        <p className="small muted">Results so far: {prs.length} personal record{prs.length === 1 ? '' : 's'} · {cardioTotal.toLocaleString()} cardio minutes total{yearWaistChange !== null ? ` · Waist ${yearWaistChange > 0 ? '+' : ''}${yearWaistChange} in since your first measurement` : ''} · {badges.length} badges · {workouts.length} workouts total</p>
+        <p className="small muted">Results so far: {prs.length} personal record{prs.length === 1 ? '' : 's'} · {cardioTotal.toLocaleString()} cardio minutes total{yearWaistChange !== null ? ` · Waist ${yearWaistChange > 0 ? '+' : ''}${yearWaistChange} in since your first measurement` : ''} · {badges.length} {badges.length === 1 ? 'badge' : 'badges'} · {workouts.length} {workouts.length === 1 ? 'workout' : 'workouts'} total</p>
         {last && <p className="muted small">Last workout: {last.title} on {new Date(String(last.date)).toLocaleDateString()}.</p>}
       </details>
 
@@ -176,7 +175,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
             </span>
           ))}
         </div>
-        <p className="small muted">Navy days are days you trained, green days are active rest days. {activeDays.size} active days in total logged.</p>
+        <p className="small muted">Navy days are days you trained, green days are active rest days. {activeDays.size} active {activeDays.size === 1 ? 'day' : 'days'} in total logged.</p>
       </details>
 
       {/* Community board: opt-in only, anonymous, ranked on showing up.
@@ -187,12 +186,9 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
       </details>
 
       <details className="card">
-        <summary>Per-goal progress</summary>
-        <div className="row space">
-          <button onClick={() => setShowGoals((v) => !v)}>{showGoals ? 'Hide' : 'Show'}</button>
-        </div>
-        {showGoals && goals.length === 0 && <p className="muted">No goals yet. Pick one in the assessment or on Today.</p>}
-        {showGoals && goals.map((g, i) => {
+        <summary>Progress by goal</summary>
+        {goals.length === 0 && <p className="muted">No goals yet. Pick one in the assessment or on Today.</p>}
+        {goals.map((g, i) => {
           const info = GOAL_TYPES.find((x) => x.id === g.type);
           return (
             <details key={i}>
@@ -215,19 +211,19 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
                 <p>Your numbers: {cardioTotal} minutes of cardio logged. Target 150 to 300 minutes a week, Zone 2.</p>
               )}
               {g.type === 'consistency' && (
-                <p>Your numbers: {workoutsThisWeek} {workoutsThisWeek === 1 ? 'workout' : 'workouts'} this week, {checkins.length} check-ins, streak {streak} {streak === 1 ? 'day' : 'days'}.</p>
+                <p>Your numbers: {workoutsThisWeek} {workoutsThisWeek === 1 ? 'workout' : 'workouts'} this week, {checkins.length} {checkins.length === 1 ? 'check-in' : 'check-ins'}, streak {streak} {streak === 1 ? 'day' : 'days'}.</p>
               )}
               {g.type === 'sleep' && (
-                <p>Your numbers: last night {lastSleep?.hours ?? 'not logged yet'} hours of sleep. Sleep logs: {sleepArr.length}. Recovery is part of training for every class.</p>
+                <p>Your numbers: {lastSleepLabel(lastSleep)}. Sleep logs: {sleepArr.length}. Recovery is part of training for every class.</p>
               )}
               {g.type === 'weight-loss' && (
-                <p>Your numbers: {measurements.length} measurements logged. {latestMeasure ? `Latest: ${latestMeasure.waist ? `waist ${latestMeasure.waist} in` : ''}${latestMeasure.waist && latestMeasure.weight ? ', ' : ''}${latestMeasure.weight ? `weight ${latestMeasure.weight} lb` : ''}.` : 'Log a measurement or weigh-in in Metrics to start the trend.'}</p>
+                <p>Your numbers: {measurements.length} {measurements.length === 1 ? 'measurement' : 'measurements'} logged. {latestMeasure ? `Latest: ${latestMeasure.waist ? `waist ${latestMeasure.waist} in` : ''}${latestMeasure.waist && latestMeasure.weight ? ', ' : ''}${latestMeasure.weight ? `weight ${latestMeasure.weight} lb` : ''}.` : 'Log a measurement or weigh-in in Metrics to start the trend.'}</p>
               )}
               {g.type === 'own-words' && (
-                <p>Your numbers: {workouts.length} workouts finished, {checkins.length} check-ins.</p>
+                <p>Your numbers: {workouts.length} {workouts.length === 1 ? 'workout' : 'workouts'} finished, {checkins.length} {checkins.length === 1 ? 'check-in' : 'check-ins'}.</p>
               )}
               {g.type === 'endurance' && <p>Cardio this week: {cardioTotal} min of the 150 to 300 target. Milestones at 150, then 200, then 300.</p>}
-              {g.type === 'eat-better' && <p>Your numbers: Nutrition is {doc.nutritionEnabled ? 'on' : 'off'}. {checkins.length} check-ins logged. Protein at most meals, whole foods most of the time, and eat until satisfied, about 80 percent full.</p>}
+              {g.type === 'eat-better' && <p>Your numbers: Nutrition is {doc.nutritionEnabled ? 'on' : 'off'}. {checkins.length} {checkins.length === 1 ? 'check-in' : 'check-ins'} logged. Protein at most meals, whole foods most of the time, and eat until satisfied, about 80 percent full.</p>}
               {g.type === 'weight-loss' && <p>Weight loss, the steady way: measurements, photos, strength, and how clothes fit first. The scale is last, once a week, same day and time, and only the trend over weeks matters.</p>}
             </details>
           );

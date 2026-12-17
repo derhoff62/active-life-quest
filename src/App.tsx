@@ -365,7 +365,6 @@ export default function App() {
   }
 
   const full = hasFullAccess(doc);
-  const level = levelForXp(doc.xp);
   // Gold badges on the nav tabs: a number where there is a count, a plain
   // dot where it is just "needs attention". See src/lib/badges.ts.
   const badges = tabBadges(doc);
@@ -376,10 +375,9 @@ export default function App() {
         <ToastHost />
         <div className="banner">
           <h1>Active Life Quest</h1>
-          <p>
-            {doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your quest starts here'} · Level {level} {titleForLevel(level)} · {doc.xp} XP
-            {doc.betaRedeemed ? ' · Beta access' : doc.trialStartedAt ? ' · Trial' : ' · Free plan'}
-          </p>
+          {/* Name, level, and XP live once, on the avatar card at the
+              top of every tab. The banner keeps only plan status. */}
+          <p>{doc.betaRedeemed ? 'Beta access' : doc.trialStartedAt ? 'Trial' : 'Free plan'}</p>
         </div>
 
         {!doc.guardianPicked && tab !== 'train' && (

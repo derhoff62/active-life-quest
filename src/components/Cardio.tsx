@@ -71,11 +71,11 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
       awardBadges(d);
     });
     if (!isToday) {
-      setCardioMsg(`Cardio logged for ${chosenDay}: ${mins} actual minutes (${cardioZone}) = ${credited} minutes toward that week. No XP or mana for a past day.`);
-      toast(`Cardio logged for ${chosenDay}: ${mins} minutes${cardioZone === 'HIIT' ? ' HIIT, counts double' : ''}. No XP for a past day.`);
+      setCardioMsg(`Cardio logged for ${chosenDay}: ${mins} actual ${mins === 1 ? 'minute' : 'minutes'} (${cardioZone}) = ${credited} ${credited === 1 ? 'minute' : 'minutes'} toward that week. No XP or mana for a past day.`);
+      toast(`Cardio logged for ${chosenDay}: ${mins} ${mins === 1 ? 'minute' : 'minutes'}${cardioZone === 'HIIT' ? ' HIIT, counts double' : ''}. No XP for a past day.`);
     } else {
-      setCardioMsg(`Cardio logged: ${mins} actual minutes (${cardioZone}) = ${credited} minutes toward this week${earn ? ` (+10 XP${metCompanionIds(doc).has('sylva') ? ', +5 from Sylva' : ''}, +1 mana)` : ' (already earned cardio XP today)'}.`);
-      toast(`Cardio logged: ${mins} minutes${cardioZone === 'HIIT' ? ' HIIT, counts double' : ''}${earn ? ', +10 XP, +1 mana' : ''}.`);
+      setCardioMsg(`Cardio logged: ${mins} actual ${mins === 1 ? 'minute' : 'minutes'} (${cardioZone}) = ${credited} ${credited === 1 ? 'minute' : 'minutes'} toward this week${earn ? ` (+10 XP${metCompanionIds(doc).has('sylva') ? ', +5 from Sylva' : ''}, +1 mana)` : ' (already earned cardio XP today)'}.`);
+      toast(`Cardio logged: ${mins} ${mins === 1 ? 'minute' : 'minutes'}${cardioZone === 'HIIT' ? ' HIIT, counts double' : ''}${earn ? ', +10 XP, +1 mana' : ''}.`);
     }
     setCardioMin('');
   }
@@ -197,7 +197,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
             <p className="muted">No cardio logged yet. Log it above and the trend shows up here.</p>
           ) : (
             <>
-              <p className="small">Last 7 days: {weekTotal} minutes of the 150 to 300 target.</p>
+              <p className="small">Last 7 days: {weekTotal} {weekTotal === 1 ? 'minute' : 'minutes'} of the 150 to 300 target.</p>
               <TrendChart points={points} unit="min" />
             </>
           )}

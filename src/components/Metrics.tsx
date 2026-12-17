@@ -82,7 +82,7 @@ export function metricSeries(doc: ProfileDoc, key: MetricKey, exercise?: string)
     return (doc.sleep || [])
       .map((s) => ({ date: String(s.date), value: num((s as { hours?: unknown }).hours), label: '' }))
       .filter((p): p is Point => p.value !== null)
-      .map((p) => ({ ...p, label: `${p.value} hours` }))
+      .map((p) => ({ ...p, label: `${p.value} ${p.value === 1 ? 'hour' : 'hours'}` }))
       .sort(byDate);
   }
   if (key === 'steps') {
@@ -367,7 +367,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
       </div>
       {plan.optional.length > 0 && (
         <details style={{ marginTop: 8 }}>
-          <summary>Show more metrics (optional)</summary>
+          <summary>More metrics (optional)</summary>
           <div className="row" role="group" aria-label="More metrics, optional" style={{ marginTop: 8 }}>
             {METRICS.filter((m) => plan.optional.includes(m.key)).map((m) => (
               <button
@@ -412,7 +412,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
               )}
             </p>
             {effectiveMetric === 'weight' && <p className="small muted">Only the trend over weeks matters, not one weigh-in.</p>}
-            {effectiveMetric === 'cardio' && cardioWeek !== null && <p className="small">Last 7 days: {cardioWeek} minutes of the 150 to 300 target. Total logged: {cardioTotal} minutes.</p>}
+            {effectiveMetric === 'cardio' && cardioWeek !== null && <p className="small">Last 7 days: {cardioWeek} {cardioWeek === 1 ? 'minute' : 'minutes'} of the 150 to 300 target. Total logged: {cardioTotal} {cardioTotal === 1 ? 'minute' : 'minutes'}.</p>}
             {effectiveMetric === 'steps' && stepsWeek !== null && <p className="small">Last 7 days: {stepsWeek.toLocaleString()} steps.</p>}
             <TrendChart points={points} unit={meta.unit} />
             <p className="small muted">{points.length} {points.length === 1 ? 'entry' : 'entries'} logged.</p>

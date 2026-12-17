@@ -129,8 +129,11 @@ export default function Community({ ctx }: { ctx: Ctx }) {
 
   return (
     <div className="card" id="community">
-      <div className="row space">
-        <h3 style={{ margin: 0 }}>Community board</h3>
+      <div className="switch-row">
+        <span>
+          <h3 style={{ margin: 0 }}>Community board</h3>
+          <span className="switch-helper">Turn on to join the board.</span>
+        </span>
         <Switch
           checked={optedIn}
           onChange={toggleOptIn}
@@ -144,7 +147,7 @@ export default function Community({ ctx }: { ctx: Ctx }) {
             See how everyone is showing up, without anyone seeing your real name.
           </p>
           <details>
-            <summary>Show more</summary>
+            <summary>What is shared</summary>
             <p className="small">
               <strong>Shared when you join:</strong> your guardian name, and this month’s workouts, check-ins, cardio minutes, and streak days.
             </p>
