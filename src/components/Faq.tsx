@@ -24,14 +24,22 @@ export default function Faq({ ctx }: { ctx: Ctx }) {
       </div>
       <div className="card">
         <h3>Settings</h3>
-        <div className="switch-row">
-          <span><strong>Bigger text</strong></span>
-          <Switch
-            checked={doc.largeText}
-            onChange={() => { update((d) => { d.largeText = !d.largeText; }); toast(doc.largeText ? 'Bigger text turned off.' : 'Bigger text turned on.'); }}
-            label="Bigger text on or off"
-            hint="Tap to turn bigger text on or off"
-          />
+        <p style={{ margin: '0 0 6px' }}><strong>Text size</strong></p>
+        <div className="row" style={{ marginBottom: 12 }}>
+          <button
+            onClick={() => { if (doc.largeText) { update((d) => { d.largeText = false; }); toast('Text size set to Standard.'); } }}
+            style={!doc.largeText ? { background: '#124571', color: '#fff' } : {}}
+            aria-pressed={!doc.largeText}
+          >
+            Standard
+          </button>
+          <button
+            onClick={() => { if (!doc.largeText) { update((d) => { d.largeText = true; }); toast('Text size set to Large.'); } }}
+            style={doc.largeText ? { background: '#124571', color: '#fff', fontSize: '1.15rem' } : { fontSize: '1.15rem' }}
+            aria-pressed={doc.largeText}
+          >
+            Large
+          </button>
         </div>
         <div className="switch-row">
           <span><strong>Reduced motion</strong></span>

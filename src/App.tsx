@@ -149,6 +149,14 @@ export default function App() {
     }
   };
 
+  // Text size setting: Large puts .large-text on <html> so the root
+  // font size scales app-wide (see styles.css). The class used to sit
+  // on a wrapper div where the body.large-text rule never matched, so
+  // the toggle did nothing. Default Standard, saved in the profile.
+  useEffect(() => {
+    document.documentElement.classList.toggle('large-text', !!doc?.largeText);
+  }, [doc?.largeText]);
+
   useEffect(() => {
     (async () => {
       const mode = await api.detectMode();

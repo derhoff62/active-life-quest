@@ -565,7 +565,77 @@ app.put("/api/profile", async (c) => {
       409,
     );
   }
-  const rows = (await db`INSERT INTO profiles (user_id, data) VALUES (${user.id}, ${text}::jsonb)
+  // Server-side assessment gate (Dec 17, 2026). The client already
+  // locks workouts until Derek approves the first assessment, but
+  // this endpoint stored the whole doc unchecked, so a tampered
+  // client could self-approve or log workouts while pending. The
+  // stored profile is the truth here, never the incoming one:
+  // - Approved means the STORED doc has assessmentDone and a status
+  //   that is not pending / not-yet. A legacy doc with no status
+  //   counts as approved, same as the client migration, so existing
+  //   clients (and Derek's own account) are never locked out.
+  // - While not approved, the client cannot approve itself: an
+  //   incoming "approved" status is put back to the stored status
+  //   (or pending once an assessment is submitted). Only the Coach
+  //   endpoint moves a pending assessment to approved.
+  // - While not approved, new workout entries and a new in-progress
+  //   session are stripped. Entries already stored stay, so nothing
+  //   legitimate is deleted, and everything else (assessment
+  //   submission, check-ins, cardio, sleep, balance, weigh-ins,
+  //   messages, retests) saves exactly as before.
+  // - phase5Approved is Coach-only the same way: the client never
+  //   sets it in server mode, so it is pinned to the stored value.
+  // Residual gap, accepted: XP, badges, mana, and PRs are still
+  // client-reported. This gate protects the assessment lock, which
+  // is the coaching decision; it is not an anti-cheat system.
+  const storedApproved =
+    !!existing &&
+    existing.assessmentDone === true &&
+    existing.assessmentStatus !== "pending" &&
+    existing.assessmentStatus !== "not-yet";
+  if (!storedApproved) {
+    if (profile.assessmentStatus === "approved") {
+      const storedStatus = existing?.assessmentStatus;
+      if (storedStatus === "pending" || storedStatus === "not-yet") {
+        profile.assessmentStatus = storedStatus;
+      } else if (profile.assessmentDone === true) {
+        profile.assessmentStatus = "pending";
+      } else {
+        delete profile.assessmentStatus;
+      }
+    }
+    const storedWorkoutIds = new Set(
+      (Array.isArray(existing?.workouts) ? (existing.workouts as unknown[]) : [])
+        .map((w) =>
+          w && typeof w === "object" ? String((w as Record<string, unknown>).id || "") : "",
+        )
+        .filter(Boolean),
+    );
+    if (Array.isArray(profile.workouts)) {
+      profile.workouts = (profile.workouts as unknown[]).filter(
+        (w) =>
+          !!w &&
+          typeof w === "object" &&
+          storedWorkoutIds.has(String((w as Record<string, unknown>).id || "")),
+      );
+    }
+    const storedSession = existing?.sessions as { workoutId?: unknown } | null | undefined;
+    const incomingSession = profile.sessions as { workoutId?: unknown } | null | undefined;
+    if (
+      incomingSession &&
+      (!storedSession || storedSession.workoutId !== incomingSession.workoutId)
+    ) {
+      profile.sessions = storedSession ?? null;
+    }
+  }
+  if (existing?.phase5Approved !== true && profile.phase5Approved === true) {
+    profile.phase5Approved = existing?.phase5Approved === true;
+  }
+  const finalText = JSON.stringify(profile);
+  if (finalText.length > PROFILE_MAX_BYTES) {
+    return c.json({ error: "Profile is too large." }, 400);
+  }
+  const rows = (await db`INSERT INTO profiles (user_id, data) VALUES (${user.id}, ${finalText}::jsonb)
     ON CONFLICT (user_id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()
     RETURNING updated_at AS "updatedAt"`) as unknown as Array<{
     updatedAt: string;

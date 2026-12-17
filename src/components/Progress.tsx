@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Ctx } from '../App';
 import * as api from '../lib/api';
-import Metrics from './Metrics';
+import Metrics, { metricSeries, TrendChart } from './Metrics';
 import Community from './Community';
 import { GOAL_TYPES, BADGES } from '../lib/data';
 import { cycleForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
@@ -107,6 +107,31 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
     ...workouts.map((w) => new Date(String(w.date)).toDateString()),
     ...checkins.map((w) => new Date(String(w.date)).toDateString()),
   ]);
+
+  // Your charts (Dec 17, 2026): weight and strength up front instead
+  // of buried one metric at a time inside Metrics. Same series and
+  // chart Metrics uses, so the numbers can never disagree. Strength
+  // charts the lift with the most personal records, and only when
+  // that lift has at least 2: a line through one point, or through
+  // mixed lifts, would lie. Until then the second chart is workouts
+  // per week for the last 8 weeks, which the log always supports.
+  const weightPoints = metricSeries(doc, 'weight');
+  const prCountByLift = new Map<string, number>();
+  for (const p of prs) prCountByLift.set(p.exercise, (prCountByLift.get(p.exercise) || 0) + 1);
+  const chartLift = [...prCountByLift.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1])[0]?.[0];
+  const strengthPoints = chartLift ? metricSeries(doc, 'strength', chartLift) : [];
+  const workoutsPerWeek = Array.from({ length: 8 }, (_, i) => {
+    const end = nowMs - (7 - i) * weekMs;
+    const start = end - weekMs;
+    return {
+      label: new Date(start).toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' }),
+      count: workouts.filter((w) => {
+        const t = new Date(String(w.date)).getTime();
+        return t >= start && t < end;
+      }).length,
+    };
+  });
+  const maxPerWeek = Math.max(1, ...workoutsPerWeek.map((w) => w.count));
 
   return (
     <div>
@@ -214,6 +239,40 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
           weigh-in are logged here. The old waist-only form lived here.
           Collapse (Derek, Nov 28, 2026): starts closed, with a badge
           when a weigh-in is due (none in the last 6 days). */}
+      {/* Your charts: weight first, then strength (or workouts per
+          week until a lift has 2 personal records). Same data as
+          Metrics below, just up front where clients look. */}
+      <details className="card">
+        <summary>Your charts</summary>
+        <h3 style={{ marginTop: 8 }}>Body weight</h3>
+        {weightPoints.length >= 2 ? (
+          <TrendChart points={weightPoints} unit="lb" />
+        ) : (
+          <p className="muted">Log a few weigh-ins and your chart will show here. Once a week, same day and time, in Metrics below.</p>
+        )}
+        {chartLift && strengthPoints.length >= 2 ? (
+          <>
+            <h3 style={{ marginTop: 16 }}>Strength: {chartLift}</h3>
+            <TrendChart points={strengthPoints} unit="lb" />
+            <p className="small muted">Your personal record weight on this lift over time. Other lifts are in Metrics below.</p>
+          </>
+        ) : (
+          <>
+            <h3 style={{ marginTop: 16 }}>Workouts per week</h3>
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 110, marginTop: 8 }} role="img" aria-label={`Workouts per week for the last 8 weeks: ${workoutsPerWeek.map((w) => w.count).join(', ')}`}>
+              {workoutsPerWeek.map((w, i) => (
+                <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', height: '100%' }}>
+                  <span className="small" style={{ fontWeight: 700, color: '#124571' }}>{w.count}</span>
+                  <div style={{ width: '100%', maxWidth: 34, height: `${Math.max(4, (w.count / maxPerWeek) * 72)}px`, background: i === workoutsPerWeek.length - 1 ? '#c9a227' : '#0b5592', borderRadius: '6px 6px 0 0' }} />
+                  <span className="small muted" style={{ fontSize: '0.7rem', marginTop: 4 }}>{w.label}</span>
+                </div>
+              ))}
+            </div>
+            <p className="small muted">Last 8 weeks. The gold bar is this week so far. When one lift has 2 personal records, its strength chart shows here instead.</p>
+          </>
+        )}
+      </details>
+
       <details className="card">
         <summary>Metrics {weighInDue(doc) && <AttentionBadge />}</summary>
         <Metrics doc={doc} update={update} toast={toast} />

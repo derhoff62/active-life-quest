@@ -1214,82 +1214,6 @@ export const WORKOUTS: Workout[] = [  {
     ],
   },
   {
-    id: 'p4-45',
-    title: 'Phase 4 Full Session',
-    phase: 4,
-    day: 'Full session',
-    minutes: 60,
-    note: 'A full session takes about 60 minutes. Maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Take 1 to 2 rest days between strength days.',
-    exercises: [
-      e('barbell-back-squat', 'Barbell Back Squat', 4, '3 reps', 180,
-        ['Set the bar across your upper back, feet shoulder width.', 'Sit back and down with control, chest up.', 'Drive through your whole foot to stand.'],
-        'Drop to a goblet squat at a lighter load.',
-        'Leg press', '3/1/1', DEREK_CLIP, 'goblet-squat'),
-      e('romanian-deadlift', 'Romanian Deadlift', 4, '5 reps', 180,
-        ['Hold dumbbells in front of your thighs, knees soft.', 'Push your hips back and lower the weights down your legs.', 'Stand tall, squeezing your glutes.'],
-        'Use lighter dumbbells or no weight.',
-        'Glute bridge', '3/1/1', undefined, 'glute-bridge'),
-      e('split-squat', 'Split Squat', 5, '5 reps each leg', 120,
-        ['Take a long step forward, both feet flat on the floor.', 'Lower straight down until your back knee nearly touches the floor.', 'Press through your front foot to stand tall.'],
-        'Hold a chair for balance and shorten the range.',
-        'Glute bridge', '3/1/1', undefined, 'glute-bridge'),
-      e('dumbbell-bench-press', 'Dumbbell Bench Press', 4, '5 reps', 180,
-        ['Lie on a bench, dumbbells over your chest.', 'Lower the weights to chest level.', 'Press up with control.'],
-        'Floor press on the floor.',
-        'Push-up', '3/1/1', undefined, 'dumbbell-floor-press'),
-      e('seated-cable-row', 'Seated Cable Row', 4, '5 reps', 180,
-        ['Sit tall, knees slightly bent.', 'Pull the handle to your belly button.', 'Lower slowly.'],
-        'Use a lighter weight.',
-        'Single-arm dumbbell row', '3/1/1', DEREK_CLIP, 'single-arm-dumbbell-row'),
-      e('overhead-press', 'Dumbbell Overhead Press', 4, '5 reps', 180,
-        ['Hold dumbbells at shoulder height.', 'Press up until your arms are straight.', 'Lower slowly.'],
-        'Press one arm at a time while seated.',
-        'Push-up on a bench', '3/1/1', undefined, 'seated-dumbbell-overhead-press'),
-      e('pallof-press', 'Pallof Press', 6, '5 reps each side', 60,
-        ['Stand sideways to a cable or band at chest height.', 'Press the handle straight out and hold.', 'Resist the pull. Return slowly.'],
-        'Use a lighter band.',
-        'Dead bug', '3/1/1', undefined, 'dead-bug'),
-    ],
-  },
-  {
-    id: 'p5-45',
-    title: 'Phase 5 Full Session',
-    phase: 5,
-    day: 'Full session',
-    minutes: 60,
-    note: 'A full session takes about 60 minutes. Power. Fast, controlled, explosive reps. Rest 3 to 5 minutes between sets on main lifts. Locked until a clean form retest AND Derek Coach approval.',
-    exercises: [
-      e('barbell-back-squat', 'Barbell Back Squat', 4, '3 reps', 180,
-        ['Set the bar across your upper back.', 'Lower with control, then drive up fast.', 'Land the rep with steady feet and a braced core.'],
-        'Goblet squat at a lighter load, driven up fast.',
-        'Leg press', '3/1/1', DEREK_CLIP, 'goblet-squat'),
-      e('kettlebell-swing', 'Kettlebell Swing', 4, '5 reps', 180,
-        ['Stand with feet wide, kettlebell on the floor in front of you.', 'Hinge at the hips and swing the weight up to chest height.', 'Let it fall back and hinge again. Keep your back flat.'],
-        'Use a lighter kettlebell, or a dumbbell held with both hands.',
-        'Romanian Deadlift', '1/0/1', undefined, 'romanian-deadlift'),
-      e('step-up', 'Step-Up', 5, '5 reps each leg', 180,
-        ['Stand facing a step or box.', 'Step up fast and strong through your heel.', 'Step down slowly.'],
-        'Use a lower step.',
-        'Split squat', '3/1/1', undefined, 'split-squat'),
-      e('dumbbell-bench-press', 'Dumbbell Bench Press', 4, '5 reps', 180,
-        ['Lie on a bench, dumbbells over your chest.', 'Lower the weights to chest level.', 'Press up with control.'],
-        'Floor press on the floor.',
-        'Push-up', '3/1/1', undefined, 'dumbbell-floor-press'),
-      e('single-arm-dumbbell-row', 'Single-Arm Dumbbell Row', 4, '5 reps each arm', 180,
-        ['One hand and knee on a bench.', 'Pull the weight to your hip with speed and control.', 'Lower slowly.'],
-        'Use a lighter dumbbell.',
-        'Seated cable row', '3/1/1', DEREK_CLIP, 'seated-cable-row'),
-      e('overhead-press', 'Dumbbell Overhead Press', 4, '5 reps', 180,
-        ['Hold dumbbells at shoulder height.', 'Press up fast and strong.', 'Lower slowly.'],
-        'Press one arm at a time while seated.',
-        'Push-up on a bench', '3/1/1', undefined, 'seated-dumbbell-overhead-press'),
-      e('pallof-press', 'Pallof Press', 5, '5 reps each side', 60,
-        ['Stand sideways to a cable or band at chest height.', 'Press the handle straight out and hold.', 'Resist the pull. Return slowly.'],
-        'Use a lighter band.',
-        'Dead bug', '3/1/1', undefined, 'dead-bug'),
-    ],
-  },
-  {
     id: 'track-block-1',
     title: '15-Minute Track: Block 1',
     phase: 1,
@@ -1577,6 +1501,19 @@ export const TRAINING_STYLES: { id: TrainingStyle; name: string; blurb: string }
 ];
 
 export interface SplitDay { name: string; workoutId: string; group?: 'push' | 'pull' | 'legs' | 'short' | 'full' | 'upper' | 'lower'; }
+// Merged sessions (Dec 17, 2026): Phase 4 and 5 have ONE full
+// session, the 60-minute one. The old p4-45 / p5-45 entries were the
+// same session under a second name in the Train list, so they were
+// removed. Saved docs can still reference the old ids (an in-progress
+// session, a logged workout), so every id lookup resolves through
+// this alias instead of crashing or showing "no longer available".
+export const WORKOUT_ID_ALIASES: Record<string, string> = {
+  'p4-45': 'p4-60',
+  'p5-45': 'p5-60',
+};
+export function resolveWorkoutId(id: string): string {
+  return WORKOUT_ID_ALIASES[id] || id;
+}
 // Session length (30, 45, or 60 minutes) picks which full-body
 // workout a 2 to 3 day split uses: the A/B pair at 30 minutes, the
 // 45-minute workout at 45, the 60-minute workout at 60. Two days
@@ -1589,7 +1526,9 @@ export function splitForDays(days: number, phase = 1, style: TrainingStyle = 'fu
   if (days === 2 && sessionMinutes === 30) sessionMinutes = 45;
   const a = `p${p}a`;
   const b = `p${p}b`;
-  const w45 = `p${p}-45`;
+  // Phase 4 and 5 have no separate 45-minute session (merged Dec 17,
+  // 2026): a 45-minute pick there runs the one full 60-minute session.
+  const w45 = p >= 4 ? `p${p}-60` : `p${p}-45`;
   const w60 = `p${p}-60`;
   const push = `p${p}push`;
   const pull = `p${p}pull`;

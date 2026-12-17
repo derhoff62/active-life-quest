@@ -20,9 +20,20 @@ body {
   background: var(--blue-light);
   color: var(--ink);
   line-height: 1.55;
-  font-size: 16px;
+  font-size: 1rem;
 }
-body.large-text { font-size: 18px; }
+/* Text size setting (Dec 17, 2026): Large scales the root font size
+   to 18px (112.5%), so every rem-based size in the app grows with it.
+   The old rule was body.large-text, but the class was put on a div,
+   so the Bigger text toggle never did anything. App.tsx now puts the
+   class on <html>. The bottom nav is the one place that must not
+   grow: six labels in one row at phone width, so nav text stays at
+   its standard size even in Large. */
+html { font-size: 16px; }
+html.large-text { font-size: 18px; }
+html.large-text .nav button { font-size: 0.58rem; }
+html.large-text .nav button .nav-icon { font-size: 0.9rem; }
+html.large-text .nav button .badge { font-size: 0.6rem; }
 h1, h2, h3 { font-family: 'Quest Display', 'Quest Sans', system-ui, sans-serif; color: var(--navy); line-height: 1.25; margin: 0 0 8px; }
 h1 { font-size: 1.6rem; }
 h2 { font-size: 1.25rem; }

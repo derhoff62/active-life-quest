@@ -2,7 +2,7 @@
 // It is saved to the server (Neon profiles.data) when the API is available,
 // and always to localStorage so the app works offline and before deploy.
 import type { AssessmentResult, FindingId, GoalType } from './types';
-import { ARMOR, CES_TEMPLATES, CREATURES, CUSTOM_WORKOUT_ID, GOAL_TYPES, customGroupsForLog, splitGroupForFilterGroup } from './data';
+import { ARMOR, CES_TEMPLATES, CREATURES, CUSTOM_WORKOUT_ID, GOAL_TYPES, customGroupsForLog, splitGroupForFilterGroup, resolveWorkoutId } from './data';
 import { armorKind } from './equip';
 import type { SplitDay, TrainingStyle } from './data';
 import { HAIR_OPTIONS, SKIN_TONES } from './guardianOptions';
@@ -1012,7 +1012,7 @@ export function latestWorkoutDate(doc: ProfileDoc): string | null {
 export function latestWorkoutSplitGroups(doc: ProfileDoc, days: SplitDay[], style: TrainingStyle): string[] {
   const latest = latestWorkout(doc);
   if (!latest) return [];
-  const wid = String(latest.workoutId || '');
+  const wid = resolveWorkoutId(String(latest.workoutId || ''));
   if (wid === CUSTOM_WORKOUT_ID) {
     const log = (latest as { log?: Record<string, { s?: string }> }).log;
     return customGroupsForLog(log).map((g) => splitGroupForFilterGroup(g, style));
@@ -1031,7 +1031,7 @@ export function latestWorkoutSplitGroups(doc: ProfileDoc, days: SplitDay[], styl
 export function lastSplitIndex(doc: ProfileDoc, days: SplitDay[], style: TrainingStyle): number {
   const latest = latestWorkout(doc);
   if (!latest) return -1;
-  const wid = String(latest.workoutId || '');
+  const wid = resolveWorkoutId(String(latest.workoutId || ''));
   if (wid === CUSTOM_WORKOUT_ID) {
     const log = (latest as { log?: Record<string, { s?: string }> }).log;
     const groups = customGroupsForLog(log);

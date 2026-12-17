@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Ctx } from '../App';
 import * as api from '../lib/api';
-import { PHASES, WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, WEEK13, CLASS_GOOD_FOR, GOAL_TYPES, splitForDays, foodQuestForDate, DELOAD_LINE } from '../lib/data';
+import { PHASES, WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, WEEK13, CLASS_GOOD_FOR, GOAL_TYPES, splitForDays, foodQuestForDate, DELOAD_LINE, resolveWorkoutId } from '../lib/data';
 import type { TrainingStyle } from '../lib/data';
 import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, isTodayLocal, todayDayKey, yesterdayDayKey, awardBadges, streakDaysForDoc, checkinStreakDays, awardStreakBonuses, messageXpEarnedToday, STREAK_BONUSES, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, volumeTierForDoc, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked } from '../lib/store';
 import { cycleForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel, isDeloadWeek, challengeForWeek } from '../lib/yearPlan';
@@ -75,7 +75,9 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         : (doc.sessionMinutes === 45 || doc.sessionMinutes === 60)
           // A 45 or 60 minute session uses that one workout every
           // day, not the A/B rotation.
-          ? WORKOUTS.find((w) => w.id === `p${phase}-${doc.sessionMinutes}`) || phaseWorkouts[(lastIdx + 1) % Math.max(1, phaseWorkouts.length)]
+          // Phase 4 and 5 have one full session (merged Dec 17,
+          // 2026): a 45-minute pick there resolves to the 60.
+          ? WORKOUTS.find((w) => w.id === resolveWorkoutId(`p${phase}-${doc.sessionMinutes}`)) || phaseWorkouts[(lastIdx + 1) % Math.max(1, phaseWorkouts.length)]
           : phaseWorkouts[(lastIdx + 1) % Math.max(1, phaseWorkouts.length)] || WORKOUTS.find((w) => w.phase === phase);
   const unfinished = doc.sessions;
   const week12Done = hasApprovedRetest(doc, 12);

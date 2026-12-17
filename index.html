@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#124571" />
+    <style>html{margin:0;padding:0;background:#124571}body{margin:0;padding:0}</style>
     <meta
       name="description"
       content="Assessment first, then a plan built around you. Gamified weight loss and corrective movement for beginners."
@@ -13,7 +14,25 @@
     <title>Active Life Quest</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Branded loading screen: shown while the app bundle loads,
+           replaced by React on mount. Inline only, no extra fetch. -->
+      <div style="min-height:100dvh;background:#124571;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;box-sizing:border-box;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif">
+        <svg width="132" height="132" viewBox="0 0 512 512" role="img" aria-label="Active Life Quest shield">
+          <rect width="512" height="512" rx="96" fill="#124571"/>
+          <path d="M256 48 L416 112 V256 C416 360 344 440 256 464 C168 440 96 360 96 256 V112 Z" fill="#0B5592" stroke="#C9A227" stroke-width="12" stroke-linejoin="round"/>
+          <path d="M256 96 L368 144 V256 C368 332 320 396 256 416 C192 396 144 332 144 256 V144 Z" fill="#124571"/>
+          <g fill="#C9A227">
+            <path d="M256 150 L268 182 L302 182 L274 202 L284 236 L256 216 L228 236 L238 202 L210 182 L244 182 Z"/>
+            <rect x="248" y="248" width="16" height="118" rx="8"/>
+            <rect x="196" y="286" width="120" height="16" rx="8"/>
+          </g>
+          <circle cx="256" cy="294" r="14" fill="#124571" stroke="#C9A227" stroke-width="6"/>
+        </svg>
+        <p style="margin:0;color:#fff;font-size:26px;font-weight:700;letter-spacing:0.2px;text-align:center">Active Life Quest</p>
+        <p style="margin:0;color:#dbe9f5;font-size:16px;text-align:center">Loading your quest...</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
