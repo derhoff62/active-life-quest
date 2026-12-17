@@ -296,7 +296,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         </summary>
         {moodToday && (
           <p className="small muted" style={{ textAlign: 'center' }}>
-            Your guardian looks {moodToday.label}. {moodToday.reason}
+            Your guardian looks {moodToday.label}. {moodToday.reason}.
           </p>
         )}
         <div className="progress-bar xp-glow" aria-label={`Level ${level}, ${xpIntoLevel} of ${needForNext} XP to Level ${level + 1}`}>

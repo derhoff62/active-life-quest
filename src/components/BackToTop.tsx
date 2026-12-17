@@ -1,14 +1,23 @@
 // Back to top button for long tabs (Progress, Journey, Workouts).
-// Appears once the page is scrolled down, scrolls smoothly to the top.
+// Appears once the page is scrolled down, scrolls back to the top.
+// Hides again near the page bottom so it never covers the footer.
 import { useEffect, useState } from 'react';
 
 export default function BackToTop() {
   const [show, setShow] = useState(false);
   useEffect(() => {
-    const onScroll = () => setShow(window.scrollY > 600);
+    const onScroll = () => {
+      const doc = document.documentElement;
+      const nearBottom = window.scrollY + window.innerHeight >= doc.scrollHeight - 180;
+      setShow(window.scrollY > 600 && !nearBottom);
+    };
     window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
     onScroll();
-    return () => window.removeEventListener('scroll', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
   }, []);
   if (!show) return null;
   return (
@@ -16,7 +25,10 @@ export default function BackToTop() {
       className="primary"
       aria-label="Back to top"
       style={{ position: 'fixed', right: 16, bottom: 76, zIndex: 50, borderRadius: 999, padding: '10px 16px' }}
-      onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+      onClick={() => {
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+      }}
     >
       Back to top
     </button>

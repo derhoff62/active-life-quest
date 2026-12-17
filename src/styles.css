@@ -185,9 +185,9 @@ html { scroll-padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
 }
 .nav button.active .nav-icon { color: var(--gold); }
 .nav button.active::after {
-  content: ''; position: absolute; top: -6px; left: 50%; transform: translateX(-50%);
-  width: 10px; height: 10px; border-radius: 50%; background: var(--gold);
-  border: 2px solid #fff; box-shadow: 0 0 6px rgba(201, 162, 39, 0.8);
+  content: ''; position: absolute; top: 4px; left: 5px;
+  width: 7px; height: 7px; border-radius: 50%; background: var(--gold);
+  border: 1.5px solid #fff; box-shadow: 0 0 6px rgba(201, 162, 39, 0.8);
 }
 /* Tab badges: a gold light on a tab when something in that tab needs
  * doing. A number when there is a count (Today, Coach), a plain dot when
@@ -547,6 +547,8 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line
 .switch-hint { font-size: 0.8rem; color: var(--muted); text-align: right; max-width: 180px; }
 .switch-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
 footer.appfoot { text-align: center; color: var(--muted); font-size: 0.85rem; padding: 20px 0; }
+footer.appfoot .appfoot-line { margin: 14px 0 0; }
+.note-line { margin: 0 16px; }
 .toggle { display: flex; align-items: center; gap: 10px; }
 .toggle button { min-width: 68px; }
 

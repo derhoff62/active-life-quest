@@ -547,7 +547,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
         </div>
       )}
 
-      <p className="small muted">Spells are on Journey, in Combat.</p>
+      <p className="small muted note-line">Spells are on Journey, in Combat.</p>
 
       {(equippedWeapon || equippedArmors.length > 0) && (
       <details className="card">

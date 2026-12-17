@@ -525,8 +525,10 @@ export default function App() {
               <button onClick={() => setConfirmDelete(false)}>Cancel</button>
             </span>
           )}{' '}
-          {deleteMsg && <span>{deleteMsg}</span>}{' '}
-          · Active Life Personal Training by Derek · Derek cannot fix, treat, diagnose, or cure pain.
+          {deleteMsg && <span>{deleteMsg}</span>}
+          <p className="appfoot-line">
+            Active Life Personal Training by Derek · Derek cannot fix, treat, diagnose, or cure pain.
+          </p>
         </footer>
 
         <nav className="nav" aria-label="Sections">
