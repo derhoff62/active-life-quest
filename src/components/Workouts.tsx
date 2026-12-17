@@ -853,9 +853,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           <p>{activeIsTrack ? trackRepRangeLabel(ex, active.phase) : repRangeLabel(ex, active.phase)}{ex.tempo ? ` · Tempo ${ex.tempo}` : ''} · Rest {ex.restSec}s</p>
           {/* Demo first (Derek, Dec 5, 2026): the demo is the first
               thing on every exercise step, above the written steps.
-              Links only in this build: the YouTube demo link where
-              there is one, the already-wired clip where Derek filmed
-              one. No new video files wired, no new links added. */}
+              Since Dec 17, 2026 every demo plays in the app as a
+              YouTube embed: Derek's own unlisted clips where he filmed
+              the move, a verified form demo where he has not yet. */}
           {ex.videoUrl && (
             <div>
               <p style={{ marginBottom: 4 }}><strong>Watch how it looks</strong></p>
@@ -863,10 +863,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             </div>
           )}
           {!ex.videoUrl && ex.demoUrl && (
-            <p>
-              <a href={ex.demoUrl} target="_blank" rel="noopener noreferrer">Watch how it looks</a>
-              <span className="small muted"> (opens in a new tab)</span>
-            </p>
+            <div>
+              <p style={{ marginBottom: 4 }}><strong>Watch how it looks</strong></p>
+              <ExampleVideo src={ex.demoUrl} />
+            </div>
           )}
           {!ex.videoUrl && !ex.demoUrl && (
             <p className="small muted">No video for this move yet. The steps below say how to do it.</p>
