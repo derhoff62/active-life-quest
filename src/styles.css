@@ -72,12 +72,22 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 }
 .toast span { color: var(--green); }
 .toast-leaving { opacity: 0; transition: opacity 0.4s ease; }
+/* Earned badge medallion pops in once when the badge list opens, so a
+   badge the client just earned (named in the toast) feels revealed
+   instead of already sitting there. Off under reduced motion. */
+.badge-pop { animation: badge-pop 0.45s ease-out; }
+@keyframes badge-pop {
+  from { opacity: 0; transform: scale(0.6); }
+  60% { opacity: 1; transform: scale(1.12); }
+  to { opacity: 1; transform: scale(1); }
+}
 @keyframes toast-in {
   from { opacity: 0; transform: translateX(-50%) translateY(-8px); }
   to { opacity: 1; transform: translateX(-50%) translateY(0); }
 }
 @media (prefers-reduced-motion: reduce) {
   .toast { animation: none; }
+  .badge-pop { animation: none; }
   button, .button-like { transition: none; }
   button:active:not(:disabled), .button-like:active { transform: none; }
 }

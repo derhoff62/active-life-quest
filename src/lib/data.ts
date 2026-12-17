@@ -319,6 +319,14 @@ const EXERCISE_DEMO_LINKS: Record<string, string> = {
   'Lat Pulldown': 'https://www.youtube.com/watch?v=FDtwvLNjSYs',
   'Seated Cable Row': 'https://www.youtube.com/watch?v=nAZ3aGX00Ug',
   'Single-Arm Dumbbell Row': 'https://www.youtube.com/watch?v=TaHaD1tx9BI',
+  // Added Dec 17, 2026, the last three moves that had no demo. Each
+  // checked frame by frame the same day: glute bridge on the floor,
+  // not a hip thrust (Girls Gone Strong); split squat with both feet
+  // on the floor, not Bulgarian (REP); seated dumbbell press
+  // (Nuffield Health).
+  'Glute Bridge': 'https://www.youtube.com/watch?v=J1MfTMH_Vm4',
+  'Split Squat': 'https://www.youtube.com/watch?v=s0DGUHAfJgk',
+  'Seated Dumbbell Overhead Press': 'https://www.youtube.com/watch?v=poD_-zaG9hk',
 };
 
 function e(

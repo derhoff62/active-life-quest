@@ -63,11 +63,13 @@ export function BadgeRow({ badge, group, earned }: { badge: Badge; group: string
   return (
     <div className="row" style={{ gap: 10, alignItems: 'flex-start', margin: '8px 0' }}>
       {earned ? (
-        img ? (
-          <img src={img} alt={badge.name} width={56} height={56} style={{ flexShrink: 0, borderRadius: '50%' }} />
-        ) : (
-          <BadgeMedallion group={group} size={56} />
-        )
+        <span className="badge-pop" style={{ flexShrink: 0, display: 'inline-flex' }}>
+          {img ? (
+            <img src={img} alt={badge.name} width={56} height={56} style={{ flexShrink: 0, borderRadius: '50%' }} />
+          ) : (
+            <BadgeMedallion group={group} size={56} />
+          )}
+        </span>
       ) : (
         <svg width="56" height="56" viewBox="0 0 56 56" role="img" aria-label="Hidden badge" style={{ flexShrink: 0 }}>
           <circle cx="28" cy="28" r="25" fill="#e8e8e8" stroke="#7b2fbe" strokeWidth="2" strokeDasharray="4 3" />

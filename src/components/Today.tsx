@@ -308,6 +308,18 @@ export default function Today({ ctx }: { ctx: Ctx }) {
             {doc.guardian && <p className="small">{CLASS_GOOD_FOR[doc.guardian.classId] || ''}</p>}
             {!doc.assessmentDone && <p>Do the assessment first. It takes 30 to 45 minutes and sets your starting phase.</p>}
             {assessmentPending(doc) && <p className="notice">Assessment waiting for Derek to review. Your plan starts once he approves it.</p>}
+            {assessmentPending(doc) && (
+              <div className="card gold-frame" style={{ margin: '12px 0' }}>
+                <h4 style={{ margin: '0 0 6px' }}>While Derek reviews</h4>
+                <p className="small" style={{ margin: '0 0 6px' }}>Your workouts unlock once Derek approves your assessment. Until then, these are good ways to start:</p>
+                <ul className="small" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.7 }}>
+                  <li>Take a walk each day, at a pace where you can still talk in full sentences.</li>
+                  <li>Practice your balance holding a counter or a sturdy chair, a few seconds on each foot.</li>
+                  <li>Check in each day below. It builds your streak and helps Derek see how you are doing.</li>
+                  <li>Set up your training space and gear so day one is easy to start.</li>
+                </ul>
+              </div>
+            )}
             {assessmentApproved(doc) && !doc.workouts.length && <p>Your next step: do Day 1. It takes about 10 to 15 minutes.</p>}
             {assessmentApproved(doc) && doc.workouts.length > 0 && <p>Your next step: your Phase {phase} workout. {phaseInfo?.name}. Take 1 to 2 rest days between strength days.</p>}
             {assessmentApproved(doc) && vol.tier !== 'none' && <p className="small"><strong>{vol.line}</strong></p>}
