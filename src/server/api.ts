@@ -1560,7 +1560,6 @@ app.post("/api/coach/retest", async (c) => {
     const badges = Array.isArray(doc.badges) ? (doc.badges as string[]) : [];
     const addBadge = (id: string) => { if (!badges.includes(id)) badges.push(id); };
     const hasClean = (w: number) => retests.some((r) => Number(r.week || 0) === w && r.status === "approved" && r.clean === true);
-    const phaseNow = Number(doc.phaseOverride || (doc.assessment as Record<string, unknown> | undefined)?.startingPhase || 1);
     const workouts = Array.isArray(doc.workouts) ? (doc.workouts as Record<string, unknown>[]) : [];
     const cardio = Array.isArray(doc.cardio) ? (doc.cardio as Record<string, unknown>[]) : [];
     const prs = Array.isArray(doc.prs) ? (doc.prs as unknown[]) : [];
@@ -1594,8 +1593,13 @@ app.post("/api/coach/retest", async (c) => {
     if (prs.length >= 1) addBadge("first-pr");
     if (prs.length >= 5) addBadge("five-prs");
     if (prs.length >= 10) addBadge("ten-prs");
-    if (phaseNow >= 2) addBadge("phase-1-finisher");
-    if (phaseNow >= 3) addBadge("phase-2-finisher");
+    // Phase finisher means finished (clean approved Week 4 / Week 8
+    // retest, which sets phaseOverride past it), mirroring
+    // awardBadges in lib/store.ts. Assessment placement into a
+    // higher phase never counts as finishing the one before it.
+    const overrideNow = Number(doc.phaseOverride || 0);
+    if (hasClean(4) || overrideNow >= 2) addBadge("phase-1-finisher");
+    if (hasClean(8) || overrideNow >= 3) addBadge("phase-2-finisher");
     if (hasClean(12)) { addBadge("phase-3-finisher"); addBadge("cycle-1-finisher"); }
     if (hasClean(24)) addBadge("cycle-2-finisher");
     if (hasClean(36)) addBadge("cycle-3-finisher");

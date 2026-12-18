@@ -86,6 +86,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
         <summary>Cardio and Endurance</summary>
         <p>The best type of cardio is the one you stick to.</p>
         <p>Endurance is your engine: how long you can keep going without fading. Cardio builds it, and it shows up everywhere, on stairs, on hills, and keeping up with family.</p>
+        <p>Why it matters: a stronger engine means daily life costs less effort. General information: regular easy cardio supports heart health, steadier energy through the day, better sleep, and easier recovery between strength days. You do not need to run. Brisk walking counts.</p>
         <p>Aim for 150 to 300 minutes a week of Zone 2, easy enough to talk.</p>
         <p>High intensity counts double: 20 minutes hard counts as 40. Log your actual minutes and pick the intensity, the app does the doubling.</p>
       </details>

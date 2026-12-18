@@ -244,10 +244,21 @@ details summary { cursor: pointer; font-weight: 600; color: var(--navy); padding
 .guardian-wrap { text-align: center; margin: 4px 0 8px; }
 .guardian-wrap svg { max-width: 100%; height: auto; display: block; margin: 0 auto; }
 /* Clearly visible, calm motion: bob, glow pulse, gem shimmer, shadow. */
-.guardian-bob { animation: guardian-bob 2s ease-in-out infinite; transform-box: fill-box; }
-@keyframes guardian-bob {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-16px); }
+.guardian-bob { animation: guardian-breathe 3.2s ease-in-out infinite; transform-box: fill-box; transform-origin: 50% 100%; }
+@keyframes guardian-breathe {
+  0%, 100% { transform: translateY(0) scaleY(1); }
+  50% { transform: translateY(-3px) scaleY(1.012); }
+}
+.guardian-particle { animation: guardian-particle 3.6s ease-in-out infinite; opacity: 0.85; }
+@keyframes guardian-particle {
+  0%, 100% { transform: translateY(4px); opacity: 0.25; }
+  50% { transform: translateY(-7px); opacity: 1; }
+}
+.guardian-parallax-far { animation: guardian-drift 14s ease-in-out infinite; }
+.guardian-parallax-near { animation: guardian-drift 9s ease-in-out infinite reverse; }
+@keyframes guardian-drift {
+  0%, 100% { transform: translateX(-2px); }
+  50% { transform: translateX(2px); }
 }
 .guardian-aura { animation: guardian-glow 3s ease-in-out infinite; transform-origin: center; }
 .guardian-halo { animation: halo-pulse 3s ease-in-out infinite; transform-origin: center; transform-box: fill-box; }
@@ -316,7 +327,7 @@ details summary { cursor: pointer; font-weight: 600; color: var(--navy); padding
   50% { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .guardian-bob, .guardian-aura, .guardian-halo, .guardian-gem, .guardian-glow-pulse, .guardian-shadow, .guardian-sparkle, .guardian-cape, .guardian-wings, .guardian-glint, .xp-glow > div { animation: none; }
+  .guardian-bob, .guardian-aura, .guardian-halo, .guardian-gem, .guardian-glow-pulse, .guardian-shadow, .guardian-sparkle, .guardian-cape, .guardian-wings, .guardian-glint, .guardian-particle, .guardian-parallax-far, .guardian-parallax-near, .xp-glow > div { animation: none; }
 }
 /* Hero card on Today: plain white card, like every other section.
    The gold gradient, gold border, and gold glow were removed Nov 28,

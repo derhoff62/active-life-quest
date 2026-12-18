@@ -16,6 +16,19 @@ export default function Strength({ ctx }: { ctx: Ctx }) {
       </details>
 
       <details className="card">
+        <summary>Why strength and power matter</summary>
+        <p>After 40, muscle slowly shrinks if it is not trained. That loss is quiet at first, then everyday things get harder: stairs, carrying groceries, yard work, getting up from the floor, keeping up with family. Strength training is how you stop that slide and build it back.</p>
+        <ul>
+          <li><strong>Independence.</strong> Strong legs, hips, and grip are what let you live your life without asking for help. This is the main reason we train.</li>
+          <li><strong>Bones.</strong> General information: bones respond to load, and regular resistance training supports bone density as you age. If you have a bone condition or have been told to limit loading, check with your doctor and tell Derek.</li>
+          <li><strong>Joints.</strong> Strong muscles share the load around a joint, so the joint itself does less of the work. Steady, controlled training in a pain-free range is the goal. This does not fix or treat joint pain; ongoing pain belongs with your doctor or physical therapist.</li>
+          <li><strong>Weight and energy.</strong> Muscle uses energy all day, even at rest. Keeping muscle makes it easier to lose fat and keep it off, without counting every calorie.</li>
+          <li><strong>Confidence.</strong> Knowing you can carry it, climb it, or get up from it changes how you move through your day. Structure builds that. Motivation comes and goes.</li>
+        </ul>
+        <p>Power is strength used quickly: catching yourself when you trip, stepping up fast, rising from a low chair without your hands. Power fades faster than strength as we age, which is why your later phases train it on purpose, safely, after the strength base is built. You do not start there. You earn it.</p>
+      </details>
+
+      <details className="card">
         <summary>How your phases build strength</summary>
         <p>Your plan builds in order. Each phase earns the next one, and your retests show when you are ready to move up.</p>
         <ul>

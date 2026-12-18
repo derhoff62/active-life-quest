@@ -1309,7 +1309,19 @@ export function earnedArmorIds(doc: ProfileDoc): string[] {
   const badges = doc.badges || [];
   const cardioWeek = cardioCreditedSum(cardio, weekAgo);
   const bossesBeaten = Object.values(doc.bossHp || {}).filter((hp) => hp <= 0).length;
-  const balanceBest = Math.max(doc.balanceBaseline?.left || 0, doc.balanceBaseline?.right || 0);
+  // Provisional placement earns nothing: until Derek approves the
+  // first assessment, the starting phase and assessment balance are
+  // unreviewed, so phase and balance gear stay locked. Activity the
+  // client actually logged (workouts, cardio, check-ins) still counts.
+  const approved = assessmentApproved(doc);
+  const phase = phaseForDoc(doc);
+  const balanceBest = approved
+    ? Math.max(
+        doc.balanceBaseline?.left || 0,
+        doc.balanceBaseline?.right || 0,
+        ...(doc.balanceTests || []).map((t) => Math.max(Number(t.leftSec || 0), Number(t.rightSec || 0))),
+      )
+    : 0;
   // Consecutive days, not total count: "Check in 7 days in a row"
   // means a real streak. Total check-ins used to earn it.
   const checkinStreak = checkinStreakDays(doc);
@@ -1331,26 +1343,31 @@ export function earnedArmorIds(doc: ProfileDoc): string[] {
   add('trail-leggings', level >= 8);
   add('guardians-tabard', level >= 9);
   add('veterans-chestplate', level >= 10);
-  add('peakforged-helm', phaseForDoc(doc) >= 4);
+  // Phase gear: "Unlock Phase N" needs the approved phase, and
+  // "Finish Phase 2" needs the phase actually finished (clean
+  // approved Week 8 retest, which is also what sets phaseOverride
+  // to 3). Being placed in a phase at assessment, provisional or
+  // approved, never counts as finishing the one before it.
+  add('peakforged-helm', approved && phase >= 4);
   add('peakforged-chestplate', workouts.some((w) => Number((w as { phase?: number }).phase || 0) === 4 || String(w.workoutId || '').startsWith('p4')));
   add('peakforged-greaves', workouts.filter((w) => String(w.workoutId || '').startsWith('p4')).length >= 4);
-  add('peakforged-gauntlets', prs.length >= 1 && phaseForDoc(doc) >= 4);
-  add('stormforged-helm', phaseForDoc(doc) >= 5);
+  add('peakforged-gauntlets', prs.length >= 1 && approved && phase >= 4);
+  add('stormforged-helm', approved && phase >= 5);
   add('stormforged-chestplate', workouts.some((w) => String(w.workoutId || '').startsWith('p5')));
   add('stormforged-greaves', workouts.filter((w) => String(w.workoutId || '').startsWith('p5')).length >= 4);
-  add('stormforged-gauntlets', prs.length >= 1 && phaseForDoc(doc) >= 5);
+  add('stormforged-gauntlets', prs.length >= 1 && approved && phase >= 5);
   add('blade-long-game', doc.guardian?.classId === 'Guardian' && prs.length >= 3);
   add('bow-steady-steps', doc.guardian?.classId === 'Ranger' && balanceBest >= 30);
   add('staff-deep-rest', doc.guardian?.classId === 'Spellweaver' && checkinStreak >= 7);
   add('trailwarden-cloak', workouts.length >= 3);
   add('ember-shortblade', prs.length >= 3);
   add('riverstep-boots', cardioWeek >= 150);
-  add('sunforged-chestplate', phaseForDoc(doc) >= 2);
+  add('sunforged-chestplate', hasRetest(8) || (approved && (doc.phaseOverride ?? 0) >= 3));
   add('stormcaller-longbow', bossesBeaten >= 1);
   add('gauntlets-many-wins', badges.length >= 8);
   add('voidforged-greatblade', bossesBeaten >= 3);
   add('mantle-long-road', workouts.length >= 25);
-  add('circlet-full-journey', phaseForDoc(doc) >= 5);
+  add('circlet-full-journey', approved && phase >= 5);
   // Year gear: one set per cycle after the first, plus three year pieces.
   add('emberforged-helm', bossBeaten('boss-week-16'));
   add('emberforged-chestplate', hasRetest(24));
@@ -1415,8 +1432,12 @@ export function awardBadges(doc: ProfileDoc): string[] {
     ...approvedRetests(doc).map((r) => Math.max(Number((r as { balanceLeftSec?: number }).balanceLeftSec || 0), Number((r as { balanceRightSec?: number }).balanceRightSec || 0))),
   );
   add('balance-breakthrough', approvedRetests(doc).length >= 1 && retestBest > baseBest);
-  add('phase-1-finisher', phaseForDoc(doc) >= 2);
-  add('phase-2-finisher', phaseForDoc(doc) >= 3);
+  // Phase finisher means the phase was finished: clean approved
+  // retest for that stretch (Week 4 / Week 8), which is also what
+  // sets phaseOverride past it. Assessment placement into Phase 2
+  // or 3, provisional or approved, is not finishing Phase 1 or 2.
+  add('phase-1-finisher', hasCleanApprovedRetestWeek(doc, 4) || (assessmentApproved(doc) && (doc.phaseOverride ?? 0) >= 2));
+  add('phase-2-finisher', hasCleanApprovedRetestWeek(doc, 8) || (assessmentApproved(doc) && (doc.phaseOverride ?? 0) >= 3));
   add('phase-3-finisher', hasCleanApprovedRetestWeek(doc, 12));
   // Year badges: one per cycle milestone, plus monthly result badges.
   // A cycle finisher needs a clean approved retest, the same as the

@@ -12,6 +12,7 @@ export default function Balance({ ctx }: { ctx: Ctx }) {
         <summary>Stability and Balance</summary>
         <p>Balance is a skill, and like any skill it improves with practice. It is also what keeps you steady on stairs, on uneven ground, and when life bumps into you.</p>
         <p>Most falls are preventable. Strong legs, strong ankles and hips, and regular balance practice are the main tools, and your plan trains all three.</p>
+        <p>Balance fades with age if it is not trained, and a fall can change everything: injury, fear, moving less, getting weaker. Training balance now is how you protect your independence later. It also makes you steadier carrying, climbing, and turning quickly, not just standing still.</p>
         <p>You do not need to be steady to start. You start where you are, holding on as much as you need.</p>
       </details>
 
