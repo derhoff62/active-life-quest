@@ -326,13 +326,10 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           non-negotiable. The vault below collapses; this card
           never does. */}
       <div className="card gold-frame">
-        <GuardianAvatar guardian={doc.guardian} level={levelForXp(doc.xp)} size="large" />
-        {/* Footer line (Derek, Dec 1, 2026): same line as the avatar card
-            on every other tab, so Gear matches Today, Train, Health,
-            Journey, and Progress. */}
-        <p className="small muted" style={{ textAlign: 'center' }}>
-          {doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level {levelForXp(doc.xp)} {titleForLevel(levelForXp(doc.xp))} · {doc.xp} XP
-        </p>
+        <GuardianAvatar guardian={doc.guardian} level={levelForXp(doc.xp)} size="large" label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${levelForXp(doc.xp)} ${titleForLevel(levelForXp(doc.xp))} · ${doc.xp} XP`} />
+        {/* Name, level, title, and XP ride in the avatar label, once,
+            same as every other tab (Dec 17, 2026 dedupe). */}
+
         <div className="creature">
           <div>
             {doc.guardian && (

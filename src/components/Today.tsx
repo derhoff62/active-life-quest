@@ -279,10 +279,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           collapsed. Small card, avatar + name and level only. The
           hero below stays collapsed by default with its badge. */}
       <div className="card gold-frame">
-        <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={moodToday?.face} />
-        <p className="small muted" style={{ textAlign: 'center' }}>
-          {doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level {level} {titleForLevel(level)} · {doc.xp} XP
-        </p>
+        <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={moodToday?.face} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
       </div>
 
       {/* Collapse (Derek, Nov 28, 2026): every section starts closed,
@@ -722,9 +719,9 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           <strong>Your plan</strong>
           {whereAttention && <AttentionBadge />}
         </summary>
-        <p>Phase {phase}: {phaseInfo?.name}. {phaseInfo?.description}</p>
+        <p>Phase {phase}: {phaseInfo?.name}{assessmentPending(doc) ? ' (provisional, until Derek approves your assessment)' : ''}. {phaseInfo?.description}</p>
         <p className="small muted">{phaseInfo?.why}</p>
-        {nextWorkout && <p className="small">Next workout: {nextWorkout.title}, about {nextWorkout.minutes} minutes.{!hasFullAccess(doc) && nextWorkout.id !== 'day1-first' ? ' It unlocks with the trial or beta access. Train shows the Week 1 workout open now.' : ''}</p>}
+        {nextWorkout && <p className="small">{assessmentPending(doc) ? 'First workout after Derek approves' : 'Next workout'}: {nextWorkout.title}, about {nextWorkout.minutes} minutes.{!hasFullAccess(doc) && nextWorkout.id !== 'day1-first' ? ' It unlocks with the trial or beta access. Train shows the Week 1 workout open now.' : ''}</p>}
       </details>
 
       <details className="card">

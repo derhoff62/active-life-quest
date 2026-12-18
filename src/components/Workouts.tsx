@@ -1209,8 +1209,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   return (
     <div>
       <div className="card">
-        <h2>Workouts{assessmentPending(doc) ? ' (provisional)' : ''}</h2>
-        <p>Phase {phase}: {PHASES.find((p) => p.phase === phase)?.name}. Take 1 to 2 rest days between strength days.</p>
+        <h2>Workouts{assessmentPending(doc) ? ' (preview)' : ''}</h2>
+        {assessmentPending(doc) ? (
+          <p>This is a preview of Phase {phase}: {PHASES.find((p) => p.phase === phase)?.name}. These workouts unlock once Derek approves your assessment. Your first workout after he approves is {WORKOUTS.find((w) => w.id === 'day1-first')?.title || 'Your First Workout'}, about {WORKOUTS.find((w) => w.id === 'day1-first')?.minutes || 12} minutes. The longer sessions below come after that first one.</p>
+        ) : (
+          <p>Phase {phase}: {PHASES.find((p) => p.phase === phase)?.name}. Take 1 to 2 rest days between strength days.</p>
+        )}
         {doc.assessmentDone && (() => {
           const wWeek = currentWeekForDoc(doc);
           const { cycle: wCycle, weekInCycle: wWeekInCycle } = cycleForWeek(wWeek);
@@ -1334,7 +1338,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         )}
         {doc.assessmentDone && !isRestDay && best && (
           <div>
-            <p><strong>{best.title}</strong> · Phase {best.phase} · about {best.minutes} minutes</p>
+            <p><strong>{best.title}</strong> · Phase {best.phase} · about {best.minutes} minutes{assessmentPending(doc) ? ' (preview, unlocks after Derek approves)' : ''}</p>
             {bestShortened && <p className="small"><strong>Shortened to fit {bestCap} minutes:</strong> 1 fewer set on each move, same Phase {phase} moves.</p>}
             <p className="small muted">{workoutSplitLine(best.minutes)}</p>
             <p className="small">Picked for your goal ({goalLabel}), your gear ({effectiveEquipment(doc.equipment).join(', ')}), and {timeMin === 45 ? '45 or more' : timeMin} minutes. {goalNote}</p>
@@ -1727,10 +1731,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
 
       <details>
         <summary>
-          <strong>Workouts for Phase {phase}</strong>
+          <strong>Workouts for Phase {phase}{assessmentPending(doc) ? ' (preview)' : ''}</strong>
           {workoutAttention && <AttentionBadge />}
         </summary>
-        <p className="small">Pick a style to see its workouts. Only Phase {phase} workouts are shown here.</p>
+        <p className="small">Pick a style to see its workouts. Only Phase {phase} workouts are shown here.{assessmentPending(doc) ? ' This is a preview while Derek reviews your assessment. Your first workout after he approves is the short Day 1 session on Today.' : ''}</p>
         <div className="row">
           {listStyles.map((s) => (
             <button

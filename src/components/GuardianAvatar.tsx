@@ -289,7 +289,7 @@ export default function GuardianAvatar({
       <circle cx={cx} cy={cy} r={r} fill={fillUrl}>
         <animate attributeName="r" values={`${r};${r * 1.2};${r}`} keyTimes="0;0.5;1" dur="1.8s" repeatCount="indefinite" calcMode="spline" keySplines="0.42 0 0.58 1;0.42 0 0.58 1" />
       </circle>
-      <circle cx={cx} cy={cy} r={r * 0.62} fill={light} opacity="0.35">
+      <circle cx={cx} cy={cy} r={r * 0.62} fill={light} opacity="0.28">
         <animate attributeName="r" values={`${r * 0.62};${r * 0.62 * 1.2};${r * 0.62}`} keyTimes="0;0.5;1" dur="1.8s" repeatCount="indefinite" calcMode="spline" keySplines="0.42 0 0.58 1;0.42 0 0.58 1" />
       </circle>
       <circle cx={cx} cy={cy} r={r * 0.42} fill="#ffffff" opacity="0.25">
@@ -1439,10 +1439,17 @@ export default function GuardianAvatar({
 
         {/* Flat background scene, clipped to the rounded frame */}
         <g clipPath={`url(#${id('frame')})`}>
+          {/* Solid sky under the gradient: if the gradient ever fails
+              to resolve in a phone browser, the scene stays its sky
+              colour instead of falling back to black (Dec 17, 2026
+              fresh-account phone check read solid black). */}
+          <rect x="0" y="0" width="200" height="200" fill={skyStops[1]} />
           <rect x="0" y="0" width="200" height="200" fill={`url(#${id('skyGrad')})`} />
           {sceneArt}
         </g>
-        <rect x="0" y="0" width="200" height="200" fill={`url(#${id('vignette')})`} pointerEvents="none" />
+        {/* fillOpacity caps the damage if the vignette gradient fails
+            to resolve: a light wash, never a solid black cover. */}
+        <rect x="0" y="0" width="200" height="200" fill={`url(#${id('vignette')})`} fillOpacity="0.35" pointerEvents="none" />
         {/* Gold frame with inner shadow line (premium pass) */}
         <rect x="5.5" y="5.5" width="189" height="189" rx="14" fill="none" stroke="#0b2239" strokeWidth="2" opacity="0.18" />
         <rect x="2" y="2" width="196" height="196" rx="16" fill="none" stroke={`url(#${id('goldGrad')})`} strokeWidth="3.5" opacity="0.95" />
@@ -1466,11 +1473,11 @@ export default function GuardianAvatar({
               {/* Premium cape (Dec 17): flowing shape flaring past the
                   shoulders to a waved hem behind the legs, fold shading
                   light/dark, gold hem line. Colored by capeColor. */}
-              <path d="M100 44 Q122 48 128 66 Q134 96 128 128 Q118 138 108 132 Q100 140 92 132 Q82 138 72 128 Q66 96 72 66 Q78 48 100 44 Z" fill={`url(#${id('capeGrad')})`} stroke={capeDark} strokeWidth="2" />
+              <path d="M100 44 Q126 48 134 68 Q142 98 134 130 Q122 142 110 135 Q100 144 90 135 Q78 142 66 130 Q58 98 66 68 Q74 48 100 44 Z" fill={`url(#${id('capeGrad')})`} stroke={capeDark} strokeWidth="2.5" />
               <path d="M84 58 Q78 92 82 124 Q88 130 92 126 Q86 92 90 60 Z" fill="#fff" opacity="0.14" />
               <path d="M116 58 Q122 92 118 124 Q112 130 108 126 Q114 92 110 60 Z" fill="#000" opacity="0.18" />
               <path d="M100 56 Q100 94 100 130" fill="none" stroke={capeDark} strokeWidth="2" opacity="0.45" />
-              <path d="M74 124 Q84 134 92 128 Q100 136 108 128 Q116 134 126 124" fill="none" stroke={GOLD} strokeWidth="2" opacity="0.75" strokeLinecap="round" />
+              <path d="M68 126 Q80 138 90 131 Q100 140 110 131 Q120 138 132 126" fill="none" stroke={GOLD} strokeWidth="2.5" opacity="0.9" strokeLinecap="round" />
             </g>
           )}
           {/* Wings, Level 8+ : flat white feathers */}
@@ -1958,7 +1965,7 @@ export default function GuardianAvatar({
                   the plate edges onto the torso/background. It
                   pulses (.guardian-glow-pulse); the gem itself is
                   static. The old plate gem had no glow disc at all. */}
-              {glowDisc(100, 70, 15, `url(#${id('glowGem')})`, gemLight)}
+              {glowDisc(100, 70, 11, `url(#${id('glowGem')})`, gemLight)}
               <circle cx="100" cy="70" r="4.2" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="1.5" />
             </g>
           )}
@@ -1969,7 +1976,7 @@ export default function GuardianAvatar({
               does not get a second gem here. */}
           {g.classId !== 'Guardian' && (
             <g>
-              {glowDisc(100, 71, 15, `url(#${id('glowGem')})`, gemLight)}
+              {glowDisc(100, 71, 11, `url(#${id('glowGem')})`, gemLight)}
               <polygon points="100,62 109,71 100,80 91,71" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="2" />
               <polygon points="100,66 104,71 100,76 96,71" fill="#fff" opacity="0.55" />
             </g>
@@ -2020,7 +2027,7 @@ export default function GuardianAvatar({
                   {(p.tier === 'Legendary' || p.tier === 'Mythical') && (
                     <path d="M92 52 Q96 51 99 51.5 M101 51.5 Q105 51 108 52" fill="none" stroke="#fff" strokeWidth="2" opacity="0.8" strokeLinecap="round" />
                   )}
-                  {glowDisc(100, 70, 15, `url(#${id('glowGem')})`, gemLight)}
+                  {glowDisc(100, 70, 11, `url(#${id('glowGem')})`, gemLight)}
                   <circle cx="100" cy="70" r="4.2" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="1.5" />
                 </g>
               ) : null; })()}
@@ -2170,7 +2177,7 @@ export default function GuardianAvatar({
                   same colour as the gem, no gradient — a flat slightly
                   larger blue disc. Now a r14 radialGradient glow,
                   light centre fading out, pulsing. */}
-              {glowDisc(handRx + 19, 85, 14, `url(#${id('glowGem')})`, gemLight)}
+              {glowDisc(handRx + 19, 85, 10.5, `url(#${id('glowGem')})`, gemLight)}
               <circle cx={handRx + 19} cy="85" r="5.5" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="1.5" />
               {/* POSE (Guardian): sword RAISED — blade up-left at -38
                   about the grip point (handLx, 90), so the hand stays

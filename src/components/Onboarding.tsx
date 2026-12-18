@@ -33,8 +33,22 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
   const [bodyColor, setBodyColor] = useState('Navy');
   const [armColor, setArmColor] = useState('Navy');
   const [legColor, setLegColor] = useState('Navy');
-  const [capeColor, setCapeColor] = useState('Navy');
+  const [capeColor, setCapeColor] = useState('Crimson');
   const [showPartColors, setShowPartColors] = useState(false);
+  const CLASS_PALETTES: Record<ClassId, { color: string; body: string; arm: string; leg: string; cape: string }> = {
+    Guardian: { color: 'Navy', body: 'Navy', arm: 'Navy', leg: 'Navy', cape: 'Crimson' },
+    Ranger: { color: 'Forest', body: 'Forest', arm: 'Forest', leg: 'Brown', cape: 'Forest' },
+    Spellweaver: { color: 'Purple', body: 'Purple', arm: 'Purple', leg: 'Purple', cape: 'Purple' },
+  };
+  const pickClass = (id: ClassId) => {
+    const cur = CLASS_PALETTES[classId];
+    const untouched = color === cur.color && bodyColor === cur.body && armColor === cur.arm && legColor === cur.leg && capeColor === cur.cape;
+    setClassId(id);
+    if (untouched) {
+      const next = CLASS_PALETTES[id];
+      setColor(next.color); setBodyColor(next.body); setArmColor(next.arm); setLegColor(next.leg); setCapeColor(next.cape);
+    }
+  };
   const setOverallColor = (c: string) => {
     setColor(c);
     setBodyColor(c);
@@ -69,7 +83,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
         {CLASSES.map((c) => (
           <div key={c.id} className="card" style={{ margin: '8px 0' }}>
             <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: 0 }}>
-              <input type="radio" name="class" checked={classId === c.id} onChange={() => setClassId(c.id)} style={{ width: 'auto', minHeight: 0 }} />
+              <input type="radio" name="class" checked={classId === c.id} onChange={() => pickClass(c.id)} style={{ width: 'auto', minHeight: 0 }} />
               <span>
                 <strong>{c.name}</strong>: {c.description}
                 <br /><span className="small">{CLASS_GOOD_FOR[c.id] || ''}</span>
@@ -174,7 +188,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
           <button className="primary" disabled={!name.trim()} onClick={() => { setGoal(CLASS_SUGGESTED_GOALS[classId]?.[0] || 'weight-loss'); setStep(2); }}>Next: my goal</button>
         </div>
         <p style={{ marginTop: 10 }}>
-          <button onClick={() => update((d) => { d.tutorialDone = true; d.guardianPicked = true; d.guardian = { name: 'Brave Beginner', classId: 'Guardian', color: 'Navy', gem: 'Sapphire', cape: true, look: 'Female', hair: 'Long', build: 'Athletic', skinColor: 'Light', bodyColor: 'Navy', armColor: 'Navy', legColor: 'Navy', capeColor: 'Navy' }; })}>Skip for now</button>
+          <button onClick={() => update((d) => { d.tutorialDone = true; d.guardianPicked = true; d.guardian = { name: 'Brave Beginner', classId: 'Guardian', color: 'Navy', gem: 'Sapphire', cape: true, look: 'Female', hair: 'Long', build: 'Athletic', skinColor: 'Light', bodyColor: 'Navy', armColor: 'Navy', legColor: 'Navy', capeColor: 'Crimson' }; })}>Skip for now</button>
         </p>
       </div>
     );

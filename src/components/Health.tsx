@@ -29,10 +29,7 @@ export default function Health({ ctx, section, onSection }: { ctx: Ctx; section:
           visible at the top of Health even when every section is
           collapsed, same small card as on Today. */}
       <div className="card gold-frame">
-        <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={autoMood(doc)?.face} />
-        <p className="small muted" style={{ textAlign: 'center' }}>
-          {doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level {level} {titleForLevel(level)} · {doc.xp} XP
-        </p>
+        <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={autoMood(doc)?.face} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
       </div>
       <p className="small muted">Daily habits, in one place: cardio, sleep, and nutrition. Pick one below.</p>
       <div className="row" role="tablist" aria-label="Daily habits">
