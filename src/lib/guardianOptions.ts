@@ -123,3 +123,91 @@ export function buildWidth(build: string | undefined): number {
   if (build === 'Strong') return 1.14;
   return 1;
 }
+
+// Earnable wings (Derek, Dec 18, 2026: different wing types they can
+// earn). Feathered is the Level 8 default every guardian already got;
+// the rest are earned from real milestones already tracked in the
+// profile (see earnedWingIds in store.ts) and picked in Customize
+// guardian. Locked Legendary/Mythical wings hide their name as ???
+// until earned, same as gear. 'none' is always selectable.
+export const WING_TYPES = [
+  { id: 'feathered', name: 'Feathered Wings', tier: 'Rare', how: 'Reach Level 8.' },
+  { id: 'fairy', name: 'Fairy Wings', tier: 'Rare', how: 'Hold a balance test for 45 seconds.' },
+  { id: 'shadow', name: 'Shadow Wings', tier: 'Legendary', how: 'Defeat 3 boss rounds.' },
+  { id: 'dragon', name: 'Dragon Wings', tier: 'Legendary', how: 'Finish Phase 3 with an approved retest.' },
+  { id: 'phoenix', name: 'Phoenix Wings', tier: 'Legendary', how: 'Check in 30 days in a row.' },
+  { id: 'crystal', name: 'Crystal Wings', tier: 'Mythical', how: 'Reach Level 12.' },
+] as const;
+export type WingId = (typeof WING_TYPES)[number]['id'];
+export type WingChoice = WingId | 'none';
+export function isWingChoice(v: unknown): v is WingChoice {
+  return v === 'none' || WING_TYPES.some((w) => w.id === v);
+}
+
+// Class back items (Derek, Dec 18, 2026): one milestone ladder, a
+// different back item per class. Spellweaver earns the six wings
+// above; Guardian earns banners/standards; Ranger earns hawk
+// companions. The saved choice is the milestone SLOT, so switching
+// class shows the equivalent item for the new class and nobody is
+// locked out of the reward track for their starting class.
+export const BACK_ITEM_SLOTS = [
+  { id: 'level8', tier: 'Rare', how: 'Reach Level 8.' },
+  { id: 'balance', tier: 'Rare', how: 'Hold a balance test for 45 seconds.' },
+  { id: 'boss', tier: 'Legendary', how: 'Defeat 3 boss rounds.' },
+  { id: 'phase3', tier: 'Legendary', how: 'Finish Phase 3 with an approved retest.' },
+  { id: 'streak', tier: 'Legendary', how: 'Check in 30 days in a row.' },
+  { id: 'level12', tier: 'Mythical', how: 'Reach Level 12.' },
+] as const;
+export type BackItemSlot = (typeof BACK_ITEM_SLOTS)[number]['id'];
+export type BackItemChoice = BackItemSlot | 'none';
+export type GuardianClassId = 'Guardian' | 'Ranger' | 'Spellweaver';
+export const BACK_ITEMS: Record<GuardianClassId, Record<BackItemSlot, string>> = {
+  Guardian: {
+    level8: 'Trail Banner',
+    balance: 'Steady Banner',
+    boss: 'Night Standard',
+    phase3: 'War Standard',
+    streak: 'Dawn Banner',
+    level12: 'Crystal Standard',
+  },
+  Ranger: {
+    level8: 'Trail Hawk',
+    balance: 'Steady Hawk',
+    boss: 'Night Hawk',
+    phase3: 'Ridge Hawk',
+    streak: 'Dawn Hawk',
+    level12: 'Crystal Hawk',
+  },
+  Spellweaver: {
+    level8: 'Feathered Wings',
+    balance: 'Fairy Wings',
+    boss: 'Shadow Wings',
+    phase3: 'Dragon Wings',
+    streak: 'Phoenix Wings',
+    level12: 'Crystal Wings',
+  },
+};
+export function isBackItemChoice(v: unknown): v is BackItemChoice {
+  return v === 'none' || BACK_ITEM_SLOTS.some((s) => s.id === v);
+}
+// Legacy wing picks (saved before back items) map to their slot.
+export const WING_TO_SLOT: Record<string, BackItemSlot> = {
+  feathered: 'level8',
+  fairy: 'balance',
+  shadow: 'boss',
+  dragon: 'phase3',
+  phoenix: 'streak',
+  crystal: 'level12',
+};
+export const SLOT_TO_WING: Record<BackItemSlot, WingId> = {
+  level8: 'feathered',
+  balance: 'fairy',
+  boss: 'shadow',
+  phase3: 'dragon',
+  streak: 'phoenix',
+  level12: 'crystal',
+};
+export function backItemName(classId: string, slot: BackItemSlot): string {
+  const items = BACK_ITEMS[classId as GuardianClassId] ?? BACK_ITEMS.Guardian;
+  return items[slot];
+}

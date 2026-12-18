@@ -5,7 +5,8 @@ import type { AssessmentResult, FindingId, GoalType } from './types';
 import { ARMOR, CES_TEMPLATES, CREATURES, CUSTOM_WORKOUT_ID, GOAL_TYPES, customGroupsForLog, splitGroupForFilterGroup, resolveWorkoutId } from './data';
 import { armorKind } from './equip';
 import type { SplitDay, TrainingStyle } from './data';
-import { HAIR_OPTIONS, SKIN_TONES } from './guardianOptions';
+import { HAIR_OPTIONS, SKIN_TONES, WING_TO_SLOT, isBackItemChoice, isWingChoice } from './guardianOptions';
+import type { BackItemChoice, BackItemSlot, WingChoice, WingId } from './guardianOptions';
 
 export const GUARDIAN_MOODS = ['celebrate', 'determined', 'tired', 'strong', 'struggling', 'thumbs-up'] as const;
 export type GuardianMood = (typeof GUARDIAN_MOODS)[number];
@@ -45,6 +46,17 @@ export interface GuardianState {
   // profiles: normalize fills in 'determined', the look the avatar
   // shipped with.
   mood?: GuardianMood;
+  // Earned wings (Dec 18, 2026): which wing type shows behind the
+  // guardian, or 'none'. Optional on old profiles: undefined means
+  // the old behavior, Feathered wings from Level 8. Only earned
+  // wings are selectable in Customize, and the server strips an
+  // unearned pick on save, so this can never self-grant.
+  wing?: WingChoice;
+  // Class back item (Dec 18, 2026): milestone slot choice; the item
+  // shown depends on class (Guardian banner, Ranger hawk,
+  // Spellweaver wings). Undefined = first tier from Level 8, none
+  // below. Legacy wing picks migrate to their slot in normalize.
+  backItem?: BackItemChoice;
 }
 
 export interface ProgressPhoto {
@@ -437,6 +449,20 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
     if (!out.guardian.mood || !(GUARDIAN_MOODS as readonly string[]).includes(out.guardian.mood)) {
       out.guardian.mood = 'determined';
     }
+    // Wings: an unknown value is cleared back to the Level 8
+    // Feathered default. Earned-ness is checked where wings are
+    // picked (Customize) and on the server save gate.
+    if (out.guardian.wing !== undefined && !isWingChoice(out.guardian.wing)) {
+      out.guardian.wing = undefined;
+    }
+    // Back item: migrate a legacy wing pick to its milestone slot,
+    // clear unknown values back to the Level 8 first-tier default.
+    if (out.guardian.backItem !== undefined && !isBackItemChoice(out.guardian.backItem)) {
+      out.guardian.backItem = undefined;
+    }
+    if (out.guardian.backItem === undefined && out.guardian.wing !== undefined) {
+      out.guardian.backItem = out.guardian.wing === 'none' ? 'none' : WING_TO_SLOT[out.guardian.wing];
+    }
     // Per-part colors default to the overall color, so old profiles and a
     // single overall pick still look the same.
     const validColors = [
@@ -469,6 +495,29 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
   if (typeof out.doctorCleared !== 'boolean') out.doctorCleared = false;
   if (typeof out.reducedMotion !== 'boolean') out.reducedMotion = false;
   if (out.trainingStyle !== 'full-body' && out.trainingStyle !== 'ppl' && out.trainingStyle !== 'short' && out.trainingStyle !== 'upper-lower') out.trainingStyle = 'full-body';
+  // Earned gear is always recomputed from current rules, never trusted
+  // from the stored copy (Dec 18, 2026): a rule fix (provisional phase
+  // no longer granting phase gear) left a stale stored armorEarned
+  // showing a Legendary chestplate earned on a fresh pending account
+  // until the next save. Normalize runs on every load, so recomputing
+  // here heals display immediately; armorEarned/rarityEarned are cache
+  // only. Equipped pieces that are no longer earned are unequipped so
+  // they never display or persist as worn.
+  const earnedNow = earnedArmorIds(out);
+  out.armorEarned = earnedNow;
+  out.rarityEarned = earnedNow;
+  if (out.armorSeenCount > earnedNow.length) out.armorSeenCount = earnedNow.length;
+  if (out.guardian) {
+    const earnedSet = new Set(earnedNow);
+    if (out.guardian.equippedWeaponId && !earnedSet.has(out.guardian.equippedWeaponId)) {
+      out.guardian.equippedWeaponId = undefined;
+    }
+    const byKind = out.guardian.equippedArmorByKind || {};
+    for (const kind of Object.keys(byKind)) {
+      if (byKind[kind] && !earnedSet.has(byKind[kind] as string)) delete byKind[kind];
+    }
+    out.guardian.equippedArmorByKind = byKind;
+  }
   return out;
 }
 
@@ -1401,6 +1450,37 @@ export function earnedArmorIds(doc: ProfileDoc): string[] {
   add('epic-helm-winged-swift', balanceBest >= 60);
   add('epic-helm-first-light', checkinStreak >= 30);
   return [...out];
+}
+
+/** Back-item slots earned, from milestones already tracked (Dec 18, 2026).
+ * Same gates as gear: provisional placement earns nothing, balance
+ * counts only after Derek approves the assessment, finishing a
+ * phase means a clean approved retest, never placement. */
+export function earnedBackItemSlots(doc: ProfileDoc): BackItemSlot[] {
+  const level = levelForXp(doc.xp);
+  const approved = assessmentApproved(doc);
+  const balanceBest = approved
+    ? Math.max(
+        doc.balanceBaseline?.left || 0,
+        doc.balanceBaseline?.right || 0,
+        ...(doc.balanceTests || []).map((t) => Math.max(Number(t.leftSec || 0), Number(t.rightSec || 0))),
+      )
+    : 0;
+  const bossesBeaten = Object.values(doc.bossHp || {}).filter((hp) => hp <= 0).length;
+  const out: BackItemSlot[] = [];
+  if (level >= 8) out.push('level8');
+  if (balanceBest >= 45) out.push('balance');
+  if (bossesBeaten >= 3) out.push('boss');
+  if (hasCleanApprovedRetestWeek(doc, 12) || (approved && (doc.phaseOverride ?? 0) >= 4)) out.push('phase3');
+  if (checkinStreakDays(doc) >= 30) out.push('streak');
+  if (level >= 12) out.push('level12');
+  return out;
+}
+
+/** Legacy wrapper: Spellweaver wing ids for the earned slots. */
+export function earnedWingIds(doc: ProfileDoc): WingId[] {
+  const map: Record<BackItemSlot, WingId> = { level8: 'feathered', balance: 'fairy', boss: 'shadow', phase3: 'dragon', streak: 'phoenix', level12: 'crystal' };
+  return earnedBackItemSlots(doc).map((s) => map[s]);
 }
 
 /** Award badges that have actually been earned. Call after workouts,

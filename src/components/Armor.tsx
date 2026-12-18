@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import type { Ctx } from '../App';
 import { ARMOR, CLASSES, CLASS_GOOD_FOR, CLASS_WORKOUT_FOCUS } from '../lib/data';
 import type { ArmorPiece } from '../lib/types';
-import { earnedArmorIds, levelForXp, titleForLevel } from '../lib/store';
+import { earnedArmorIds, earnedBackItemSlots, levelForXp, titleForLevel } from '../lib/store';
 import { newGearIds } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
-import { armorKind, equipSlot, equippedArmorNames, equippedArmorPieces, equippedWeaponName, weaponKind } from '../lib/equip';
+import { armorKind, equipSlot, equippedArmorPieces, equippedWeaponName, weaponKind } from '../lib/equip';
 import { showToast } from '../lib/toast';
 import type { GuardianState } from '../lib/store';
 import type { ClassId } from '../lib/types';
@@ -25,7 +25,10 @@ import {
   HAIR_OPTIONS,
   SKIN_HEX,
   SKIN_TONES,
+  BACK_ITEMS,
+  BACK_ITEM_SLOTS,
 } from '../lib/guardianOptions';
+import type { BackItemChoice } from '../lib/guardianOptions';
 const COLORS = [...GUARDIAN_COLORS];
 const GEMS = [...GUARDIAN_GEMS];
 
@@ -212,8 +215,10 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
     },
     [],
   );
-  const earned = new Set(doc.armorEarned);
-  const rarityEarned = new Set(doc.rarityEarned);
+  // Earned gear recomputes from current rules on every render, never
+  // from the stored armorEarned cache (Dec 18, 2026 stale-display fix).
+  const earned = new Set(earnedArmorIds(doc));
+  const rarityEarned = earned;
   const earnedCount = ARMOR.filter((a) => earned.has(a.id) || rarityEarned.has(a.id)).length;
   const next = ARMOR.find((a) => !earned.has(a.id) && !rarityEarned.has(a.id));
   const nextHidden = next && (next.tier === 'Legendary' || next.tier === 'Mythical');
@@ -223,8 +228,8 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
   const [expandedGearId, setExpandedGearId] = useState<string | null>(null);
   const isEarned = (a: ArmorPiece) => earned.has(a.id) || rarityEarned.has(a.id);
   const equippedIds = new Set([
-    ...(doc.guardian?.equippedWeaponId ? [doc.guardian.equippedWeaponId] : []),
-    ...equippedArmorPieces(doc.guardian).map((p) => p.id),
+    ...(doc.guardian?.equippedWeaponId && earned.has(doc.guardian.equippedWeaponId) ? [doc.guardian.equippedWeaponId] : []),
+    ...equippedArmorPieces(doc.guardian).filter((p) => earned.has(p.id)).map((p) => p.id),
   ]);
   const gearCardProps = (a: ArmorPiece) => ({
     earned: isEarned(a),
@@ -246,8 +251,8 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
   // kind (Dec 5, 2026: helm, chest, boots, cloak, hands, belt,
   // pauldrons, trim). Full list: grouped by type, earned first in
   // each group, then still to earn.
-  const equippedWeapon = ARMOR.find((a) => a.id === doc.guardian?.equippedWeaponId);
-  const equippedArmors = equippedArmorPieces(doc.guardian);
+  const equippedWeapon = ARMOR.find((a) => a.id === doc.guardian?.equippedWeaponId && earned.has(a.id));
+  const equippedArmors = equippedArmorPieces(doc.guardian).filter((p) => earned.has(p.id));
   // Collapse (Derek, Nov 28, 2026): the Armor vault starts closed
   // like every other section. It used to stay open while nothing
   // was equipped; the badge on Wearing now below is the signal
@@ -285,6 +290,8 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
       equippedWeaponId: g?.equippedWeaponId,
       equippedArmorByKind: g?.equippedArmorByKind ? { ...g.equippedArmorByKind } : undefined,
       mood: g?.mood || 'determined',
+      wing: g?.wing,
+      backItem: g?.backItem,
     });
     setCustomizeMsg('');
     setShowCustomize(true);
@@ -299,6 +306,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
   // render from doc.guardian.
   const toggleEquip = (piece: ArmorPiece) => {
     if (!doc.guardian) return;
+    if (!earned.has(piece.id) && !equippedIds.has(piece.id)) return;
     const slot = equipSlot(piece);
     if (slot === 'weapon') {
       const isEquipped = doc.guardian.equippedWeaponId === piece.id;
@@ -363,8 +371,8 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
             </p>
             <p className="small muted">Armor and weapons never block a workout, quest, check-in, or retest. They are earned, one at a time, from real milestones.</p>
             <p className="small">
-              {[equippedWeaponName(doc.guardian), ...equippedArmorNames(doc.guardian)].filter(Boolean).length > 0
-                ? `Equipped: ${[equippedWeaponName(doc.guardian), ...equippedArmorNames(doc.guardian)].filter(Boolean).join(' · ')}`
+              {[equippedWeapon?.name, ...equippedArmors.map((p) => p.name)].filter(Boolean).length > 0
+                ? `Equipped: ${[equippedWeapon?.name, ...equippedArmors.map((p) => p.name)].filter(Boolean).join(' · ')}`
                 : 'Nothing equipped yet. Equip earned gear below and your guardian changes.'}
             </p>
             {doc.guardian && <p className="small">{CLASS_GOOD_FOR[doc.guardian.classId] || ''}</p>}
@@ -385,8 +393,8 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
               <strong>{draft.name.trim() || 'Your guardian'} the {draft.classId}</strong>
               <p className="small muted" style={{ margin: '2px 0 0' }}>Level {levelForXp(doc.xp)} · {draft.look} · {HAIR_LABELS[draft.hair ?? 'Long'] || draft.hair}</p>
               <p className="small" style={{ margin: '2px 0 0' }}>
-                {[equippedWeaponName(draft), ...equippedArmorNames(draft)].filter(Boolean).length > 0
-                  ? `Equipped: ${[equippedWeaponName(draft), ...equippedArmorNames(draft)].filter(Boolean).join(' · ')}`
+                {[draft.equippedWeaponId && earned.has(draft.equippedWeaponId) ? equippedWeaponName(draft) : undefined, ...equippedArmorPieces(draft).filter((p) => earned.has(p.id)).map((p) => p.name)].filter(Boolean).length > 0
+                  ? `Equipped: ${[draft.equippedWeaponId && earned.has(draft.equippedWeaponId) ? equippedWeaponName(draft) : undefined, ...equippedArmorPieces(draft).filter((p) => earned.has(p.id)).map((p) => p.name)].filter(Boolean).join(' · ')}`
                   : 'Nothing equipped.'}
               </p>
             </div>
@@ -513,6 +521,34 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           <label style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
             <input type="checkbox" checked={draft.cape} onChange={(e) => setDraft((d) => ({ ...d, cape: e.target.checked }))} style={{ width: 'auto', minHeight: 0 }} /> Cape
           </label>
+          <h4 style={{ margin: '14px 0 4px' }}>Back item</h4>
+          <p className="small muted">{draft.classId === 'Guardian' ? 'Guardians earn banners and standards.' : draft.classId === 'Ranger' ? 'Rangers earn hawk companions.' : 'Spellweavers earn wings.'} Earned from real milestones. Pick an earned one, or none. Locked items show how to earn them.</p>
+          <div className="row">
+            {(['none', ...BACK_ITEM_SLOTS.map((b) => b.id)] as BackItemChoice[]).map((choice) => {
+              const slot = BACK_ITEM_SLOTS.find((b) => b.id === choice);
+              const earnedItem = choice === 'none' || earnedBackItemSlots(doc).includes(choice);
+              const selected = (draft.backItem ?? (levelForXp(doc.xp) >= 8 ? 'level8' : 'none')) === choice;
+              const hidden = !earnedItem && slot && (slot.tier === 'Legendary' || slot.tier === 'Mythical');
+              return (
+                <button
+                  key={choice}
+                  type="button"
+                  disabled={!earnedItem}
+                  onClick={() => setDraft((d) => ({ ...d, backItem: choice, wing: undefined }))}
+                  style={selected ? { background: '#124571', color: '#fff', borderColor: '#c9a227', borderWidth: 2 } : earnedItem ? {} : { opacity: 0.55 }}
+                  aria-pressed={selected}
+                >
+                  {choice === 'none' ? 'No back item' : hidden ? '???' : BACK_ITEMS[draft.classId][choice]}
+                  {slot && !earnedItem ? ' (locked)' : ''}
+                </button>
+              );
+            })}
+          </div>
+          {BACK_ITEM_SLOTS.filter((b) => !earnedBackItemSlots(doc).includes(b.id)).map((b) => (
+            <p key={b.id} className="small muted" style={{ margin: '2px 0' }}>
+              {(b.tier === 'Legendary' || b.tier === 'Mythical') ? '???' : BACK_ITEMS[draft.classId][b.id]}: {b.how}
+            </p>
+          ))}
           <h4 style={{ margin: '14px 0 4px' }}>Default mood</h4>
           <p className="small muted">Your guardian's usual face, not stuck on angry. Pick one; the preview above changes at once. On Today the face can still change for the day based on how you are doing (tired after a short night, celebrating a personal record), and Today will say why.</p>
           <div className="row" style={{ alignItems: 'flex-start' }}>

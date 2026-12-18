@@ -318,6 +318,10 @@ details summary { cursor: pointer; font-weight: 600; color: var(--navy); padding
   50% { transform: scaleY(0.96); }
 }
 .guardian-glint { animation: guardian-glint 3.4s ease-in-out infinite; }
+.guardian-banner { animation: guardian-banner-sway 3.6s ease-in-out infinite; transform-box: fill-box; transform-origin: 80% 0%; }
+@keyframes guardian-banner-sway { 0%, 100% { transform: rotate(-1.4deg); } 50% { transform: rotate(1.4deg); } }
+.guardian-hawk { animation: guardian-hawk-bob 2.8s ease-in-out infinite; }
+@keyframes guardian-hawk-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
 @keyframes guardian-glint {
   0%, 72%, 100% { opacity: 0.25; }
   84% { opacity: 0.95; }
@@ -327,7 +331,7 @@ details summary { cursor: pointer; font-weight: 600; color: var(--navy); padding
   50% { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .guardian-bob, .guardian-aura, .guardian-halo, .guardian-gem, .guardian-glow-pulse, .guardian-shadow, .guardian-sparkle, .guardian-cape, .guardian-wings, .guardian-glint, .guardian-particle, .guardian-parallax-far, .guardian-parallax-near, .xp-glow > div { animation: none; }
+  .guardian-bob, .guardian-aura, .guardian-halo, .guardian-gem, .guardian-glow-pulse, .guardian-shadow, .guardian-sparkle, .guardian-cape, .guardian-wings, .guardian-banner, .guardian-hawk, .guardian-glint, .guardian-particle, .guardian-parallax-far, .guardian-parallax-near, .xp-glow > div { animation: none; }
 }
 /* Hero card on Today: plain white card, like every other section.
    The gold gradient, gold border, and gold glow were removed Nov 28,

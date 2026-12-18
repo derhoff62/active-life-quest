@@ -49,6 +49,9 @@ import {
   GEM_HEX,
   GEM_LIGHT_HEX,
   HAIR_WITH_BEARD,
+  SLOT_TO_WING,
+  WING_TO_SLOT,
+  backItemName,
   buildWidth,
   hairForLook,
   skinHex,
@@ -243,7 +246,34 @@ export default function GuardianAvatar({
   // brows, eyes and mouth are drawn AFTER it and stay visible.
   const weaponTier = equippedWeapon ? tierColor(equippedWeapon.tier) : null;
   const px = SIZES[size];
-  const showWings = level >= 8;
+  // Earned wings (Dec 18, 2026): undefined keeps the old behavior
+  // (Feathered from Level 8), 'none' hides wings, a named type shows
+  // that type. Only earned types are selectable in Customize and
+  // the server strips unearned picks, so the avatar trusts the pick.
+  // Class back item (Dec 18, 2026): saved milestone slot, legacy
+  // wing pick migrated, or first tier from Level 8. Spellweaver
+  // shows wings, Guardian a banner, Ranger a hawk.
+  const backSlot = g.backItem === 'none' || g.wing === 'none'
+    ? null
+    : g.backItem ?? (g.wing ? WING_TO_SLOT[g.wing] : level >= 8 ? 'level8' : null);
+  const wingType = backSlot && g.classId === 'Spellweaver' ? SLOT_TO_WING[backSlot] : null;
+  const showWings = wingType !== null;
+  const bannerPalette: Record<string, { cloth: string; dark: string; trim: string; emblem: string; glow: boolean }> = {
+    level8: { cloth: '#7a8a99', dark: '#4a5a68', trim: '#d8dee6', emblem: '#eef3f8', glow: false },
+    balance: { cloth: '#1e7a46', dark: '#0f4a28', trim: '#f2d878', emblem: '#eafff2', glow: false },
+    boss: { cloth: '#2c1e44', dark: '#140c24', trim: '#8b5cf6', emblem: '#e6dcff', glow: true },
+    phase3: { cloth: '#a83232', dark: '#5e1616', trim: '#f2d878', emblem: '#fff3c4', glow: true },
+    streak: { cloth: '#e86a1e', dark: '#8a3a0c', trim: '#ffe9b0', emblem: '#fff8e0', glow: true },
+    level12: { cloth: '#f2d878', dark: '#b8912a', trim: '#ffffff', emblem: '#7a5c00', glow: true },
+  };
+  const hawkPalette: Record<string, { body: string; wing: string; head: string; accent: string; scale: number; glow: boolean }> = {
+    level8: { body: '#8a6238', wing: '#6b4a26', head: '#a87c4c', accent: '#e8d9b0', scale: 0.9, glow: false },
+    balance: { body: '#2e7a6b', wing: '#1c5548', head: '#4aa892', accent: '#f2d878', scale: 0.95, glow: false },
+    boss: { body: '#2c2440', wing: '#171126', head: '#453a63', accent: '#c4a5f5', scale: 1.05, glow: true },
+    phase3: { body: '#a85a2a', wing: '#7a3c16', head: '#c97e42', accent: '#ffe9b0', scale: 1.1, glow: true },
+    streak: { body: '#e86a1e', wing: '#b84a10', head: '#f7a03c', accent: '#fff3c4', scale: 1.12, glow: true },
+    level12: { body: '#f2d878', wing: '#d9b64a', head: '#fff3c4', accent: '#ffffff', scale: 1.18, glow: true },
+  };
   const showCrown = level >= 10 && g.classId === 'Guardian';
   const name = guardian ? `${g.name} the ${g.classId}` : 'Your guardian';
   const caption = label ?? `${name} · Level ${level}`;
@@ -1444,6 +1474,33 @@ export default function GuardianAvatar({
             <stop offset="60%" stopColor={shade(main, 92)} />
             <stop offset="100%" stopColor={shade(main, 48)} />
           </linearGradient>
+          {/* Wing gradients (Dec 18, 2026 earnable wing types) */}
+          <linearGradient id={id('wingDragon')} x1="1" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#7a2e35" />
+            <stop offset="55%" stopColor="#a83232" />
+            <stop offset="100%" stopColor="#4a1620" />
+          </linearGradient>
+          <linearGradient id={id('wingPhoenix')} x1="1" y1="1" x2="0" y2="0">
+            <stop offset="0%" stopColor="#c22747" />
+            <stop offset="52%" stopColor="#e86a1e" />
+            <stop offset="100%" stopColor="#f7cf6b" />
+          </linearGradient>
+          <linearGradient id={id('wingFairy')} x1="1" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#c4a5f5" stopOpacity="0.85" />
+            <stop offset="55%" stopColor="#8db4f2" stopOpacity="0.55" />
+            <stop offset="100%" stopColor="#f7b8d0" stopOpacity="0.7" />
+          </linearGradient>
+          <linearGradient id={id('wingShadow')} x1="1" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="#3a2a52" />
+            <stop offset="60%" stopColor="#1c1428" />
+            <stop offset="100%" stopColor="#0b0812" />
+          </linearGradient>
+          <linearGradient id={id('wingCrystal')} x1="1" y1="1" x2="0" y2="0">
+            <stop offset="0%" stopColor="#8a6d00" />
+            <stop offset="45%" stopColor="#f2d878" />
+            <stop offset="75%" stopColor="#fff3c4" />
+            <stop offset="100%" stopColor="#9fc8e8" />
+          </linearGradient>
         </defs>
 
         {/* Flat background scene, clipped to the rounded frame */}
@@ -1512,16 +1569,126 @@ export default function GuardianAvatar({
               <path d="M68 126 Q76 136 85 132 M115 132 Q124 136 132 126" fill="none" stroke={GOLD} strokeWidth="2.5" opacity="0.9" strokeLinecap="round" />
             </g>
           )}
-          {/* Wings, Level 8+ : flat white feathers */}
+          {/* Earnable wings (Dec 18, 2026): six types behind the
+              figure, mirrored, flutter via .guardian-wings CSS
+              (reduced motion disables). Feathered is the Level 8
+              default; the rest are earned picks from Customize. */}
+          {/* Class back items (Dec 18, 2026): Guardian banner and
+              Ranger hawk behind/beside the figure, same milestone
+              ladder as Spellweaver wings. Nothing crosses the face
+              or legs; sway/bob CSS, reduced motion disables. */}
+          {backSlot && g.classId === 'Guardian' && (() => {
+            const bp = bannerPalette[backSlot];
+            return (
+              <g className="guardian-banner"><g transform="translate(-13 0)">
+                {bp.glow && <ellipse cx="50" cy="62" rx="30" ry="42" fill={`url(#${id('glowGem')})`} opacity="0.45" />}
+                <line x1="66" y1="16" x2="66" y2="128" stroke="#5b3a1e" strokeWidth="4" strokeLinecap="round" />
+                <line x1="66" y1="16" x2="66" y2="128" stroke="#8a6238" strokeWidth="1.6" strokeLinecap="round" />
+                <circle cx="66" cy="13" r={backSlot === 'level12' ? 6 : 4.5} fill={bp.trim} stroke={bp.dark} strokeWidth="1.6" />
+                <line x1="34" y1="24" x2="68" y2="24" stroke="#5b3a1e" strokeWidth="3.4" strokeLinecap="round" />
+                <path d="M36 27 L64 27 L64 88 Q57 96 50 89 Q43 96 36 88 Z" fill={bp.cloth} stroke={bp.dark} strokeWidth="2.2" strokeLinejoin="round" />
+                <path d="M36 27 L47 27 L47 90 Q41 94 36 88 Z" fill="#fff" opacity="0.16" />
+                <path d="M56 27 L64 27 L64 88 Q60 92 56 90 Z" fill="#000" opacity="0.16" />
+                <path d="M39 31 L61 31 L61 84 Q55 90 50 85 Q45 90 39 84 Z" fill="none" stroke={bp.trim} strokeWidth="2" strokeLinejoin="round" opacity="0.95" />
+                {backSlot === 'balance' ? (
+                  <path d="M50 42 Q60 52 50 66 Q40 52 50 42 Z M50 48 L50 62" fill={bp.emblem} stroke={bp.dark} strokeWidth="1.4" />
+                ) : backSlot === 'boss' ? (
+                  <path d="M57 42 A13 13 0 1 0 57 68 A10 10 0 1 1 57 42 Z" fill={bp.emblem} />
+                ) : backSlot === 'streak' || backSlot === 'level12' ? (
+                  <g stroke={bp.emblem} strokeWidth="2.4" strokeLinecap="round">
+                    <circle cx="50" cy="55" r="8" fill={bp.emblem} stroke="none" />
+                    <path d="M50 40 L50 44 M50 66 L50 70 M35 55 L39 55 M61 55 L65 55 M40 45 L43 48 M57 62 L60 65 M60 45 L57 48 M43 62 L40 65" />
+                  </g>
+                ) : (
+                  <path d="M50 40 L58 46 L58 60 Q58 69 50 73 Q42 69 42 60 L42 46 Z" fill={bp.emblem} stroke={bp.dark} strokeWidth="1.6" strokeLinejoin="round" />
+                )}
+                {(backSlot === 'phase3' || backSlot === 'streak' || backSlot === 'level12') && (
+                  <path d="M39 90 L39 97 M46 93 L46 100 M54 93 L54 100 M61 90 L61 97" stroke={bp.trim} strokeWidth="2.2" strokeLinecap="round" />
+                )}
+                {backSlot === 'level12' && <path d="M32 36 L32 44 M28 40 L36 40 M64 74 L64 81 M60.5 77.5 L67.5 77.5" stroke="#fff" strokeWidth="2" strokeLinecap="round" />}
+              </g></g>
+            );
+          })()}
+          {backSlot && g.classId === 'Ranger' && (() => {
+            const hp = hawkPalette[backSlot];
+            return (
+              <g className="guardian-hawk"><g transform={`translate(44 42) scale(${hp.scale * 1.28}) translate(-50 -44)`}>
+                {hp.glow && <ellipse cx="50" cy="46" rx="34" ry="26" fill={`url(#${id('glowGem')})`} opacity="0.45" />}
+                <path d="M48 48 Q30 30 14 34 Q26 42 28 50 Q20 48 15 54 Q32 60 46 56 Z" fill={hp.wing} stroke={hp.accent} strokeWidth="1.6" strokeLinejoin="round" />
+                <path d="M54 48 Q68 32 82 34 Q72 42 72 50 Q79 48 83 53 Q68 59 56 56 Z" fill={hp.wing} stroke={hp.accent} strokeWidth="1.6" strokeLinejoin="round" opacity="0.92" />
+                <path d="M44 54 L38 70 L46 66 L50 72 L54 66 L62 70 L56 54 Z" fill={hp.wing} stroke={hp.accent} strokeWidth="1.4" strokeLinejoin="round" />
+                <ellipse cx="50" cy="50" rx="11" ry="13" fill={hp.body} stroke={hp.accent} strokeWidth="1.6" />
+                <path d="M43 46 Q50 52 57 46 Q56 58 50 61 Q44 58 43 46 Z" fill={hp.accent} opacity="0.55" />
+                <circle cx="50" cy="36" r="9" fill={hp.head} stroke={hp.accent} strokeWidth="1.6" />
+                <path d="M42 33 Q50 27 58 33 Q54 30 50 31 Q46 30 42 33 Z" fill={hp.wing} />
+                <circle cx="46.5" cy="36" r="1.7" fill="#14100a" />
+                <circle cx="53.5" cy="36" r="1.7" fill="#14100a" />
+                <path d="M47 40 L53 40 L50 45 Z" fill="#e8a91c" stroke="#8a5c00" strokeWidth="1" strokeLinejoin="round" />
+                <path d="M45 62 L43 67 M55 62 L57 67" stroke="#e8a91c" strokeWidth="2.2" strokeLinecap="round" />
+                {(backSlot === 'streak' || backSlot === 'level12') && <path d="M24 24 L24 31 M20.5 27.5 L27.5 27.5 M76 22 L76 29 M72.5 25.5 L79.5 25.5" stroke="#f2d878" strokeWidth="2" strokeLinecap="round" />}
+              </g></g>
+            );
+          })()}
           {showWings && (
-            <g className="guardian-wings" transform="translate(100 82) scale(0.86) translate(-100 -82)" opacity="0.92">
-              {/* Premium wings (Dec 17): layered feather shapes sweeping
-                  up and out, not pale ovals. White with gem tint tips. */}
+            <g className="guardian-wings" transform="translate(100 82) scale(0.9) translate(-100 -82)" opacity="0.95">
+              {wingType === 'crystal' && (
+                <ellipse cx="100" cy="72" rx="66" ry="46" fill={`url(#${id('glowGem')})`} opacity="0.5" />
+              )}
               {[-1, 1].map((dir) => (
                 <g key={dir} transform={`translate(100 0) scale(${dir} 1) translate(-100 0)`}>
-                  <path d="M84 60 Q62 34 46 34 Q56 48 57 60 Q47 56 41 64 Q54 72 58 84 Q48 84 44 94 Q64 106 82 100 Q90 80 84 60 Z" fill="#ffffff" stroke={shade(main, -10)} strokeWidth="2" strokeLinejoin="round" opacity="0.97" />
-                  <path d="M82 66 Q66 46 54 44 Q62 56 63 68 Q55 66 50 73 Q62 80 66 92 Q57 92 53 100 Q70 106 82 100 Q86 82 82 66 Z" fill={gemLight} opacity="0.45" />
-                  <path d="M80 72 Q66 82 58 98 M78 66 Q62 70 52 80" fill="none" stroke={shade(main, 30)} strokeWidth="1.6" opacity="0.55" strokeLinecap="round" />
+                  {wingType === 'feathered' && (
+                    <>
+                      <path d="M84 60 Q62 34 46 34 Q56 48 57 60 Q47 56 41 64 Q54 72 58 84 Q48 84 44 94 Q64 106 82 100 Q90 80 84 60 Z" fill="#ffffff" stroke={shade(main, -10)} strokeWidth="2" strokeLinejoin="round" opacity="0.97" />
+                      <path d="M82 66 Q66 46 54 44 Q62 56 63 68 Q55 66 50 73 Q62 80 66 92 Q57 92 53 100 Q70 106 82 100 Q86 82 82 66 Z" fill={gemLight} opacity="0.45" />
+                      <path d="M80 72 Q66 82 58 98 M78 66 Q62 70 52 80" fill="none" stroke={shade(main, 30)} strokeWidth="1.6" opacity="0.55" strokeLinecap="round" />
+                    </>
+                  )}
+                  {wingType === 'dragon' && (
+                    <>
+                      <path d="M86 58 Q70 34 44 30 Q54 44 52 58 Q44 54 38 62 Q50 70 52 84 Q44 84 40 94 Q62 108 84 102 Q92 78 86 58 Z" fill={`url(#${id('wingDragon')})`} stroke="#2e0d14" strokeWidth="2.2" strokeLinejoin="round" />
+                      <path d="M84 62 Q68 44 50 38 M83 74 Q64 66 46 66 M82 88 Q64 90 48 94" fill="none" stroke="#2e0d14" strokeWidth="2" opacity="0.65" strokeLinecap="round" />
+                      <path d="M86 58 Q70 34 44 30" fill="none" stroke="#e8d9b0" strokeWidth="3" strokeLinecap="round" />
+                      <path d="M44 30 L36 24 L42 36 Z" fill="#e8d9b0" stroke="#8a6d3a" strokeWidth="1.4" strokeLinejoin="round" />
+                      <path d="M52 58 L44 52 L48 64 Z M52 84 L43 80 L47 92 Z" fill="#e8d9b0" opacity="0.9" />
+                    </>
+                  )}
+                  {wingType === 'phoenix' && (
+                    <>
+                      <path d="M85 62 Q66 30 42 26 Q54 42 54 56 Q44 48 36 56 Q50 66 53 80 Q43 78 38 90 Q60 108 83 102 Q91 80 85 62 Z" fill={`url(#${id('wingPhoenix')})`} stroke="#7a1e10" strokeWidth="2" strokeLinejoin="round" />
+                      <path d="M83 68 Q68 44 52 38 Q60 52 60 66 Q52 60 46 67 Q58 76 61 88 Q53 88 49 97 Q66 104 82 100 Q87 82 83 68 Z" fill="#f2a03c" opacity="0.75" />
+                      <path d="M81 74 Q68 56 58 50 Q64 64 65 78 Q59 74 55 80 Q65 88 68 96 Q74 100 81 98 Q85 84 81 74 Z" fill="#f7cf6b" opacity="0.9" />
+                      <circle cx="48" cy="42" r="2.4" fill="#f7cf6b" />
+                      <circle cx="40" cy="72" r="1.9" fill="#e86a1e" />
+                    </>
+                  )}
+                  {wingType === 'fairy' && (
+                    <>
+                      <ellipse cx="62" cy="52" rx="27" ry="15" transform="rotate(-32 62 52)" fill={`url(#${id('wingFairy')})`} stroke="#8b5cf6" strokeWidth="1.8" opacity="0.9" />
+                      <ellipse cx="64" cy="86" rx="22" ry="12" transform="rotate(28 64 86)" fill={`url(#${id('wingFairy')})`} stroke="#c94f7c" strokeWidth="1.8" opacity="0.85" />
+                      <path d="M84 62 Q66 50 46 42 M84 70 Q64 84 50 94" fill="none" stroke="#ffffff" strokeWidth="1.6" opacity="0.8" strokeLinecap="round" />
+                      <path d="M52 34 L52 42 M48 38 L56 38 M42 78 L42 85 M38.5 81.5 L45.5 81.5" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" />
+                      <circle cx="66" cy="44" r="2.2" fill="#fff" opacity="0.9" />
+                      <circle cx="56" cy="92" r="1.8" fill="#f7b8d0" />
+                    </>
+                  )}
+                  {wingType === 'shadow' && (
+                    <>
+                      <path d="M86 60 Q68 32 42 34 Q54 46 52 58 Q42 52 35 62 Q49 70 52 84 Q42 84 37 96 Q60 110 84 103 Q92 79 86 60 Z" fill={`url(#${id('wingShadow')})`} stroke="#5b3a8a" strokeWidth="2" strokeLinejoin="round" opacity="0.96" />
+                      <path d="M83 68 Q68 48 54 44 Q61 57 60 70 Q52 65 46 72 Q58 80 61 92 Q53 93 49 101 Q67 106 82 101 Q87 83 83 68 Z" fill="#2c1e44" opacity="0.85" />
+                      <path d="M80 72 Q66 84 57 99 M78 65 Q61 68 50 78" fill="none" stroke="#8b5cf6" strokeWidth="1.7" opacity="0.7" strokeLinecap="round" />
+                      <circle cx="48" cy="50" r="2" fill="#c4a5f5" opacity="0.9" />
+                      <circle cx="42" cy="84" r="1.6" fill="#8b5cf6" opacity="0.8" />
+                    </>
+                  )}
+                  {wingType === 'crystal' && (
+                    <>
+                      <polygon points="86,60 58,32 48,58 66,66" fill={`url(#${id('wingCrystal')})`} stroke="#8a6d00" strokeWidth="2" strokeLinejoin="round" />
+                      <polygon points="84,72 46,58 42,84 68,84" fill={`url(#${id('wingCrystal')})`} stroke="#8a6d00" strokeWidth="2" strokeLinejoin="round" opacity="0.94" />
+                      <polygon points="83,86 50,86 56,108 80,102" fill={`url(#${id('wingCrystal')})`} stroke="#8a6d00" strokeWidth="2" strokeLinejoin="round" opacity="0.9" />
+                      <path d="M84 62 L58 40 M82 74 L52 66 M80 90 L60 98" stroke="#ffffff" strokeWidth="1.8" opacity="0.85" strokeLinecap="round" />
+                      <path d="M50 30 L50 39 M45.5 34.5 L54.5 34.5 M40 92 L40 100 M36 96 L44 96" stroke="#f2d878" strokeWidth="2" strokeLinecap="round" />
+                    </>
+                  )}
                 </g>
               ))}
             </g>
@@ -2420,7 +2587,7 @@ export default function GuardianAvatar({
       </svg>
       <p className="guardian-caption">
         {caption}
-        {showWings && ' · Wings'}
+        {backSlot && ` · ${backItemName(g.classId, backSlot)}`}
         {showCrown && ' · Crown'}
       </p>
       {(equippedWeapon || equippedArmors.length > 0) && (

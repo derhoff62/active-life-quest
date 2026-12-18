@@ -631,6 +631,95 @@ app.put("/api/profile", async (c) => {
   if (existing?.phase5Approved !== true && profile.phase5Approved === true) {
     profile.phase5Approved = existing?.phase5Approved === true;
   }
+  // Earned back-item gate (Dec 18, 2026): back-item slot choice
+  // saves with the guardian customization, so validate it here.
+  // Approval-gated slots (phase3, balance) read the STORED profile
+  // (assessment status, retests, phaseOverride, balance), never the
+  // incoming one, so a tampered client cannot self-approve its way
+  // to them. Level, streak, and boss wings read client-reported
+  // stats, the same accepted residual gap as XP and badges. An
+  // unearned or unknown pick is pinned back to the stored choice.
+  {
+    const guardian = profile.guardian as Record<string, unknown> | null;
+    const legacyWingToSlot: Record<string, string> = { feathered: "level8", fairy: "balance", shadow: "boss", dragon: "phase3", phoenix: "streak", crystal: "level12" };
+    const rawPick = guardian?.backItem ?? (typeof guardian?.wing === "string" ? (guardian.wing === "none" ? "none" : legacyWingToSlot[guardian.wing]) : undefined);
+    const pick = rawPick;
+    if (guardian && typeof pick === "string" && pick !== "none") {
+      const xp = typeof profile.xp === "number" ? profile.xp : 0;
+      let level = 1;
+      let need = 100;
+      let remaining = xp;
+      while (remaining >= need && level < 30) {
+        remaining -= need;
+        level += 1;
+        need = 100 + (level - 1) * 25;
+      }
+      const storedRetests = Array.isArray(existing?.retests) ? (existing.retests as Array<Record<string, unknown>>) : [];
+      const cleanWeek12 = storedRetests.some(
+        (r) => Number(r?.week || 0) === 12 && r?.clean === true && r?.status !== "pending" && r?.status !== "not-yet",
+      );
+      const storedBalance = existing?.balanceBaseline as { left?: number; right?: number } | null | undefined;
+      const balanceTests = Array.isArray(profile.balanceTests) ? (profile.balanceTests as Array<Record<string, unknown>>) : [];
+      const balanceBest = storedApproved
+        ? Math.max(
+            Number(storedBalance?.left || 0),
+            Number(storedBalance?.right || 0),
+            ...balanceTests.map((t) => Math.max(Number(t?.leftSec || 0), Number(t?.rightSec || 0))),
+          )
+        : 0;
+      const checkinDays = new Set(
+        (Array.isArray(profile.checkins) ? (profile.checkins as Array<Record<string, unknown>>) : [])
+          .map((c) => String(c?.date || "").slice(0, 10))
+          .filter(Boolean),
+      );
+      let streak = 0;
+      let graceUsed = false;
+      const day = new Date();
+      const keyOf = (d: Date) => d.toISOString().slice(0, 10);
+      if (!checkinDays.has(keyOf(day))) day.setUTCDate(day.getUTCDate() - 1);
+      if (checkinDays.has(keyOf(day))) {
+        while (true) {
+          if (checkinDays.has(keyOf(day))) {
+            streak += 1;
+            day.setUTCDate(day.getUTCDate() - 1);
+          } else if (!graceUsed) {
+            graceUsed = true;
+            day.setUTCDate(day.getUTCDate() - 1);
+          } else break;
+        }
+      }
+      const bossesBeaten = Object.values(
+        (profile.bossHp && typeof profile.bossHp === "object" ? profile.bossHp : {}) as Record<string, unknown>,
+      ).filter((hp) => typeof hp === "number" && hp <= 0).length;
+      const earned: Record<string, boolean> = {
+        level8: level >= 8,
+        balance: balanceBest >= 45,
+        boss: bossesBeaten >= 3,
+        phase3: cleanWeek12 || (storedApproved && Number(existing?.phaseOverride || 0) >= 4),
+        streak: streak >= 30,
+        level12: level >= 12,
+      };
+      if (!earned[pick]) {
+        const storedGuardian = existing?.guardian as Record<string, unknown> | null;
+        const storedRaw = storedGuardian?.backItem ?? (typeof storedGuardian?.wing === "string" ? (storedGuardian.wing === "none" ? "none" : legacyWingToSlot[storedGuardian.wing]) : undefined);
+        if (typeof storedRaw === "string" && (storedRaw === "none" || earned[storedRaw])) {
+          guardian.backItem = storedRaw;
+        } else {
+          delete guardian.backItem;
+        }
+        delete guardian.wing;
+      } else {
+        guardian.backItem = pick;
+        delete guardian.wing;
+      }
+    } else if (guardian && pick !== undefined && pick !== "none") {
+      delete guardian.backItem;
+      delete guardian.wing;
+    } else if (guardian && pick === "none") {
+      guardian.backItem = "none";
+      delete guardian.wing;
+    }
+  }
   const finalText = JSON.stringify(profile);
   if (finalText.length > PROFILE_MAX_BYTES) {
     return c.json({ error: "Profile is too large." }, 400);
