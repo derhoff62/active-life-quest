@@ -153,6 +153,9 @@ function GearCard({ piece, earned, equipped, expanded, onToggleEquip, onToggleDe
           <>
             <p className="small" style={{ margin: '2px 0' }}>{piece.how}</p>
             <p className="small muted" style={{ margin: 0 }}>Effect: {piece.effect}</p>
+            {earned && (
+              <p className="small" style={{ margin: '4px 0 0' }}><strong>Coach tip:</strong> {piece.tip}</p>
+            )}
           </>
         )}
         <div className="row" style={{ gap: 6, marginTop: 6 }}>
@@ -560,7 +563,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           <strong>Wearing now</strong>
           {newGearAttention && <AttentionBadge />}
         </summary>
-        <p className="small muted">What your guardian has on. Tap Details on a piece to see how you earned it and what it does.</p>
+        <p className="small muted">What your guardian has on. Tap Details on a piece to see how you earned it, what it does, and a coach tip.</p>
         {equippedWeapon && <GearCard key={equippedWeapon.id} piece={equippedWeapon} {...gearCardProps(equippedWeapon)} />}
         {equippedArmors.map((p) => <GearCard key={p.id} piece={p} {...gearCardProps(p)} />)}
       </details>

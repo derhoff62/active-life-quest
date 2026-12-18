@@ -122,6 +122,8 @@ export interface ArmorPiece {
   tier: ArmorTier;
   how: string;
   effect: string;
+  /** Coach tip shown in the gear detail once the piece is earned. */
+  tip: string;
   /** Optional set label, used for the Peakforged (Phase 4), Stormforged (Phase 5) and class weapon sets, plus the year sets Emberforged (Cycle 2), Tideforged (Cycle 3) and Summitforged (Cycle 4). */
   set?: 'Peakforged' | 'Stormforged' | 'Class weapon' | 'Emberforged' | 'Tideforged' | 'Summitforged' | 'Epic weapons' | 'Epic helmets';
 }

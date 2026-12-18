@@ -83,8 +83,9 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
   return (
     <div>
       <details className="card">
-        <summary>Cardio</summary>
+        <summary>Cardio and Endurance</summary>
         <p>The best type of cardio is the one you stick to.</p>
+        <p>Endurance is your engine: how long you can keep going without fading. Cardio builds it, and it shows up everywhere, on stairs, on hills, and keeping up with family.</p>
         <p>Aim for 150 to 300 minutes a week of Zone 2, easy enough to talk.</p>
         <p>High intensity counts double: 20 minutes hard counts as 40. Log your actual minutes and pick the intensity, the app does the doubling.</p>
       </details>
@@ -122,6 +123,34 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
             {HIIT.precautions.map((e, i) => <li key={i}>{e}</li>)}
           </ul>
         </details>
+      </details>
+
+      {/* Endurance (Derek, Dec 18, 2026): name the endurance half
+          explicitly, aerobic base plus daily life. Existing Zone 2
+          and HIIT guidance above stays as the how. */}
+      <details className="card">
+        <summary>Building your endurance base</summary>
+        <p>Endurance builds from the bottom up. Zone 2 minutes are the base, and the base is what everything else stands on.</p>
+        <ul>
+          <li>Start where you are. If 150 minutes a week is too much right now, build toward it a little at a time. Ten extra minutes a week is real progress.</li>
+          <li>Use the talk test to stay in Zone 2: full sentences, easy breathing, effort about 4 or 5 out of 10.</li>
+          <li>Short walks count. Three 10 minute walks build the same base as one 30 minute walk.</li>
+          <li>HIIT comes later, on top of the base, 1 to 2 times a week at most. You never need it to build endurance.</li>
+        </ul>
+        <p>The sign it is working: the same walk feels easier, hills flatten out, and you recover faster after effort.</p>
+      </details>
+
+      <details className="card">
+        <summary>Endurance for daily life</summary>
+        <p>Aerobic endurance is not just exercise. It is the energy to live your day without running out.</p>
+        <ul>
+          <li>Stairs and hills: a bigger base means less huffing at the top.</li>
+          <li>Carrying: groceries, laundry, and yard work take less out of you when your engine is bigger.</li>
+          <li>Keeping up with family: walks, outings, and playing with grandkids should not need a rest stop every few minutes.</li>
+          <li>Long days: endurance is what is left in the tank at 6pm, not just what you can do at 9am.</li>
+        </ul>
+        <p>Muscular endurance is the strength half, in Strength and Power in Health. The two together are what keeping up actually takes.</p>
+        <button onClick={() => go('health', 'strength')}>See Strength and Power</button>
       </details>
 
       {/* Common issues (Derek, Dec 5, 2026): plain pointers for the
