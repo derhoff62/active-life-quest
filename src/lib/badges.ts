@@ -9,9 +9,11 @@
 import { ARMOR, BOSS_ROUNDS, CREATURES, GOAL_TYPES, SPELLS } from './data';
 import { RETEST_WEEKS } from './yearPlan';
 import {
+  bossUnlockedForDoc,
+  castsLeftToday,
+  companionWeekForDoc,
   currentWeekForDoc,
   earnedArmorIds,
-  phaseForDoc,
   cardioCreditedSum,
   assessmentApproved,
   todayDayKey,
@@ -60,18 +62,19 @@ export function workoutDueToday(doc: ProfileDoc): boolean {
 }
 
 export function retestDue(doc: ProfileDoc): boolean {
-  if (!doc.assessmentDone) return false;
-  const done = new Set((doc.retests || []).map((r) => (r as { week?: number }).week));
-  const week = currentWeekForDoc(doc);
-  return RETEST_WEEKS.some((w) => week >= w && !done.has(w));
+  return nextRetestDueWeek(doc) !== null;
 }
 
-/** First retest week that is due and not saved yet, or null. */
+/** First retest week that is due and not saved yet, or null. The
+ * week advances by time and holds at the retest week, so this
+ * fires when the retest week arrives. A saved retest waiting for
+ * Derek is not due again, and a provisional assessment has no
+ * retest due. */
 export function nextRetestDueWeek(doc: ProfileDoc): number | null {
-  if (!doc.assessmentDone) return null;
-  const done = new Set((doc.retests || []).map((r) => (r as { week?: number }).week));
+  if (!assessmentApproved(doc)) return null;
+  const saved = new Set((doc.retests || []).map((r) => Number((r as { week?: number }).week || 0)));
   const week = currentWeekForDoc(doc);
-  return RETEST_WEEKS.find((w) => week >= w && !done.has(w)) ?? null;
+  return RETEST_WEEKS.find((w) => week >= w && !saved.has(w)) ?? null;
 }
 
 export function weighInDue(doc: ProfileDoc): boolean {
@@ -254,12 +257,13 @@ export function proteinIsCoreForGoal(doc: ProfileDoc): boolean {
 
 /** First boss round that is unlocked, unbeaten, and affordable, or null. */
 export function readyBoss(doc: ProfileDoc): { id: string; week: number; name: string; land: string; maxHp: number; hp: number } | null {
-  if (!doc.assessmentDone) return null;
-  const phase = phaseForDoc(doc);
+  if (!assessmentApproved(doc)) return null;
   const cheapestSpell = Math.min(...SPELLS.map((s) => s.cost));
   const r = BOSS_ROUNDS.find((x) => {
     const hp = (doc.bossHp || {})[x.id] ?? x.maxHp;
-    return phase >= x.unlockPhase && hp > 0 && doc.mana >= cheapestSpell;
+    // Week gate and phase gate, plus an earned attack left today:
+    // a boss is only ready when a cast can actually land.
+    return bossUnlockedForDoc(doc, x) && hp > 0 && doc.mana >= cheapestSpell && castsLeftToday(doc) > 0;
   });
   if (!r) return null;
   return { ...r, hp: (doc.bossHp || {})[r.id] ?? r.maxHp };
@@ -267,9 +271,13 @@ export function readyBoss(doc: ProfileDoc): { id: string; week: number; name: st
 
 /** Companions met since the client last opened Journey. */
 export function newCompanions(doc: ProfileDoc): { id: string; name: string }[] {
-  if (!doc.assessmentDone) return [];
-  const week = currentWeekForDoc(doc);
-  const seenWeek = doc.journeySeenWeek || 0;
+  if (!assessmentApproved(doc)) return [];
+  // Companions pace by elapsed weeks, not placement. journeySeenWeek
+  // is stored as the absolute week, so it is converted the same way
+  // companionWeekForDoc converts it.
+  const week = companionWeekForDoc(doc);
+  const base = doc.assessment?.startingPhase === 3 ? 9 : doc.assessment?.startingPhase === 2 ? 5 : 1;
+  const seenWeek = Math.max(0, (doc.journeySeenWeek || 0) - (base - 1));
   return CREATURES.filter((c) => week >= c.meetWeek && c.meetWeek > seenWeek).map((c) => ({ id: c.id, name: c.name }));
 }
 

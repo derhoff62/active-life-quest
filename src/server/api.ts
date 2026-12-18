@@ -16,6 +16,21 @@ export type Env = {
   DATABASE_URL?: string;
   SESSION_SECRET?: string;
   COACH_PIN_HASH?: string;
+  // Bootstrap secret for setting the Coach PIN the FIRST time only
+  // (when no PIN hash exists in settings and no COACH_PIN_HASH is
+  // set). Without it, first-set is refused, so a stranger who finds
+  // the URL first cannot claim Coach. Derek's PIN is already set, so
+  // this is only a recovery path: set it in Cloudflare env, use it
+  // once with the new PIN, then remove it.
+  COACH_BOOTSTRAP_CODE?: string;
+  // Beta code bootstrap / rotation. The code value lives ONLY here
+  // (Cloudflare env) and in the beta_codes table, never in source.
+  // Changing BETA_CODE (or BETA_USES / BETA_EXPIRES) in env and
+  // redeploying rotates the code: on the next beta/settings request
+  // the server retires every other code row and installs the env
+  // code. A Coach-UI code change also retires the old code and is
+  // NOT reverted by an unchanged env value (the server fingerprints
+  // the env values it has already applied). See syncBetaFromEnv.
   BETA_CODE?: string;
   BETA_USES?: string;
   BETA_EXPIRES?: string;
@@ -50,6 +65,39 @@ const PROFILE_MAX_BYTES = 1_000_000;
 const PBKDF2_ITERATIONS = 100_000;
 
 export const app = new Hono<{ Bindings: Env }>();
+
+// API responses carry health/profile data: never cache them, and do
+// not let browsers sniff them into another content type. Applies to
+// both entry points (Worker and Pages Function) because both mount
+// this app.
+app.use("/api/*", async (c, next) => {
+  await next();
+  c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Referrer-Policy", "no-referrer");
+});
+
+// Every error body is { error, code }: `error` is plain words the
+// client can show as-is, `code` is the stable machine-readable tag
+// the client branches on (SESSION_EXPIRED vs INVALID_CREDENTIALS,
+// PROFILE_STALE vs PROFILE_TOO_LARGE, and so on).
+function apiError(
+  c: AppContext,
+  status: 400 | 401 | 403 | 404 | 409 | 413 | 429 | 500 | 503,
+  code: string,
+  error: string,
+  extra?: Record<string, unknown>,
+) {
+  return c.json({ error, code, ...(extra ?? {}) }, status);
+}
+
+function sessionExpired(c: AppContext) {
+  return apiError(c, 401, "SESSION_EXPIRED", "Your sign-in has expired. Sign in again to keep saving.");
+}
+
+function coachSessionExpired(c: AppContext) {
+  return apiError(c, 401, "COACH_SESSION_EXPIRED", "Coach sign-in is required.");
+}
 
 app.onError((err, c) => {
   console.error(err);
@@ -131,7 +179,11 @@ async function verifyPassword(password: string, stored: string): Promise<boolean
       key,
       256,
     );
-    return b64encode(new Uint8Array(bits)) === expected;
+    const actual = b64encode(new Uint8Array(bits));
+    if (actual.length !== expected.length) return false;
+    let diff = 0;
+    for (let i = 0; i < actual.length; i++) diff |= actual.charCodeAt(i) ^ expected.charCodeAt(i);
+    return diff === 0;
   } catch {
     return false;
   }
@@ -156,13 +208,7 @@ function getDb(c: AppContext): Sql | null {
 }
 
 function dbMissing(c: AppContext) {
-  return c.json(
-    {
-      error:
-        "Database is not configured yet. Set DATABASE_URL in Cloudflare settings.",
-    },
-    503,
-  );
+  return apiError(c, 503, "DB_NOT_CONFIGURED", "The server is not set up yet. Try again later.");
 }
 
 function isSecure(c: AppContext): boolean {
@@ -278,14 +324,29 @@ async function getProfileDoc(
   return stored;
 }
 
+// Optimistic-concurrency version for the profile doc, stored inside
+// the doc as serverVersion (no schema migration needed). Every
+// server-side write bumps it: client PUTs, Coach writes, uploads,
+// beta redeem. A client PUT that carries a version must match the
+// stored version or it gets 409 PROFILE_STALE with the current doc,
+// so a stale tab/device can never silently overwrite a Coach reply,
+// approval, or nudge that landed after it loaded.
+function profileVersion(doc: Record<string, unknown> | null | undefined): number {
+  const v = doc?.serverVersion;
+  return typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
+}
+
 async function saveProfileDoc(
   db: Sql,
   userId: string,
   doc: Record<string, unknown>,
-): Promise<void> {
+): Promise<number> {
+  const nextVersion = profileVersion(doc) + 1;
+  doc.serverVersion = nextVersion;
   const text = JSON.stringify(doc);
   await db`INSERT INTO profiles (user_id, data) VALUES (${userId}, ${text}::jsonb)
     ON CONFLICT (user_id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`;
+  return nextVersion;
 }
 
 function parseMaxUses(raw: string | undefined, fallback: number): number {
@@ -297,9 +358,408 @@ function todayDateString(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+// ---------- rate limiting (DB-backed, $0) ----------
+// One small table, created lazily so no migration step is needed on
+// deploy. Keys are SHA-256 hashes of scope + IP (+ email/user where
+// relevant), so raw IPs are never stored. Read-modify-write in JS:
+// under a parallel guessing attack the count can lag by a request or
+// two, which is fine at beta scale. Fail-open on a rate-table error
+// (logged): a limiter bug must never lock Derek out of Coach, and
+// the PIN/password checks themselves still run.
+
+let auxTablesReady = false;
+async function ensureAuxTables(db: Sql): Promise<void> {
+  if (auxTablesReady) return;
+  await db`CREATE TABLE IF NOT EXISTS rate_limits (
+    key text PRIMARY KEY,
+    failures int NOT NULL DEFAULT 0,
+    lockouts int NOT NULL DEFAULT 0,
+    window_start timestamptz NOT NULL DEFAULT now(),
+    locked_until timestamptz,
+    updated_at timestamptz NOT NULL DEFAULT now()
+  )`;
+  await db`CREATE TABLE IF NOT EXISTS beta_redemptions (
+    code text NOT NULL,
+    user_id uuid NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    redeemed_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id)
+  )`;
+  auxTablesReady = true;
+}
+
+function clientIp(c: AppContext): string {
+  const cf = c.req.header("cf-connecting-ip");
+  if (cf) return cf.trim();
+  const xff = c.req.header("x-forwarded-for");
+  if (xff) return xff.split(",")[0].trim();
+  return "unknown";
+}
+
+async function rateKey(scope: string, subject: string): Promise<string> {
+  return `${scope}:${await hashToken(`${scope}|${subject}`)}`;
+}
+
+// Seconds left on a lockout for this key, or 0 when not locked.
+async function rateLockRemaining(db: Sql, key: string): Promise<number> {
+  try {
+    await ensureAuxTables(db);
+    const rows = (await db`SELECT locked_until AS "lockedUntil" FROM rate_limits WHERE key = ${key}`) as unknown as Array<{
+      lockedUntil: string | null;
+    }>;
+    const until = rows[0]?.lockedUntil ? new Date(rows[0].lockedUntil).getTime() : 0;
+    return until > Date.now() ? Math.ceil((until - Date.now()) / 1000) : 0;
+  } catch (e) {
+    console.error("rate limit check failed", e);
+    return 0;
+  }
+}
+
+type RatePolicy = { limit: number; windowSeconds: number; lockSeconds: number; escalate?: boolean };
+
+// Record one failure/attempt. Returns lock seconds remaining after
+// recording (0 = not locked yet). With escalate, each repeat lockout
+// doubles, capped at 16x the base lock.
+async function recordRateFailure(db: Sql, key: string, policy: RatePolicy): Promise<number> {
+  try {
+    await ensureAuxTables(db);
+    const rows = (await db`SELECT failures, lockouts, window_start AS "windowStart", locked_until AS "lockedUntil"
+      FROM rate_limits WHERE key = ${key}`) as unknown as Array<{
+      failures: number;
+      lockouts: number;
+      windowStart: string;
+      lockedUntil: string | null;
+    }>;
+    const now = Date.now();
+    const row = rows[0];
+    const lockedUntilMs = row?.lockedUntil ? new Date(row.lockedUntil).getTime() : 0;
+    if (lockedUntilMs > now) return Math.ceil((lockedUntilMs - now) / 1000);
+    const windowStartMs = row ? new Date(row.windowStart).getTime() : now;
+    const inWindow = row && now - windowStartMs < policy.windowSeconds * 1000;
+    const failures = inWindow ? row.failures + 1 : 1;
+    let lockouts = row?.lockouts ?? 0;
+    let lockedUntil: string | null = null;
+    let remaining = 0;
+    if (failures >= policy.limit) {
+      const mult = policy.escalate ? Math.min(2 ** lockouts, 16) : 1;
+      remaining = policy.lockSeconds * mult;
+      lockedUntil = new Date(now + remaining * 1000).toISOString();
+      lockouts += 1;
+    }
+    const windowStart = new Date(inWindow ? windowStartMs : now).toISOString();
+    const storedFailures = lockedUntil ? 0 : failures;
+    await db`INSERT INTO rate_limits (key, failures, lockouts, window_start, locked_until, updated_at)
+      VALUES (${key}, ${storedFailures}, ${lockouts}, ${windowStart}, ${lockedUntil}, now())
+      ON CONFLICT (key) DO UPDATE SET failures = EXCLUDED.failures, lockouts = EXCLUDED.lockouts,
+        window_start = EXCLUDED.window_start, locked_until = EXCLUDED.locked_until, updated_at = now()`;
+    return remaining;
+  } catch (e) {
+    console.error("rate limit record failed", e);
+    return 0;
+  }
+}
+
+async function clearRateLimit(db: Sql, key: string): Promise<void> {
+  try {
+    await ensureAuxTables(db);
+    await db`DELETE FROM rate_limits WHERE key = ${key}`;
+  } catch (e) {
+    console.error("rate limit clear failed", e);
+  }
+}
+
+function rateLimited(c: AppContext, retryAfterSeconds: number, what: string) {
+  const mins = Math.max(1, Math.ceil(retryAfterSeconds / 60));
+  c.header("Retry-After", String(retryAfterSeconds));
+  return apiError(
+    c,
+    429,
+    "RATE_LIMITED",
+    `Too many tries. Wait ${mins} minute${mins === 1 ? "" : "s"} and try ${what} again.`,
+    { retryAfterSeconds },
+  );
+}
+
+// ---------- coach-written field merge ----------
+// Fields only Derek (Coach endpoints) or the server itself writes.
+// A client PUT never gets the last word on these, even from a legacy
+// client that sends no version: the stored value wins, arrays merge
+// by id. This is defense in depth behind the version check.
+function mergeCoachFields(
+  incoming: Record<string, unknown>,
+  stored: Record<string, unknown> | null,
+): void {
+  if (!stored) return;
+  const pin = (field: string) => {
+    if (field in stored) incoming[field] = stored[field];
+    else delete incoming[field];
+  };
+  pin("phase5Approved");
+  pin("calorieCalcEnabled");
+  pin("cesSheet");
+  pin("balanceBaseline");
+  pin("assessmentReviewedAt");
+  // Assessment status: a client may submit/resubmit (pending) or
+  // retake (back to pending), but may never approve itself.
+  if (incoming.assessmentStatus === "approved" && stored.assessmentStatus !== "approved") {
+    if (stored.assessmentStatus === "pending" || stored.assessmentStatus === "not-yet") {
+      incoming.assessmentStatus = stored.assessmentStatus;
+    } else if (incoming.assessmentDone === true) {
+      incoming.assessmentStatus = "pending";
+    } else {
+      delete incoming.assessmentStatus;
+    }
+  } else if (
+    stored.assessmentStatus === "approved" &&
+    incoming.assessmentStatus !== "pending"
+  ) {
+    incoming.assessmentStatus = "approved";
+  } else if (
+    (stored.assessmentStatus === "pending" || stored.assessmentStatus === "not-yet") &&
+    incoming.assessmentStatus !== "pending"
+  ) {
+    // Dropping the status must not turn a pending assessment into a
+    // legacy no-status doc, which counts as approved.
+    incoming.assessmentStatus = stored.assessmentStatus;
+  }
+  // Phase: Coach retest approval raises it; the client week-13
+  // cycle-back only lowers it. Cap the client at the stored value.
+  const storedPhase = typeof stored.phaseOverride === "number" ? stored.phaseOverride : null;
+  const incomingPhase = typeof incoming.phaseOverride === "number" ? incoming.phaseOverride : null;
+  if (incomingPhase !== null && incomingPhase > Math.max(storedPhase ?? 0, 1)) {
+    incoming.phaseOverride = storedPhase;
+  }
+  // Corrective steps only move forward (Coach retest approval).
+  const storedCes = (stored.cesStep && typeof stored.cesStep === "object" ? stored.cesStep : {}) as Record<string, unknown>;
+  const incomingCes = (incoming.cesStep && typeof incoming.cesStep === "object" ? incoming.cesStep : {}) as Record<string, unknown>;
+  for (const [k, v] of Object.entries(storedCes)) {
+    if (typeof v === "number" && (typeof incomingCes[k] !== "number" || (incomingCes[k] as number) < v)) {
+      incomingCes[k] = v;
+    }
+  }
+  if (Object.keys(incomingCes).length > 0) incoming.cesStep = incomingCes;
+  // XP and badges never go backwards (a Coach retest approval adds
+  // both; a stale client save must not erase them).
+  if (typeof stored.xp === "number" && (typeof incoming.xp !== "number" || incoming.xp < stored.xp)) {
+    incoming.xp = stored.xp;
+  }
+  const unionStrings = (field: string) => {
+    const a = Array.isArray(incoming[field]) ? (incoming[field] as unknown[]) : [];
+    const b = Array.isArray(stored[field]) ? (stored[field] as unknown[]) : [];
+    if (b.length === 0) return;
+    const seen = new Set(a.map(String));
+    incoming[field] = [...a, ...b.filter((x) => !seen.has(String(x)))];
+  };
+  unionStrings("badges");
+  unionStrings("armorEarned");
+  unionStrings("rarityEarned");
+  // Messages: Coach reply / call confirmation pinned by message id;
+  // a stored message missing from the incoming doc is restored.
+  const mergeById = (
+    field: string,
+    pinFields: string[],
+    orFields: string[] = [],
+  ) => {
+    const storedList = Array.isArray(stored[field]) ? (stored[field] as Array<Record<string, unknown>>) : [];
+    if (storedList.length === 0) return;
+    const incomingList = Array.isArray(incoming[field]) ? (incoming[field] as Array<Record<string, unknown>>) : [];
+    const byId = new Map<string, Record<string, unknown>>();
+    for (const e of incomingList) {
+      if (e && typeof e === "object" && e.id != null) byId.set(String(e.id), e);
+    }
+    for (const se of storedList) {
+      if (!se || typeof se !== "object" || se.id == null) continue;
+      const ie = byId.get(String(se.id));
+      if (!ie) {
+        incomingList.push(se);
+        continue;
+      }
+      for (const f of pinFields) {
+        if (f in se) ie[f] = se[f];
+        else if (f === "coachReply" || f === "repliedAt") {
+          // No stored reply: an incoming reply is client-forged.
+          delete ie[f];
+        }
+      }
+      for (const f of orFields) {
+        if (se[f] === true) ie[f] = true;
+      }
+    }
+    incoming[field] = incomingList;
+  };
+  mergeById("messages", ["coachReply", "repliedAt", "callStatus", "callTime"]);
+  // A brand-new incoming message cannot arrive with a Coach reply or
+  // a confirmed call already attached.
+  {
+    const storedIds = new Set(
+      (Array.isArray(stored.messages) ? (stored.messages as Array<Record<string, unknown>>) : [])
+        .map((m) => String(m?.id)),
+    );
+    const list = Array.isArray(incoming.messages) ? (incoming.messages as Array<Record<string, unknown>>) : [];
+    for (const m of list) {
+      if (!m || typeof m !== "object" || storedIds.has(String(m.id))) continue;
+      delete m.coachReply;
+      delete m.repliedAt;
+      if (m.callStatus === "confirmed") {
+        delete m.callStatus;
+        delete m.callTime;
+      }
+    }
+  }
+  // Nudges are Coach-written; the client only marks them read. An
+  // incoming nudge Derek never sent is dropped.
+  mergeById("nudges", ["text", "date", "createdAt"], ["read"]);
+  {
+    const storedIds = new Set(
+      (Array.isArray(stored.nudges) ? (stored.nudges as Array<Record<string, unknown>>) : [])
+        .map((n) => String(n?.id)),
+    );
+    if (Array.isArray(incoming.nudges)) {
+      incoming.nudges = (incoming.nudges as Array<Record<string, unknown>>).filter(
+        (n) => n && typeof n === "object" && storedIds.has(String(n.id)),
+      );
+    }
+  }
+  // Upload metadata is server-written; never let a stale save drop
+  // it, and never accept metadata for an upload that never happened.
+  mergeById("assessmentVideos", ["key", "label", "date", "week", "sizeBytes", "contentType"]);
+  mergeById("progressPhotos", ["key", "date", "note", "sizeBytes", "contentType"]);
+  for (const field of ["assessmentVideos", "progressPhotos"] as const) {
+    const storedIds = new Set(
+      (Array.isArray(stored[field]) ? (stored[field] as Array<Record<string, unknown>>) : [])
+        .map((v) => String(v?.id)),
+    );
+    if (Array.isArray(incoming[field])) {
+      incoming[field] = (incoming[field] as Array<Record<string, unknown>>).filter(
+        (v) => v && typeof v === "object" && storedIds.has(String(v.id)),
+      );
+    }
+  }
+  // Retests: review outcome pinned by id (fallback week+date); a
+  // client-claimed approval with no stored review is downgraded.
+  const storedRetests = Array.isArray(stored.retests) ? (stored.retests as Array<Record<string, unknown>>) : [];
+  const incomingRetests = Array.isArray(incoming.retests) ? (incoming.retests as Array<Record<string, unknown>>) : [];
+  const retestKey = (r: Record<string, unknown>) =>
+    r.id != null ? `id:${String(r.id)}` : `w:${String(r.week)}:${String(r.date ?? "")}`;
+  const storedByKey = new Map(storedRetests.filter((r) => r && typeof r === "object").map((r) => [retestKey(r), r]));
+  for (const ir of incomingRetests) {
+    if (!ir || typeof ir !== "object") continue;
+    const sr = storedByKey.get(retestKey(ir));
+    if (sr && (sr.status === "approved" || sr.status === "not-yet")) {
+      ir.status = sr.status;
+      if ("reviewedAt" in sr) ir.reviewedAt = sr.reviewedAt;
+    } else if (ir.status === "approved" || ir.status === "not-yet") {
+      ir.status = "pending";
+      delete ir.reviewedAt;
+    }
+  }
+  const incomingKeys = new Set(incomingRetests.filter((r) => r && typeof r === "object").map(retestKey));
+  for (const sr of storedRetests) {
+    if (sr && typeof sr === "object" && (sr.status === "approved" || sr.status === "not-yet") && !incomingKeys.has(retestKey(sr))) {
+      incomingRetests.push(sr);
+    }
+  }
+  if (incomingRetests.length > 0 || storedRetests.length > 0) incoming.retests = incomingRetests;
+  // Trial start: once stored it never moves; a future-dated start
+  // (clock tampering to stretch the trial) is clamped to now.
+  if (typeof stored.trialStartedAt === "string" && stored.trialStartedAt) {
+    incoming.trialStartedAt = stored.trialStartedAt;
+  } else if (typeof incoming.trialStartedAt === "string" && incoming.trialStartedAt) {
+    const t = new Date(incoming.trialStartedAt).getTime();
+    if (!Number.isFinite(t) || t > Date.now() + 5 * 60 * 1000) {
+      incoming.trialStartedAt = new Date().toISOString();
+    }
+  }
+}
+
+// Beta entitlement fields are server-written (redeem endpoint).
+// Returns true when the incoming doc claims beta the stored doc does
+// not have, so the caller can check the redemption record before
+// honoring it. Expired beta is forced off here and on profile load,
+// so access really ends on the expiry date, not just at redeem.
+function pinBetaFields(
+  incoming: Record<string, unknown>,
+  stored: Record<string, unknown> | null,
+): boolean {
+  const storedRedeemed = stored?.betaRedeemed === true;
+  const expires = typeof stored?.betaExpiresAt === "string" ? stored.betaExpiresAt.slice(0, 10) : "";
+  if (storedRedeemed && expires && expires < todayDateString()) {
+    incoming.betaRedeemed = false;
+    incoming.betaExpired = true;
+    incoming.betaExpiresAt = stored?.betaExpiresAt;
+    if (stored && "betaRedeemedAt" in stored) incoming.betaRedeemedAt = stored.betaRedeemedAt;
+    return false;
+  }
+  if (storedRedeemed) {
+    incoming.betaRedeemed = true;
+    if (stored && "betaExpiresAt" in stored) incoming.betaExpiresAt = stored.betaExpiresAt;
+    if (stored && "betaRedeemedAt" in stored) incoming.betaRedeemedAt = stored.betaRedeemedAt;
+    delete incoming.betaExpired;
+    return false;
+  }
+  if (incoming.betaRedeemed === true) return true;
+  incoming.betaRedeemed = false;
+  delete incoming.betaExpiresAt;
+  delete incoming.betaRedeemedAt;
+  return false;
+}
+
+// ---------- beta code (env + table, never source) ----------
+
+type BetaRow = { code: string; uses: number; maxUses: number; expiresAt: string };
+
+function betaExpiryString(value: unknown): string {
+  if (typeof value === "string") return value.slice(0, 10);
+  const d = new Date(value as string);
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+}
+
+async function currentBetaRow(db: Sql): Promise<BetaRow | null> {
+  const rows = (await db`SELECT code, uses, max_uses AS "maxUses", expires_at AS "expiresAt"
+    FROM beta_codes ORDER BY updated_at DESC, created_at DESC LIMIT 1`) as unknown as BetaRow[];
+  return rows[0] ?? null;
+}
+
+// Install/rotate the env beta code. The env fingerprint (hash of
+// code+uses+expiry last applied) lives in settings: unchanged env
+// never reverts a Coach-UI change; changed env retires every other
+// code row so the old code stops working immediately.
+async function syncBetaFromEnv(c: AppContext, db: Sql): Promise<void> {
+  const envCode = (c.env.BETA_CODE ?? "").trim().toUpperCase();
+  if (!envCode) return;
+  const envUses = parseMaxUses(c.env.BETA_USES, 25);
+  const envExpires = (c.env.BETA_EXPIRES ?? "").trim() || "2027-02-19";
+  const fingerprint = await hashToken(`${envCode}|${envUses}|${envExpires}`);
+  const rows = (await db`SELECT value FROM settings WHERE key = 'beta_env_fingerprint'`) as unknown as Array<{ value: string }>;
+  if (rows[0]?.value === fingerprint) return;
+  await db`DELETE FROM beta_codes WHERE code <> ${envCode}`;
+  await db`INSERT INTO beta_codes (code, max_uses, uses, expires_at)
+    VALUES (${envCode}, ${envUses}, 0, ${envExpires})
+    ON CONFLICT (code) DO UPDATE SET max_uses = EXCLUDED.max_uses,
+      expires_at = EXCLUDED.expires_at, updated_at = now()`;
+  await db`INSERT INTO settings (key, value) VALUES ('beta_env_fingerprint', ${fingerprint})
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
+}
+
+
 // ---------- health ----------
 
-app.get("/api/health", (c) => c.json({ ok: true }));
+app.get("/api/health", async (c) => {
+  const db = getDb(c);
+  let dbOk = false;
+  if (db) {
+    try {
+      await db`SELECT 1`;
+      dbOk = true;
+    } catch {
+      dbOk = false;
+    }
+  }
+  return c.json({ ok: true, db: dbOk, uploads: !!c.env.VIDEOS });
+});
+
+// Upload availability, so the client can hide upload invites instead
+// of offering a picker that will fail. Boolean only, no secrets.
+app.get("/api/uploads/status", (c) => c.json({ available: !!c.env.VIDEOS }));
 
 // ---------- auth ----------
 
@@ -325,6 +785,10 @@ app.post("/api/auth/signup", async (c) => {
   if (!db) {
     return dbMissing(c);
   }
+  const signupKey = await rateKey("signup-ip", clientIp(c));
+  const signupLock = await rateLockRemaining(db, signupKey);
+  if (signupLock > 0) return rateLimited(c, signupLock, "signing up");
+  await recordRateFailure(db, signupKey, { limit: 10, windowSeconds: 3600, lockSeconds: 3600 });
   const existing = (await db`SELECT id FROM users WHERE email = ${email}`) as unknown as Array<{
     id: string;
   }>;
@@ -375,6 +839,11 @@ app.post("/api/auth/login", async (c) => {
   if (!db) {
     return dbMissing(c);
   }
+  const ip = clientIp(c);
+  const loginKey = await rateKey("login", `${ip}|${email}`);
+  const loginIpKey = await rateKey("login-ip", ip);
+  const loginLock = Math.max(await rateLockRemaining(db, loginKey), await rateLockRemaining(db, loginIpKey));
+  if (loginLock > 0) return rateLimited(c, loginLock, "signing in");
   const rows = (await db`SELECT id, email, password_hash AS "passwordHash", display_name AS "displayName"
     FROM users WHERE email = ${email}`) as unknown as Array<{
     id: string;
@@ -384,8 +853,11 @@ app.post("/api/auth/login", async (c) => {
   }>;
   const user = rows[0];
   if (!user || !(await verifyPassword(password, user.passwordHash))) {
-    return c.json({ error: "Email or password is not correct." }, 401);
+    await recordRateFailure(db, loginKey, { limit: 10, windowSeconds: 900, lockSeconds: 900, escalate: true });
+    await recordRateFailure(db, loginIpKey, { limit: 50, windowSeconds: 900, lockSeconds: 900, escalate: true });
+    return apiError(c, 401, "INVALID_CREDENTIALS", "Email or password is not correct.");
   }
+  await clearRateLimit(db, loginKey);
   const sessionId = await createSession(db, user.id);
   setCookie(
     c,
@@ -401,10 +873,26 @@ app.post("/api/auth/login", async (c) => {
 app.post("/api/auth/logout", async (c) => {
   const db = getDb(c);
   const sessionId = getCookie(c, SESSION_COOKIE);
-  if (db && sessionId) {
-    await db`DELETE FROM sessions WHERE id = ${sessionId}`;
+  const coachSessionId = getCookie(c, COACH_COOKIE);
+  let confirmed = false;
+  if (db) {
+    try {
+      if (sessionId) await db`DELETE FROM sessions WHERE id = ${sessionId}`;
+      // Signing out on a shared device must not leave a live Coach
+      // session behind for the next person.
+      if (coachSessionId) await db`DELETE FROM coach_sessions WHERE id = ${coachSessionId}`;
+      confirmed = true;
+    } catch (e) {
+      console.error("logout session delete failed", e);
+    }
   }
   deleteCookie(c, SESSION_COOKIE, { path: "/" });
+  deleteCookie(c, COACH_COOKIE, { path: "/" });
+  if (!confirmed) {
+    // Cookies are cleared either way, but do not claim the server
+    // session is gone when it could not be deleted.
+    return apiError(c, 503, "LOGOUT_NOT_CONFIRMED", "Signed out on this device, but the server could not confirm it. If this is a shared device, close the browser tab.");
+  }
   return c.json({ ok: true });
 });
 
@@ -415,7 +903,7 @@ app.get("/api/auth/me", async (c) => {
   }
   const user = await requireSession(c, db);
   if (!user) {
-    return c.json({ error: "You are not signed in." }, 401);
+    return sessionExpired(c);
   }
   return c.json({
     user: { id: user.id, email: user.email, displayName: user.displayName },
@@ -430,8 +918,12 @@ app.post("/api/auth/forgot", async (c) => {
       : "";
   const db = getDb(c);
   // Always return the same generic message, so a request never reveals
-  // whether an email address has an account.
+  // whether an email address has an account. Rate-limited requests
+  // get the same generic answer and simply create no token.
   if (db && isValidEmail(email)) {
+    const forgotKey = await rateKey("forgot", `${clientIp(c)}|${email}`);
+    if ((await rateLockRemaining(db, forgotKey)) > 0) return c.json({ ok: true });
+    await recordRateFailure(db, forgotKey, { limit: 5, windowSeconds: 3600, lockSeconds: 3600 });
     const rows = (await db`SELECT id FROM users WHERE email = ${email}`) as unknown as Array<{
       id: string;
     }>;
@@ -468,6 +960,9 @@ app.post("/api/auth/reset", async (c) => {
   if (!db) {
     return dbMissing(c);
   }
+  const resetKey = await rateKey("reset-ip", clientIp(c));
+  const resetLock = await rateLockRemaining(db, resetKey);
+  if (resetLock > 0) return rateLimited(c, resetLock, "resetting your password");
   const tokenHash = await hashToken(token);
   const rows = (await db`SELECT id, user_id AS "userId" FROM password_resets
     WHERE token_hash = ${tokenHash} AND used_at IS NULL AND expires_at > now()
@@ -477,11 +972,10 @@ app.post("/api/auth/reset", async (c) => {
   }>;
   const reset = rows[0];
   if (!reset) {
-    return c.json(
-      { error: "This reset link is not valid or has expired." },
-      400,
-    );
+    await recordRateFailure(db, resetKey, { limit: 10, windowSeconds: 3600, lockSeconds: 3600, escalate: true });
+    return apiError(c, 400, "RESET_INVALID", "This reset link is not valid or has expired.");
   }
+  await clearRateLimit(db, resetKey);
   const passwordHash = await hashPassword(newPassword);
   await db`UPDATE users SET password_hash = ${passwordHash}, updated_at = now() WHERE id = ${reset.userId}`;
   await db`UPDATE password_resets SET used_at = now() WHERE id = ${reset.id}`;
@@ -496,7 +990,7 @@ app.delete("/api/auth/account", async (c) => {
   }
   const user = await requireSession(c, db);
   if (!user) {
-    return c.json({ error: "You are not signed in." }, 401);
+    return sessionExpired(c);
   }
   await db`DELETE FROM users WHERE id = ${user.id}`;
   deleteCookie(c, SESSION_COOKIE, { path: "/" });
@@ -512,33 +1006,81 @@ app.get("/api/profile", async (c) => {
   }
   const user = await requireSession(c, db);
   if (!user) {
-    return c.json({ error: "You are not signed in." }, 401);
+    return sessionExpired(c);
   }
   const doc = await getProfileDoc(db, user.id);
-  return c.json({ data: doc ?? {} });
+  if (!doc) return c.json({ data: {}, version: 0 });
+  // Beta expiry is enforced on load, not only at redeem: once the
+  // expiry date passes, beta access turns off server-side and stays
+  // off (pinBetaFields blocks a client save from resurrecting it).
+  if (doc.betaRedeemed === true) {
+    let expires = typeof doc.betaExpiresAt === "string" ? doc.betaExpiresAt.slice(0, 10) : "";
+    const expiryWasMissing = !expires;
+    if (!expires) {
+      // Legacy redeem from before expiry was stored on the profile:
+      // backfill from the redemption record's code, else the current
+      // code. If neither exists, leave access as-is rather than
+      // locking a tester out on a guess.
+      try {
+        await ensureAuxTables(db);
+        const rows = (await db`SELECT b.expires_at AS "expiresAt" FROM beta_redemptions r
+          JOIN beta_codes b ON b.code = r.code WHERE r.user_id = ${user.id}`) as unknown as Array<{ expiresAt: string }>;
+        expires = betaExpiryString(rows[0]?.expiresAt);
+        if (!expires) {
+          const current = await currentBetaRow(db);
+          expires = current ? betaExpiryString(current.expiresAt) : "";
+        }
+      } catch (e) {
+        console.error("beta expiry backfill failed", e);
+      }
+      if (expires) doc.betaExpiresAt = expires;
+    }
+    if (expires && expires < todayDateString()) {
+      doc.betaRedeemed = false;
+      doc.betaExpired = true;
+      const version = await saveProfileDoc(db, user.id, doc);
+      return c.json({ data: doc, version });
+    }
+    if (expires && expiryWasMissing) {
+      // Persist the backfilled expiry once so later loads skip lookup.
+      const version = await saveProfileDoc(db, user.id, doc);
+      return c.json({ data: doc, version });
+    }
+  }
+  return c.json({ data: doc, version: profileVersion(doc) });
 });
 
 app.put("/api/profile", async (c) => {
   const body = await readJson(c);
   if (!body) {
-    return c.json({ error: "Profile must be an object." }, 400);
+    return apiError(c, 400, "PROFILE_INVALID", "Profile must be an object.");
   }
-  // Client sends { data: profile }. Store the profile itself, not the wrapper.
+  // Client sends { data: profile, version }. Store the profile
+  // itself, not the wrapper. `version` is the serverVersion the
+  // client loaded (envelope only; a serverVersion inside the doc is
+  // server-owned and ignored for the check, so older clients that
+  // echo the doc back unchanged still save). No version = legacy
+  // client: accepted, but Coach-written fields are merged from the
+  // stored doc so it still cannot clobber a reply or approval.
   const profile =
     body.data && typeof body.data === 'object' && !Array.isArray(body.data)
       ? (body.data as Record<string, unknown>)
       : body;
-  const text = JSON.stringify(profile);
-  if (text.length > PROFILE_MAX_BYTES) {
-    return c.json({ error: "Profile is too large." }, 400);
-  }
+  const expectedVersion =
+    typeof body.version === "number" && Number.isFinite(body.version) && body.version >= 0
+      ? Math.floor(body.version)
+      : null;
   const db = getDb(c);
   if (!db) {
     return dbMissing(c);
   }
   const user = await requireSession(c, db);
   if (!user) {
-    return c.json({ error: "You are not signed in." }, 401);
+    return sessionExpired(c);
+  }
+  const byteLength = (text: string) => new TextEncoder().encode(text).length;
+  if (byteLength(JSON.stringify(profile)) > PROFILE_MAX_BYTES) {
+    return apiError(c, 413, "PROFILE_TOO_LARGE", "Your profile is too large to save online, so this change was not saved. Tell Derek so he can trim old entries with you.");
   }
   // Safety net: never let a fresh default profile overwrite a profile
   // that already has progress. This happened live three times: a failed
@@ -559,11 +1101,53 @@ app.put("/api/profile", async (c) => {
     return false;
   };
   const existing = await getProfileDoc(db, user.id);
+  const storedVersion = profileVersion(existing);
+  if (expectedVersion !== null && expectedVersion !== storedVersion) {
+    // Stale tab/device, or Derek wrote to this profile (reply,
+    // approval, nudge) after the client loaded. Nothing is written.
+    // The current doc + version ride along so the client can merge
+    // its pending change onto fresh data and retry once.
+    return apiError(c, 409, "PROFILE_STALE", "Your profile changed since this screen loaded, so this save was held to protect the newer copy. Reload and try again.", {
+      version: storedVersion,
+      data: existing ?? {},
+    });
+  }
   if (hasProgress(existing) && !hasProgress(profile)) {
-    return c.json(
-      { error: "Your saved progress was kept. The empty profile was not written over it. Reload the page and try again." },
-      409,
-    );
+    return apiError(c, 409, "EMPTY_PROFILE_GUARD", "Your saved progress was kept. The empty profile was not written over it. Reload the page and try again.", {
+      version: storedVersion,
+      data: existing ?? {},
+    });
+  }
+  // Coach/server-written fields always come from the stored doc.
+  mergeCoachFields(profile, existing);
+  const claimsBeta = pinBetaFields(profile, existing);
+  if (claimsBeta) {
+    // Client claims beta the stored doc does not have: honor it only
+    // with a real redemption record (redeem endpoint writes both).
+    let honored = false;
+    try {
+      await ensureAuxTables(db);
+      const rows = (await db`SELECT r.redeemed_at AS "redeemedAt", b.expires_at AS "expiresAt"
+        FROM beta_redemptions r LEFT JOIN beta_codes b ON b.code = r.code
+        WHERE r.user_id = ${user.id}`) as unknown as Array<{ redeemedAt: string; expiresAt: string | null }>;
+      if (rows[0]) {
+        const expires = betaExpiryString(rows[0].expiresAt);
+        if (!expires || expires >= todayDateString()) {
+          profile.betaRedeemed = true;
+          if (expires) profile.betaExpiresAt = expires;
+          profile.betaRedeemedAt = new Date(rows[0].redeemedAt).toISOString();
+          delete profile.betaExpired;
+          honored = true;
+        }
+      }
+    } catch (e) {
+      console.error("beta claim check failed", e);
+    }
+    if (!honored) {
+      profile.betaRedeemed = false;
+      delete profile.betaExpiresAt;
+      delete profile.betaRedeemedAt;
+    }
   }
   // Server-side assessment gate (Dec 17, 2026). The client already
   // locks workouts until Derek approves the first assessment, but
@@ -720,16 +1304,32 @@ app.put("/api/profile", async (c) => {
       delete guardian.wing;
     }
   }
+  const nextVersion = storedVersion + 1;
+  profile.serverVersion = nextVersion;
   const finalText = JSON.stringify(profile);
-  if (finalText.length > PROFILE_MAX_BYTES) {
-    return c.json({ error: "Profile is too large." }, 400);
+  if (byteLength(finalText) > PROFILE_MAX_BYTES) {
+    return apiError(c, 413, "PROFILE_TOO_LARGE", "Your profile is too large to save online, so this change was not saved. Tell Derek so he can trim old entries with you.");
   }
-  const rows = (await db`INSERT INTO profiles (user_id, data) VALUES (${user.id}, ${finalText}::jsonb)
-    ON CONFLICT (user_id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()
-    RETURNING updated_at AS "updatedAt"`) as unknown as Array<{
+  // Conditional update: if a Coach write landed between our read and
+  // this write, the stored version moved and this save must not win.
+  const rows = (expectedVersion !== null
+    ? await db`INSERT INTO profiles (user_id, data) VALUES (${user.id}, ${finalText}::jsonb)
+        ON CONFLICT (user_id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()
+        WHERE COALESCE((profiles.data->>'serverVersion')::bigint, 0) = ${expectedVersion}
+        RETURNING updated_at AS "updatedAt"`
+    : await db`INSERT INTO profiles (user_id, data) VALUES (${user.id}, ${finalText}::jsonb)
+        ON CONFLICT (user_id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()
+        RETURNING updated_at AS "updatedAt"`) as unknown as Array<{
     updatedAt: string;
   }>;
-  return c.json({ ok: true, updatedAt: rows[0]?.updatedAt ?? null });
+  if (rows.length === 0) {
+    const fresh = await getProfileDoc(db, user.id);
+    return apiError(c, 409, "PROFILE_STALE", "Your profile changed since this screen loaded, so this save was held to protect the newer copy. Reload and try again.", {
+      version: profileVersion(fresh),
+      data: fresh ?? {},
+    });
+  }
+  return c.json({ ok: true, version: nextVersion, updatedAt: rows[0]?.updatedAt ?? null });
 });
 
 // ---------- community board (opt-in, anonymous) ----------
@@ -749,7 +1349,7 @@ app.get("/api/community/leaderboard", async (c) => {
   }
   const user = await requireSession(c, db);
   if (!user) {
-    return c.json({ error: "You are not signed in." }, 401);
+    return sessionExpired(c);
   }
   const now = new Date();
   const monthKey = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
@@ -908,15 +1508,12 @@ app.post("/api/assessment/video", async (c) => {
   }
   const user = await requireSession(c, db);
   if (!user) {
-    return c.json({ error: "You are not signed in." }, 401);
+    return sessionExpired(c);
   }
   const bucket = c.env.VIDEOS;
   if (!bucket) {
     return c.json(
-      {
-        error:
-          "Video storage is not set up yet. Derek needs to enable R2 in Cloudflare and create the active-life-quest-videos bucket, then redeploy. You can still finish the assessment without a video.",
-      },
+      { error: "Video uploads are not available yet, so nothing was uploaded. You can still finish the assessment without a video.", code: "UPLOAD_UNAVAILABLE" },
       503,
     );
   }
@@ -955,10 +1552,7 @@ app.post("/api/assessment/video", async (c) => {
     });
   } catch {
     return c.json(
-      {
-        error:
-          "The video could not be saved. Video storage may not be set up yet. You can still finish the assessment without a video.",
-      },
+      { error: "That video could not be saved, so nothing was uploaded. You can still finish the assessment without a video.", code: "UPLOAD_UNAVAILABLE" },
       503,
     );
   }
@@ -990,7 +1584,7 @@ app.get("/api/coach/videos/:userId/:key", async (c) => {
     return dbMissing(c);
   }
   if (!(await hasCoachSession(c, db))) {
-    return c.json({ error: "Coach sign-in is required." }, 401);
+    return coachSessionExpired(c);
   }
   const userId = c.req.param("userId");
   const fileName = c.req.param("key");
@@ -1000,7 +1594,7 @@ app.get("/api/coach/videos/:userId/:key", async (c) => {
   }
   const bucket = c.env.VIDEOS;
   if (!bucket) {
-    return c.json({ error: "Video storage is not set up yet." }, 503);
+    return apiError(c, 503, "UPLOAD_UNAVAILABLE", "Video uploads are not available yet.");
   }
   const obj = await bucket.get(key);
   if (!obj) {
@@ -1022,7 +1616,7 @@ app.delete("/api/coach/videos/:userId/:key", async (c) => {
     return dbMissing(c);
   }
   if (!(await hasCoachSession(c, db))) {
-    return c.json({ error: "Coach sign-in is required." }, 401);
+    return coachSessionExpired(c);
   }
   const userId = c.req.param("userId");
   const fileName = c.req.param("key");
@@ -1045,7 +1639,7 @@ app.delete("/api/coach/videos/:userId/:key", async (c) => {
     );
     await saveProfileDoc(db, userId, doc);
   }
-  return c.json({ ok: true });
+  return c.json({ ok: true, storageAvailable: !!bucket });
 });
 
 // ---------- check-in / message videos ----------
@@ -1075,15 +1669,12 @@ app.post("/api/checkin/video", async (c) => {
   }
   const user = await requireSession(c, db);
   if (!user) {
-    return c.json({ error: "You are not signed in." }, 401);
+    return sessionExpired(c);
   }
   const bucket = c.env.VIDEOS;
   if (!bucket) {
     return c.json(
-      {
-        error:
-          "Video storage is not set up yet. Derek needs to enable R2 in Cloudflare and create the active-life-quest-videos bucket, then redeploy. You can still send the check-in or message without a video.",
-      },
+      { error: "Video uploads are not available yet, so nothing was uploaded. You can still send the check-in or message without a video.", code: "UPLOAD_UNAVAILABLE" },
       503,
     );
   }
@@ -1122,10 +1713,7 @@ app.post("/api/checkin/video", async (c) => {
     });
   } catch {
     return c.json(
-      {
-        error:
-          "The video could not be saved. Video storage may not be set up yet. You can still send the check-in or message without a video.",
-      },
+      { error: "That video could not be saved, so nothing was uploaded. You can still send the check-in or message without a video.", code: "UPLOAD_UNAVAILABLE" },
       503,
     );
   }
@@ -1148,7 +1736,7 @@ app.get("/api/coach/checkin-videos/:userId/:key", async (c) => {
     return dbMissing(c);
   }
   if (!(await hasCoachSession(c, db))) {
-    return c.json({ error: "Coach sign-in is required." }, 401);
+    return coachSessionExpired(c);
   }
   const userId = c.req.param("userId");
   const fileName = c.req.param("key");
@@ -1158,7 +1746,7 @@ app.get("/api/coach/checkin-videos/:userId/:key", async (c) => {
   }
   const bucket = c.env.VIDEOS;
   if (!bucket) {
-    return c.json({ error: "Video storage is not set up yet." }, 503);
+    return apiError(c, 503, "UPLOAD_UNAVAILABLE", "Video uploads are not available yet.");
   }
   const obj = await bucket.get(key);
   if (!obj) {
@@ -1181,7 +1769,7 @@ app.delete("/api/coach/checkin-videos/:userId/:key", async (c) => {
     return dbMissing(c);
   }
   if (!(await hasCoachSession(c, db))) {
-    return c.json({ error: "Coach sign-in is required." }, 401);
+    return coachSessionExpired(c);
   }
   const userId = c.req.param("userId");
   const fileName = c.req.param("key");
@@ -1206,7 +1794,7 @@ app.delete("/api/coach/checkin-videos/:userId/:key", async (c) => {
     doc.messages = strip(doc.messages as Array<Record<string, unknown>> | undefined) as typeof doc.messages;
     await saveProfileDoc(db, userId, doc);
   }
-  return c.json({ ok: true });
+  return c.json({ ok: true, storageAvailable: !!bucket });
 });
 
 // ---------- progress photos ----------
@@ -1238,15 +1826,12 @@ app.post("/api/progress/photo", async (c) => {
   }
   const user = await requireSession(c, db);
   if (!user) {
-    return c.json({ error: "You are not signed in." }, 401);
+    return sessionExpired(c);
   }
   const bucket = c.env.VIDEOS;
   if (!bucket) {
     return c.json(
-      {
-        error:
-          "Photo storage is not set up yet. Derek needs to enable R2 in Cloudflare and create the active-life-quest-videos bucket, then redeploy. You can still track progress without a photo.",
-      },
+      { error: "Photo uploads are not available yet, so nothing was uploaded. You can still track progress without a photo.", code: "UPLOAD_UNAVAILABLE" },
       503,
     );
   }
@@ -1277,7 +1862,7 @@ app.post("/api/progress/photo", async (c) => {
       httpMetadata: { contentType: file.type || "image/jpeg" },
     });
   } catch {
-    return c.json({ error: "The photo could not be saved. Photo storage may not be set up yet." }, 503);
+    return apiError(c, 503, "UPLOAD_UNAVAILABLE", "That photo could not be saved, so nothing was uploaded.");
   }
   const doc = await getProfileDoc(db, user.id);
   if (!doc) {
@@ -1305,7 +1890,7 @@ app.get("/api/coach/photos/:userId/:key", async (c) => {
     return dbMissing(c);
   }
   if (!(await hasCoachSession(c, db))) {
-    return c.json({ error: "Coach sign-in is required." }, 401);
+    return coachSessionExpired(c);
   }
   const userId = c.req.param("userId");
   const fileName = c.req.param("key");
@@ -1315,7 +1900,7 @@ app.get("/api/coach/photos/:userId/:key", async (c) => {
   }
   const bucket = c.env.VIDEOS;
   if (!bucket) {
-    return c.json({ error: "Photo storage is not set up yet." }, 503);
+    return apiError(c, 503, "UPLOAD_UNAVAILABLE", "Photo uploads are not available yet.");
   }
   const obj = await bucket.get(key);
   if (!obj) {
@@ -1336,7 +1921,7 @@ app.delete("/api/coach/photos/:userId/:key", async (c) => {
     return dbMissing(c);
   }
   if (!(await hasCoachSession(c, db))) {
-    return c.json({ error: "Coach sign-in is required." }, 401);
+    return coachSessionExpired(c);
   }
   const userId = c.req.param("userId");
   const fileName = c.req.param("key");
@@ -1356,10 +1941,17 @@ app.delete("/api/coach/photos/:userId/:key", async (c) => {
     );
     await saveProfileDoc(db, userId, doc);
   }
-  return c.json({ ok: true });
+  return c.json({ ok: true, storageAvailable: !!bucket });
 });
 
 // ---------- beta ----------
+// The code value exists only in Cloudflare env (BETA_CODE) and the
+// beta_codes table. Redeem records WHO redeemed (beta_redemptions,
+// one row per user), so the same account can never burn a second
+// use, and writes the entitlement onto the profile server-side
+// (betaRedeemed / betaRedeemedAt / betaExpiresAt) where client saves
+// cannot forge or resurrect it. Expiry is enforced here and again
+// on every profile load.
 
 app.post("/api/beta/redeem", async (c) => {
   const body = await readJson(c);
@@ -1368,7 +1960,7 @@ app.post("/api/beta/redeem", async (c) => {
       ? body.code.trim().toUpperCase()
       : "";
   if (!code) {
-    return c.json({ error: "Enter a beta code." }, 400);
+    return apiError(c, 400, "BETA_CODE_REQUIRED", "Enter a beta code.");
   }
   const db = getDb(c);
   if (!db) {
@@ -1376,57 +1968,99 @@ app.post("/api/beta/redeem", async (c) => {
   }
   const user = await requireSession(c, db);
   if (!user) {
-    return c.json({ error: "You are not signed in." }, 401);
+    return sessionExpired(c);
   }
-  // Seed the configured beta code the first time the table is empty.
-  const countRows = (await db`SELECT count(*)::int AS count FROM beta_codes`) as unknown as Array<{
-    count: number;
-  }>;
-  if (countRows[0]?.count === 0 && c.env.BETA_CODE) {
-    const seedCode = c.env.BETA_CODE.trim().toUpperCase();
-    const seedMax = parseMaxUses(c.env.BETA_USES, 25);
-    const seedExpires = c.env.BETA_EXPIRES ?? "2027-02-19";
-    await db`INSERT INTO beta_codes (code, max_uses, uses, expires_at)
-      VALUES (${seedCode}, ${seedMax}, 0, ${seedExpires})
-      ON CONFLICT (code) DO NOTHING`;
+  await ensureAuxTables(db);
+  const betaKey = await rateKey("beta", `${clientIp(c)}|${user.id}`);
+  const betaLock = await rateLockRemaining(db, betaKey);
+  if (betaLock > 0) return rateLimited(c, betaLock, "entering a code");
+  const fail = async (codeTag: string, message: string) => {
+    await recordRateFailure(db, betaKey, { limit: 10, windowSeconds: 3600, lockSeconds: 900, escalate: true });
+    return apiError(c, 400, codeTag, message);
+  };
+  // Env rotation / first seed: installs the env code and retires
+  // every other code row when the env values changed.
+  await syncBetaFromEnv(c, db);
+  const doc = (await getProfileDoc(db, user.id)) ?? {};
+  const existingRedemption = (await db`SELECT code, redeemed_at AS "redeemedAt"
+    FROM beta_redemptions WHERE user_id = ${user.id}`) as unknown as Array<{ code: string; redeemedAt: string }>;
+  const current = await currentBetaRow(db);
+  const knownExpires = typeof doc.betaExpiresAt === "string" && doc.betaExpiresAt
+    ? doc.betaExpiresAt.slice(0, 10)
+    : current
+      ? betaExpiryString(current.expiresAt)
+      : "";
+  const entitlementExpired = !!knownExpires && knownExpires < todayDateString();
+  if ((existingRedemption[0] || doc.betaRedeemed === true) && !entitlementExpired) {
+    // Already redeemed: never burn another use. Backfill the record
+    // / profile fields for accounts that redeemed before this
+    // tracking existed, using the current code's expiry. An expired
+    // entitlement falls through instead, so a fresh code from Derek
+    // can renew access.
+    const expires = knownExpires;
+    if (!existingRedemption[0] && current) {
+      await db`INSERT INTO beta_redemptions (code, user_id) VALUES (${current.code}, ${user.id})
+        ON CONFLICT (user_id) DO NOTHING`;
+    }
+    doc.betaRedeemed = true;
+    if (expires) doc.betaExpiresAt = expires;
+    if (!doc.betaRedeemedAt) {
+      doc.betaRedeemedAt = existingRedemption[0]
+        ? new Date(existingRedemption[0].redeemedAt).toISOString()
+        : new Date().toISOString();
+    }
+    delete doc.betaExpired;
+    const version = await saveProfileDoc(db, user.id, doc);
+    await clearRateLimit(db, betaKey);
+    return c.json({ ok: true, alreadyRedeemed: true, expiresAt: expires || null, version });
   }
   const rows = (await db`SELECT code, uses, max_uses AS "maxUses", expires_at AS "expiresAt"
-    FROM beta_codes WHERE upper(code) = ${code}`) as unknown as Array<{
-    code: string;
-    uses: number;
-    maxUses: number;
-    expiresAt: string;
-  }>;
+    FROM beta_codes WHERE upper(code) = ${code}`) as unknown as BetaRow[];
   const beta = rows[0];
   if (!beta) {
-    return c.json({ error: "That beta code is not valid." }, 400);
+    return fail("BETA_INVALID", "That beta code is not valid.");
   }
-  const expiresStr =
-    typeof beta.expiresAt === "string"
-      ? beta.expiresAt.slice(0, 10)
-      : new Date(beta.expiresAt).toISOString().slice(0, 10);
-  if (expiresStr < todayDateString()) {
-    return c.json({ error: "This beta code has expired." }, 400);
+  const expiresStr = betaExpiryString(beta.expiresAt);
+  if (expiresStr && expiresStr < todayDateString()) {
+    return fail("BETA_EXPIRED", "This beta code has expired.");
   }
   if (beta.uses >= beta.maxUses) {
-    return c.json(
-      { error: "This beta code has already been used the maximum number of times." },
-      400,
-    );
+    return fail("BETA_USED_UP", "This beta code has already been used the maximum number of times.");
   }
   const updated = (await db`UPDATE beta_codes SET uses = uses + 1, updated_at = now()
-    WHERE code = ${beta.code} AND uses < max_uses
+    WHERE code = ${beta.code} AND uses < max_uses AND expires_at >= CURRENT_DATE
     RETURNING uses, max_uses AS "maxUses"`) as unknown as Array<{
     uses: number;
     maxUses: number;
   }>;
   if (updated.length === 0) {
-    return c.json(
-      { error: "This beta code has already been used the maximum number of times." },
-      400,
-    );
+    return fail("BETA_USED_UP", "This beta code has already been used the maximum number of times.");
   }
-  return c.json({ ok: true, usesLeft: updated[0].maxUses - updated[0].uses });
+  const recorded = (existingRedemption[0]
+    ? await db`UPDATE beta_redemptions SET code = ${beta.code}, redeemed_at = now()
+        WHERE user_id = ${user.id} RETURNING user_id AS "userId"`
+    : await db`INSERT INTO beta_redemptions (code, user_id)
+        VALUES (${beta.code}, ${user.id})
+        ON CONFLICT (user_id) DO NOTHING
+        RETURNING user_id AS "userId"`) as unknown as Array<{ userId: string }>;
+  if (recorded.length === 0) {
+    // Lost a race with a parallel redeem from the same account:
+    // give the use back, the other request already recorded it.
+    await db`UPDATE beta_codes SET uses = GREATEST(uses - 1, 0), updated_at = now() WHERE code = ${beta.code}`;
+    return c.json({ ok: true, alreadyRedeemed: true, expiresAt: expiresStr || null });
+  }
+  doc.betaRedeemed = true;
+  doc.betaRedeemedAt = new Date().toISOString();
+  if (expiresStr) doc.betaExpiresAt = expiresStr;
+  delete doc.betaExpired;
+  const version = await saveProfileDoc(db, user.id, doc);
+  await clearRateLimit(db, betaKey);
+  return c.json({
+    ok: true,
+    usesLeft: updated[0].maxUses - updated[0].uses,
+    expiresAt: expiresStr || null,
+    version,
+  });
 });
 
 // ---------- coach ----------
@@ -1435,40 +2069,88 @@ app.post("/api/coach/pin", async (c) => {
   const body = await readJson(c);
   const pin = body && typeof body.pin === "string" ? body.pin.trim() : "";
   if (!/^\d{4,8}$/.test(pin)) {
-    return c.json({ error: "PIN must be 4 to 8 digits." }, 400);
+    return apiError(c, 400, "PIN_FORMAT", "PIN must be 4 to 8 digits.");
   }
   const db = getDb(c);
   if (!db) {
     return dbMissing(c);
   }
+  await ensureAuxTables(db);
+  const ip = clientIp(c);
+  const pinIpKey = await rateKey("coach-pin-ip", ip);
+  const pinGlobalKey = await rateKey("coach-pin-global", "coach");
+  // A valid Coach session already proves Derek is on this device, so
+  // an attacker-triggered lockout cannot lock him out of re-unlocking
+  // there. Failures still count.
+  const alreadyCoach = await hasCoachSession(c, db);
+  if (!alreadyCoach) {
+    const lock = Math.max(
+      await rateLockRemaining(db, pinIpKey),
+      await rateLockRemaining(db, pinGlobalKey),
+    );
+    if (lock > 0) return rateLimited(c, lock, "entering the PIN");
+  }
+  const recordPinFailure = async () => {
+    // Per-IP: 5 wrong PINs locks 15 minutes, doubling each repeat
+    // lockout (cap 4 hours). Global: 25 wrong PINs from anywhere
+    // locks 30 minutes, also doubling. A 4-digit PIN goes from
+    // 10,000 instant guesses to a trickle either way.
+    await recordRateFailure(db, pinIpKey, { limit: 5, windowSeconds: 900, lockSeconds: 900, escalate: true });
+    await recordRateFailure(db, pinGlobalKey, { limit: 25, windowSeconds: 900, lockSeconds: 1800, escalate: true });
+  };
   const settingRows = (await db`SELECT value FROM settings WHERE key = 'coach_pin_hash'`) as unknown as Array<{
     value: string;
   }>;
   const stored = settingRows[0]?.value || c.env.COACH_PIN_HASH || "";
   if (!stored) {
-    // First Coach sign-in: Derek sets the PIN, and its hash is stored.
+    // First-set: never let the first stranger to find the URL claim
+    // Coach. Allowed only with an existing Coach session, or with
+    // the COACH_BOOTSTRAP_CODE env secret Derek sets for setup.
+    // Derek's PIN is already set, so this path is recovery-only and
+    // cannot reset or replace his existing PIN.
+    const bootstrap = typeof body?.bootstrapCode === "string" ? body.bootstrapCode : "";
+    const envBootstrap = c.env.COACH_BOOTSTRAP_CODE ?? "";
+    let bootstrapOk = false;
+    if (bootstrap && envBootstrap) {
+      const [a, b] = await Promise.all([hashToken(bootstrap), hashToken(envBootstrap)]);
+      let diff = a.length ^ b.length;
+      for (let i = 0; i < Math.min(a.length, b.length); i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+      bootstrapOk = diff === 0;
+    }
+    if (!alreadyCoach && !bootstrapOk) {
+      await recordPinFailure();
+      return apiError(c, 403, "COACH_PIN_NOT_SET_UP", "Coach PIN is not set up yet. Derek needs to set it up first.");
+    }
+    if (!/^\d{6,8}$/.test(pin)) {
+      return apiError(c, 400, "PIN_FORMAT", "Choose a PIN of 6 to 8 digits.");
+    }
     const hash = await hashPassword(pin);
-    await db`INSERT INTO settings (key, value) VALUES ('coach_pin_hash', ${hash})
-      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`;
+    // Atomic first-set: if a parallel request set the PIN first,
+    // this insert does nothing and we verify against the winner
+    // instead of overwriting it.
+    const inserted = (await db`INSERT INTO settings (key, value) VALUES ('coach_pin_hash', ${hash})
+      ON CONFLICT (key) DO NOTHING RETURNING key`) as unknown as Array<{ key: string }>;
+    if (inserted.length === 0) {
+      const winner = (await db`SELECT value FROM settings WHERE key = 'coach_pin_hash'`) as unknown as Array<{ value: string }>;
+      if (!winner[0]?.value || !(await verifyPassword(pin, winner[0].value))) {
+        await recordPinFailure();
+        return apiError(c, 401, "PIN_INVALID", "PIN is not correct.");
+      }
+    }
+    await clearRateLimit(db, pinIpKey);
+    await clearRateLimit(db, pinGlobalKey);
     const sessionId = await createCoachSession(db);
-    setCookie(
-      c,
-      COACH_COOKIE,
-      sessionId,
-      cookieOptions(c, COACH_HOURS * 60 * 60),
-    );
+    setCookie(c, COACH_COOKIE, sessionId, cookieOptions(c, COACH_HOURS * 60 * 60));
     return c.json({ ok: true, firstSet: true });
   }
   if (!(await verifyPassword(pin, stored))) {
-    return c.json({ error: "PIN is not correct." }, 401);
+    await recordPinFailure();
+    return apiError(c, 401, "PIN_INVALID", "PIN is not correct.");
   }
+  await clearRateLimit(db, pinIpKey);
+  await clearRateLimit(db, pinGlobalKey);
   const sessionId = await createCoachSession(db);
-  setCookie(
-    c,
-    COACH_COOKIE,
-    sessionId,
-    cookieOptions(c, COACH_HOURS * 60 * 60),
-  );
+  setCookie(c, COACH_COOKIE, sessionId, cookieOptions(c, COACH_HOURS * 60 * 60));
   return c.json({ ok: true });
 });
 
@@ -1480,7 +2162,7 @@ app.post("/api/coach/checkin-preference", async (c) => {
     return dbMissing(c);
   }
   if (!(await hasCoachSession(c, db))) {
-    return c.json({ error: "Coach sign-in is required." }, 401);
+    return coachSessionExpired(c);
   }
   const body = await readJson(c);
   const userId = body && typeof body.userId === "string" ? body.userId : "";
@@ -1510,7 +2192,7 @@ app.post("/api/coach/calorie-calc", async (c) => {
     return dbMissing(c);
   }
   if (!(await hasCoachSession(c, db))) {
-    return c.json({ error: "Coach sign-in is required." }, 401);
+    return coachSessionExpired(c);
   }
   const body = await readJson(c);
   const userId = body && typeof body.userId === "string" ? body.userId : "";
@@ -1533,7 +2215,7 @@ app.post("/api/coach/phase5", async (c) => {
     return dbMissing(c);
   }
   if (!(await hasCoachSession(c, db))) {
-    return c.json({ error: "Coach sign-in is required." }, 401);
+    return coachSessionExpired(c);
   }
   const body = await readJson(c);
   const userId = body && typeof body.userId === "string" ? body.userId : "";
@@ -1560,7 +2242,7 @@ app.post("/api/coach/unflag-exercise", async (c) => {
     return dbMissing(c);
   }
   if (!(await hasCoachSession(c, db))) {
-    return c.json({ error: "Coach sign-in is required." }, 401);
+    return coachSessionExpired(c);
   }
   const body = await readJson(c);
   const userId = body && typeof body.userId === "string" ? body.userId : "";
@@ -1600,7 +2282,7 @@ app.post("/api/coach/retest", async (c) => {
     return dbMissing(c);
   }
   if (!(await hasCoachSession(c, db))) {
-    return c.json({ error: "Coach sign-in is required." }, 401);
+    return coachSessionExpired(c);
   }
   const body = await readJson(c);
   const userId = body && typeof body.userId === "string" ? body.userId : "";
@@ -1723,7 +2405,7 @@ app.post("/api/coach/assessment", async (c) => {
     return dbMissing(c);
   }
   if (!(await hasCoachSession(c, db))) {
-    return c.json({ error: "Coach sign-in is required." }, 401);
+    return coachSessionExpired(c);
   }
   const body = await readJson(c);
   const userId = body && typeof body.userId === "string" ? body.userId : "";
@@ -1751,7 +2433,7 @@ app.post("/api/coach/ces-sheet", async (c) => {
     return dbMissing(c);
   }
   if (!(await hasCoachSession(c, db))) {
-    return c.json({ error: "Coach sign-in is required." }, 401);
+    return coachSessionExpired(c);
   }
   const body = await readJson(c);
   const userId = body && typeof body.userId === "string" ? body.userId : "";
@@ -1783,10 +2465,19 @@ app.post("/api/coach/ces-sheet", async (c) => {
 app.post("/api/coach/logout", async (c) => {
   const db = getDb(c);
   const sessionId = getCookie(c, COACH_COOKIE);
-  if (db && sessionId) {
-    await db`DELETE FROM coach_sessions WHERE id = ${sessionId}`;
+  let confirmed = false;
+  if (db) {
+    try {
+      if (sessionId) await db`DELETE FROM coach_sessions WHERE id = ${sessionId}`;
+      confirmed = true;
+    } catch (e) {
+      console.error("coach logout session delete failed", e);
+    }
   }
   deleteCookie(c, COACH_COOKIE, { path: "/" });
+  if (!confirmed) {
+    return apiError(c, 503, "LOGOUT_NOT_CONFIRMED", "Signed out on this device, but the server could not confirm it. If this is a shared device, close the browser tab.");
+  }
   return c.json({ ok: true });
 });
 
@@ -1796,7 +2487,7 @@ app.get("/api/coach/clients", async (c) => {
     return dbMissing(c);
   }
   if (!(await hasCoachSession(c, db))) {
-    return c.json({ error: "Coach sign-in is required." }, 401);
+    return coachSessionExpired(c);
   }
   const rows = (await db`SELECT u.id, u.email, u.display_name AS "displayName",
       p.data AS profile, p.updated_at AS "updatedAt"
@@ -1815,6 +2506,7 @@ app.get("/api/coach/clients", async (c) => {
       email: row.email,
       displayName: row.displayName,
       profile: row.profile ?? {},
+      version: profileVersion(row.profile),
       updatedAt: row.updatedAt,
     })),
   });
@@ -1836,7 +2528,7 @@ app.post("/api/coach/reply", async (c) => {
     return dbMissing(c);
   }
   if (!(await hasCoachSession(c, db))) {
-    return c.json({ error: "Coach sign-in is required." }, 401);
+    return coachSessionExpired(c);
   }
   const doc = await getProfileDoc(db, userId);
   if (!doc) {
@@ -1876,7 +2568,7 @@ app.post("/api/coach/nudge", async (c) => {
     return dbMissing(c);
   }
   if (!(await hasCoachSession(c, db))) {
-    return c.json({ error: "Coach sign-in is required." }, 401);
+    return coachSessionExpired(c);
   }
   const doc = await getProfileDoc(db, userId);
   if (!doc) {
@@ -1899,33 +2591,27 @@ app.get("/api/coach/settings", async (c) => {
     return dbMissing(c);
   }
   if (!(await hasCoachSession(c, db))) {
-    return c.json({ error: "Coach sign-in is required." }, 401);
+    return coachSessionExpired(c);
   }
-  const rows = (await db`SELECT code, uses, max_uses AS "maxUses", expires_at AS "expiresAt"
-    FROM beta_codes ORDER BY created_at ASC LIMIT 1`) as unknown as Array<{
-    code: string;
-    uses: number;
-    maxUses: number;
-    expiresAt: string;
-  }>;
-  const beta = rows[0];
+  await ensureAuxTables(db);
+  await syncBetaFromEnv(c, db);
+  const beta = await currentBetaRow(db);
+  const redeemedBy = (await db`SELECT u.email, r.redeemed_at AS "redeemedAt"
+    FROM beta_redemptions r JOIN users u ON u.id = r.user_id
+    ORDER BY r.redeemed_at ASC`) as unknown as Array<{ email: string; redeemedAt: string }>;
   if (!beta) {
-    return c.json({
-      code: c.env.BETA_CODE ?? "ACTIVEBETA",
-      uses: 0,
-      maxUses: parseMaxUses(c.env.BETA_USES, 25),
-      expires: c.env.BETA_EXPIRES ?? "2027-02-19",
-    });
+    // No code configured anywhere: say so plainly instead of
+    // inventing one. Derek sets BETA_CODE in Cloudflare env or
+    // saves a code here in Coach.
+    return c.json({ code: "", uses: 0, maxUses: 0, expires: "", configured: false, redeemedBy });
   }
-  const expires =
-    typeof beta.expiresAt === "string"
-      ? beta.expiresAt.slice(0, 10)
-      : new Date(beta.expiresAt).toISOString().slice(0, 10);
   return c.json({
     code: beta.code,
     uses: beta.uses,
     maxUses: beta.maxUses,
-    expires,
+    expires: betaExpiryString(beta.expiresAt),
+    configured: true,
+    redeemedBy,
   });
 });
 
@@ -1955,13 +2641,19 @@ app.post("/api/coach/beta", async (c) => {
     return dbMissing(c);
   }
   if (!(await hasCoachSession(c, db))) {
-    return c.json({ error: "Coach sign-in is required." }, 401);
+    return coachSessionExpired(c);
   }
+  // Changing the code retires the old one: every other row is
+  // deleted, so only the code shown in Coach settings can redeem.
+  // Re-saving the same code keeps its use count; a new code starts
+  // at zero uses. An unchanged BETA_CODE env value will not revert
+  // this (see syncBetaFromEnv fingerprint).
+  await db`DELETE FROM beta_codes WHERE code <> ${code}`;
   await db`INSERT INTO beta_codes (code, max_uses, uses, expires_at)
     VALUES (${code}, ${maxUses}, 0, ${expires})
     ON CONFLICT (code) DO UPDATE
       SET max_uses = EXCLUDED.max_uses, expires_at = EXCLUDED.expires_at, updated_at = now()`;
-  return c.json({ ok: true });
+  return c.json({ ok: true, code, maxUses, expires });
 });
 
 // Coach issues a one-time password reset code for a client. No email is
@@ -1979,7 +2671,7 @@ app.post("/api/coach/reset-token", async (c) => {
     return dbMissing(c);
   }
   if (!(await hasCoachSession(c, db))) {
-    return c.json({ error: "Coach sign-in is required." }, 401);
+    return coachSessionExpired(c);
   }
   const rows = (await db`SELECT id FROM users WHERE id = ${userId}`) as unknown as Array<{ id: string }>;
   if (!rows[0]) {

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Ctx } from '../App';
-import { CREATURES, STORY, SPELLS, CLASSES, BOSS_ROUNDS } from '../lib/data';
+import { CREATURES, STORY, SPELLS, CLASSES, BOSS_ROUNDS, JARGON_GLOSSES } from '../lib/data';
 import { YEAR_CYCLES, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
-import { phaseForDoc, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, dailyAttacks, powerCharge, powerCharged, powerChargeUsedToday, rollDamage, damageRange, todayDayKey, DAILY_UNLOCK_LEVELS, lockedDailyThings, pendingRetests } from '../lib/store';
+import { levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, dailyAttacks, powerCharge, powerCharged, powerChargeUsedToday, damageRange, todayDayKey, DAILY_UNLOCK_LEVELS, lockedDailyThings, pendingRetests, bossUnlockedForDoc, canCastSpell, recordCast, castsLeftToday } from '../lib/store';
 import { readyBoss, retestDue } from '../lib/badges';
 import { autoMood } from '../lib/mood';
 import AttentionBadge from './AttentionBadge';
@@ -39,10 +39,9 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
   const [bossHit, setBossHit] = useState('');
   // Show more collapsing (Derek, Nov 25, 2026): long reference lists
   // start short, one tap expands them, one tap hides them again. The
-  // current cycle, the selected boss, and the companions you have met
+  // current stretch, the selected boss, and the companions you have met
   // plus the next two to meet always stay visible.
   const [showAllBosses, setShowAllBosses] = useState(false);
-  const [showMoreCycles, setShowMoreCycles] = useState(false);
   const [showAllCompanions, setShowAllCompanions] = useState(false);
   // Same as Armor: the "new companion" badge and the top notice stay
   // while you are on this tab, and clear when you leave it. The
@@ -64,7 +63,6 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
     },
     [],
   );
-  const phase = phaseForDoc(doc);
   const level = levelForXp(doc.xp);
   // Next step on the road, in plain words, so the map reads top to
   // bottom: where you are, what comes next, then the boss and retest.
@@ -90,25 +88,25 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
   // Boss health, stored on the profile so a beaten boss stays beaten.
   const bossHpMap = doc.bossHp || {};
   const hpOf = (r: (typeof BOSS_ROUNDS)[number]) => bossHpMap[r.id] ?? r.maxHp;
-  const firstOpen = BOSS_ROUNDS.find((r) => phase >= r.unlockPhase && hpOf(r) > 0) || BOSS_ROUNDS[0];
+  const firstOpen = BOSS_ROUNDS.find((r) => bossUnlockedForDoc(doc, r) && hpOf(r) > 0)
+    || BOSS_ROUNDS.find((r) => hpOf(r) > 0) || BOSS_ROUNDS[0];
   const [selectedBoss, setSelectedBoss] = useState(firstOpen.id);
   const boss = BOSS_ROUNDS.find((r) => r.id === selectedBoss) || BOSS_ROUNDS[0];
   const bossHp = hpOf(boss);
   const bossBeaten = bossHp <= 0;
-  const bossUnlocked = phase >= boss.unlockPhase;
+  const bossUnlocked = bossUnlockedForDoc(doc, boss);
 
   // One boss row, used for the selected boss (always visible) and for
   // the rest of the rounds behind Show all boss rounds.
   const bossRow = (r: (typeof BOSS_ROUNDS)[number]) => {
     const hp = hpOf(r);
-    const locked = phase < r.unlockPhase;
+    const locked = !bossUnlockedForDoc(doc, r);
     return (
       <div className="creature" key={r.id} style={{ margin: '12px 0' }}>
         <div className="avatar" aria-hidden><BossAvatar id={BOSS_AVATAR[r.id]} /></div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <button
             onClick={() => setSelectedBoss(r.id)}
-            disabled={locked}
             style={selectedBoss === r.id ? { background: '#124571', color: '#fff' } : {}}
           >
             {r.name} · {r.land}
@@ -118,7 +116,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
           </div>
           <p className="small" style={{ margin: '4px 0 0' }}>
             {locked
-              ? `${r.maxHp} HP · Locked until Phase ${r.unlockPhase}.`
+              ? `${r.maxHp} HP · Locked. Keep training and this round will open.`
               : hp <= 0
                 ? 'Beaten. You move on to the next land.'
                 : `${hp} of ${r.maxHp} HP`}
@@ -129,22 +127,21 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
   };
   const otherBosses = BOSS_ROUNDS.filter((r) => r.id !== boss.id);
 
-  // Your road ahead: the cycle you are in now, the rest behind Show more.
-  const currentCycle = YEAR_CYCLES.find((c) => journeyWeek >= c.weeks[0] && journeyWeek <= c.weeks[1])
+  // Your road ahead: the stretch you are in now only. Later stretches
+  // are not listed, so no future week ranges show on day one and the
+  // length of the road stays hidden.
+  const currentStretch = YEAR_CYCLES.find((c) => journeyWeek >= c.weeks[0] && journeyWeek <= c.weeks[1])
     || (journeyWeek > YEAR_CYCLES[YEAR_CYCLES.length - 1].weeks[1] ? YEAR_CYCLES[YEAR_CYCLES.length - 1] : YEAR_CYCLES[0]);
-  const otherCycles = YEAR_CYCLES.filter((c) => c.cycle !== currentCycle.cycle);
-  const cycleBlock = (c: (typeof YEAR_CYCLES)[number]) => {
-    const week = currentWeekForDoc(doc);
-    const state = week > c.weeks[1] ? 'Done' : week >= c.weeks[0] ? 'You are here' : 'Coming up';
+  const stretchBlock = (c: (typeof YEAR_CYCLES)[number]) => {
     const shownBossWeeks = c.bossWeeks.filter((w) => w !== 52);
     const beaten = shownBossWeeks.filter((w) => ((doc.bossHp || {})[`boss-week-${w}`] ?? 999) <= 0).length;
     return (
       <div key={c.cycle} style={{ marginBottom: 12 }}>
-        <p><strong>{c.name} (Weeks {c.weeks[0]} to {c.weeks[1]}) · {state}</strong></p>
+        <p><strong>{c.stretchLabel}: {c.name} · You are here</strong></p>
         <p className="small">Goal: {c.goal} · {c.phases} · {c.lands}</p>
         <p className="small">{c.story}</p>
         <p className="small"><strong>Deload:</strong> {c.deload}</p>
-        <p className="small muted">Boss rounds: Weeks {shownBossWeeks.join(', ')}{beaten > 0 ? ` · ${beaten} beaten` : ''} · {c.track}</p>
+        <p className="small muted">Boss rounds guard the end of each land in this stretch{beaten > 0 ? ` · ${beaten} beaten` : ''} · {c.track}</p>
       </div>
     );
   };
@@ -196,7 +193,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
       <div className="card">
         <p><strong>{nextRetestLabel(journeyNextRetest)} {nextBossLabel(journeyNextBoss)}</strong></p>
         <JourneyMap currentWeek={currentWeekForDoc(doc)} met={met} bossHp={doc.bossHp || {}} />
-        <p className="small muted">Boss rounds at Weeks 4, 8, and 12 of every cycle, plus a review retest at the end of the road. Win the round with your class moves and mana, then do the retest to open the next land. The map above shows the first stretch, Weeks 1 to 12. The road continues below.</p>
+        <p className="small muted">Boss rounds guard the end of each land, plus a review retest at the end of the road. Win the round with your class moves and mana, then do the retest to open the next land. The map above shows the first stretch. The road continues below.</p>
         <p className="small"><button onClick={() => go('journey', undefined, 'companions')}>See companions</button> The portraits on the map are the companions you meet on that step. A ? is someone you have not met yet. Companions live on this tab, in "Your companions, in full" below.</p>
       </div>
       </details>
@@ -207,11 +204,9 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
         <summary>
           <strong>Your road ahead</strong>
         </summary>
-        <p className="small muted">Each stretch is different: a new goal, a new land, new boss rounds, and new companions. A stretch only opens after the last stretch's retest, the same gate as Week 13.</p>
-        {cycleBlock(currentCycle)}
-        <p><strong>Keep going.</strong> After the Golden Summit, test your best in a review retest, pick your next goal, and the road keeps going. There is no finish line here.</p>
-        <button onClick={() => setShowMoreCycles((v) => !v)}>{showMoreCycles ? 'Hide other cycles' : 'Show all cycles'}</button>
-        {showMoreCycles && otherCycles.map((c) => cycleBlock(c))}
+        <p className="small muted">Each stretch is different: a new goal, a new land, new boss rounds, and new companions. A new stretch only opens after the last stretch's retest.</p>
+        {stretchBlock(currentStretch)}
+        <p><strong>Keep going.</strong> When this stretch ends, the next one opens with a new goal and a new land. The road keeps going. There is no finish line here.</p>
       </details>
 
       <details className="card" id="combat">
@@ -242,50 +237,66 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
             .join(', ');
           return (
             <>
-              <p>A boss round is a practice fight at the end of a land, at Weeks 4, 8, and 12 of every cycle, plus a review retest when you get there. Win the round, do the retest, and the next land opens. Attack with your class spells: {spellList}. Mana: {doc.mana}/10, refills daily. Damage varies a little each time.</p>
-              <p className="small"><strong>{chargeOpen ? `Power Strike charge: ${charge} of 5.` : `Power Strike charge unlocks at Level ${DAILY_UNLOCK_LEVELS.charge}.`}</strong> {earnedText} {chargeOpen ? (charged ? 'Power Strike is charged, free to use once.' : charge === 5 && powerChargeUsedToday(doc) >= 1 ? 'The free hit is used for today. The meter keeps filling.' : 'Each daily thing adds charge. At 5, Power Strike costs no mana.') : 'Daily things still earn attacks and mana. They just do not fill a charge meter yet.'}{locked.length > 0 ? ` ${locked.map((t) => `${t.label} unlocks at Level ${t.level}`).join('. ')}.` : ''} Spells never block a workout, quest, check-in, or retest.</p>
+              <p>A boss round is a practice fight at the end of a land, plus a review retest when you get there. Win the round, do the retest, and the next land opens. Attack with your class spells: {spellList}. Mana: {doc.mana}/10, refills daily. Damage varies a little each time.</p>
+              <p className="small muted">{JARGON_GLOSSES.mana} {JARGON_GLOSSES.hp}</p>
+              <p className="small"><strong>Attacks left today: {castsLeftToday(doc)}.</strong> Each cast uses 1 attack. <strong>{chargeOpen ? `Power Strike charge: ${charge} of 5.` : `Power Strike charge unlocks at Level ${DAILY_UNLOCK_LEVELS.charge}.`}</strong> {earnedText} {chargeOpen ? (charged ? 'Power Strike is charged, free to use once.' : charge === 5 && powerChargeUsedToday(doc) >= 1 ? 'The free hit is used for today. The meter keeps filling.' : 'Each daily thing adds charge. At 5, Power Strike costs no mana.') : 'Daily things still earn attacks and mana. They just do not fill a charge meter yet.'}{locked.length > 0 ? ` ${locked.map((t) => `${t.label} unlocks at Level ${t.level}`).join('. ')}.` : ''} Spells never block a workout, quest, check-in, or retest.</p>
             </>
           );
         })()}
         {bossRow(boss)}
-        <p className="small"><strong>Attacking:</strong> {boss.name}. {bossBeaten ? 'Already beaten.' : bossUnlocked ? `${bossHp} of ${boss.maxHp} HP left.` : `${boss.maxHp} HP · Locked until Phase ${boss.unlockPhase}.`}</p>
+        <p className="small"><strong>Attacking:</strong> {boss.name}. {bossBeaten ? 'Already beaten.' : bossUnlocked ? `${bossHp} of ${boss.maxHp} HP left.` : `${boss.maxHp} HP · Locked. Keep training and this round will open.`} Attacks left today: {castsLeftToday(doc)}.</p>
         <div className="row">
           {mySpells.map((s) => {
             // Power Strike at full charge costs no mana, once. Every
-            // other spell pays its cost, and a charged hit resets the
-            // meter (see powerCharge in store.ts).
+            // other spell pays its cost. canCastSpell gates the cast on
+            // the boss week and phase, attacks left today, and mana;
+            // recordCast applies it. No hand-rolled mana, HP, or XP:
+            // cast XP pays on the first cast of the day only, and that
+            // first-cast bonus is Ember's bonus, never per tap.
             const isChargedStrike = s.id === 'second-wind' && powerCharged(doc);
-            const cost = isChargedStrike ? 0 : s.cost;
+            const costOverride = isChargedStrike ? 0 : undefined;
+            const verdict = canCastSpell(doc, s, boss, costOverride);
+            const reason = boss.week >= 52 && !verdict.ok && verdict.reason.includes('Week 52')
+              ? 'This boss round opens at the review retest. Keep training and it will open.'
+              : verdict.reason;
             return (
-              <button
-                key={s.id}
-                disabled={doc.mana < cost || bossBeaten || !bossUnlocked}
-                onClick={() => {
-                  if (!bossUnlocked || bossBeaten) return;
-                  const emberBonus = met.has('ember');
-                  const dealt = rollDamage(s.damage);
-                  const newHp = Math.max(0, bossHp - dealt);
-                  const larkBonus = newHp === 0 && met.has('lark');
-                  update((d) => {
-                    d.mana = Math.max(0, d.mana - cost);
-                    d.xp += (emberBonus ? 10 : 5) + (larkBonus ? 5 : 0);
-                    d.bossHp = { ...(d.bossHp || {}), [boss.id]: newHp };
-                    if (isChargedStrike) {
-                      const today = todayDayKey();
-                      d.powerChargeUsed = d.powerChargeUsedDay === today ? (d.powerChargeUsed || 0) + 1 : 1;
-                      d.powerChargeUsedDay = today;
+              <span key={s.id}>
+                <button
+                  disabled={!verdict.ok}
+                  onClick={() => {
+                    let result: ReturnType<typeof recordCast> = null;
+                    let larkBonus = false;
+                    update((d) => {
+                      result = recordCast(d, s, boss, { costOverride });
+                      if (!result) return;
+                      if (isChargedStrike) {
+                        const today = todayDayKey();
+                        d.powerChargeUsed = d.powerChargeUsedDay === today ? (d.powerChargeUsed || 0) + 1 : 1;
+                        d.powerChargeUsedDay = today;
+                      }
+                      larkBonus = result.beaten && met.has('lark');
+                      if (larkBonus) d.xp += 5;
+                    });
+                    if (!result) {
+                      setBossHit(reason);
+                      return;
                     }
-                  });
-                  setBossHit(
-                    newHp === 0
-                      ? `${boss.name} beaten. You move on to the next land.${larkBonus ? ' Lark sings (+5 XP).' : ''}`
-                      : `${s.name} dealt ${dealt} damage. Boss took ${dealt} damage, ${newHp} of ${boss.maxHp} HP left.${isChargedStrike ? ' Power Strike was charged, so it cost no mana.' : ''}${emberBonus ? ' Ember cheers you on (+5 XP).' : ''}`,
-                  );
-                  toast(newHp === 0 ? `${boss.name} beaten.${larkBonus ? ' +5 XP from Lark.' : ''}` : `${s.name} hit for ${dealt}. ${newHp} of ${boss.maxHp} HP left.`);
-                }}
-              >
-                {s.name} ({isChargedStrike ? 'charged, free' : `${cost} mana`}, {damageRange(s.damage)} damage)
-              </button>
+                    const cast = result as NonNullable<ReturnType<typeof recordCast>>;
+                    const xpText = cast.xp > 0
+                      ? (met.has('ember') ? ` Ember cheers you on (+${cast.xp} XP).` : ` +${cast.xp} XP for your first cast today.`)
+                      : '';
+                    setBossHit(
+                      cast.beaten
+                        ? `${boss.name} beaten. You move on to the next land.${larkBonus ? ' Lark sings (+5 XP).' : ''}${xpText} Attacks left today: ${cast.castsLeft}.`
+                        : `${s.name} dealt ${cast.dealt} damage. Boss took ${cast.dealt} damage, ${cast.newHp} of ${boss.maxHp} HP left.${isChargedStrike ? ' Power Strike was charged, so it cost no mana.' : ''}${xpText} Attacks left today: ${cast.castsLeft}.`,
+                    );
+                    toast(cast.beaten ? `${boss.name} beaten.${larkBonus ? ' +5 XP from Lark.' : ''}` : `${s.name} hit for ${cast.dealt}. ${cast.newHp} of ${boss.maxHp} HP left.`);
+                  }}
+                >
+                  {s.name} ({isChargedStrike ? 'charged, free' : `${s.cost} mana`}, {damageRange(s.damage)} damage)
+                </button>
+                {!verdict.ok && <span className="small muted" style={{ display: 'block', maxWidth: 260 }}>{reason}</span>}
+              </span>
             );
           })}
         </div>
@@ -349,7 +360,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
         <summary>
           <strong>How it all fits together</strong>
         </summary>
-        <p>1. Assessment draws your map. 2. Correctives clear the path. 3. Workouts move you through the lands. 4. Retests open the next castle. 5. After Week 12, pick a new goal and cycle back.</p>
+        <p>1. Assessment draws your map. 2. Correctives clear the path. 3. Workouts move you through the lands. 4. Retests open the next castle. 5. After Week 12, pick a new goal and start the next stretch.</p>
         {/* Tier 3, item 24: the "Phases 1 to 5" details are deleted.
             They duplicated Today "Your plan" and Train. */}
       </details>

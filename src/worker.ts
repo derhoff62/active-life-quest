@@ -19,6 +19,28 @@ type WorkerEnv = Env & {
   ASSETS: Fetcher;
 };
 
+function withStaticHeaders(response: Response, pathname: string): Response {
+  const headers = new Headers(response.headers);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Referrer-Policy", "no-referrer");
+  headers.set("X-Frame-Options", "DENY");
+  if (pathname.startsWith("/assets/")) {
+    // Vite content-hashes everything under /assets/, so a changed
+    // file always gets a new URL and these can cache forever.
+    headers.set("Cache-Control", "public, max-age=31536000, immutable");
+  } else {
+    // index.html and other unhashed files must revalidate, so a new
+    // deploy is picked up instead of a stale shell pointing at old
+    // hashed assets.
+    headers.set("Cache-Control", "no-cache");
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 export default {
   async fetch(
     request: Request,
@@ -28,7 +50,8 @@ export default {
     const url = new URL(request.url);
 
     // API first. No static file lives under /api/, so this never
-    // collides with an asset.
+    // collides with an asset. API cache/security headers are set in
+    // src/server/api.ts so the Pages entry point gets them too.
     if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
       return app.fetch(request, env, ctx);
     }
@@ -36,14 +59,15 @@ export default {
     // Static file, if one matches this path.
     const asset = await env.ASSETS.fetch(request);
     if (asset.status !== 404) {
-      return asset;
+      return withStaticHeaders(asset, url.pathname);
     }
 
     // Single-page app fallback: every other route loads the app shell.
     // The manifest, icon, and hashed assets are real files above, so
     // they are never rewritten to index.html.
-    return env.ASSETS.fetch(
+    const shell = await env.ASSETS.fetch(
       new Request(new URL("/index.html", url), request),
     );
+    return withStaticHeaders(shell, "/index.html");
   },
 };

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Ctx } from '../App';
-import { CLASSES, CLASS_GOOD_FOR, CLASS_SUGGESTED_GOALS, DEFAULT_EQUIPMENT, EQUIPMENT_NOTES, EQUIPMENT_OPTIONS, GOAL_TYPES } from '../lib/data';
+import { CLASSES, CLASS_GOOD_FOR, CLASS_SUGGESTED_GOALS, DEFAULT_EQUIPMENT, EQUIPMENT_NOTES, EQUIPMENT_OPTIONS, GOAL_TYPES, SPELLS } from '../lib/data';
 import { checkinFrequenciesForMode, normalizeCheckinFrequency } from '../lib/store';
 import type { ClassId } from '../lib/types';
 import GuardianAvatar from './GuardianAvatar';
@@ -35,6 +35,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
   const [legColor, setLegColor] = useState('Navy');
   const [capeColor, setCapeColor] = useState('Crimson');
   const [showPartColors, setShowPartColors] = useState(false);
+  const [skippedLook, setSkippedLook] = useState(false);
   const CLASS_PALETTES: Record<ClassId, { color: string; body: string; arm: string; leg: string; cape: string }> = {
     Guardian: { color: 'Navy', body: 'Navy', arm: 'Navy', leg: 'Navy', cape: 'Crimson' },
     Ranger: { color: 'Forest', body: 'Forest', arm: 'Forest', leg: 'Brown', cape: 'Forest' },
@@ -72,14 +73,14 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
       <div className="card">
         <h2>Pick your guardian</h2>
         <ol className="how-steps">
-          <li>Pick your guardian.</li>
-          <li>Do the assessment.</li>
-          <li>Find your next step on Today.</li>
-          <li>Start your first workout.</li>
+          <li>Pick your guardian look, or skip it and customize later in Gear.</li>
+          <li>Pick your goal and equipment.</li>
+          <li>Do the assessment. Plan on 30 to 45 minutes.</li>
+          <li>Derek reviews every assessment himself before your workouts unlock.</li>
+          <li>After Derek approves it, find your next step on Today and start your first workout.</li>
         </ol>
-        <p className="small muted">Derek reviews your assessment, then your workouts unlock.</p>
         <p className="small muted">Nothing here is a test you can fail. The assessment finds where to start, so the plan fits you.</p>
-        <p>Your guardian walks the journey with you. Pick a class, then give them a name.</p>
+        <p>Your guardian walks the journey with you. Pick a class, then give them a name. You can customize later in Gear, so this does not have to be perfect.</p>
         {CLASSES.map((c) => (
           <div key={c.id} className="card" style={{ margin: '8px 0' }}>
             <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: 0 }}>
@@ -87,7 +88,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
               <span>
                 <strong>{c.name}</strong>: {c.description}
                 <br /><span className="small">{CLASS_GOOD_FOR[c.id] || ''}</span>
-                <br /><span className="small muted">Spells: {c.spells.join(', ')}</span>
+                <br /><span className="small muted">Starting spells: {c.spells.map((id) => SPELLS.find((sp) => sp.id === id)?.name || id).join(' and ')}</span>
               </span>
             </label>
           </div>
@@ -185,10 +186,21 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
           <input type="checkbox" checked={cape} onChange={(e) => setCape(e.target.checked)} style={{ width: 'auto', minHeight: 0 }} /> Cape
         </label>
         <div className="row" style={{ marginTop: 12 }}>
-          <button className="primary" disabled={!name.trim()} onClick={() => { setGoal(CLASS_SUGGESTED_GOALS[classId]?.[0] || 'weight-loss'); setStep(2); }}>Next: my goal</button>
+          <button className="primary" disabled={!name.trim()} onClick={() => { setSkippedLook(false); setGoal(CLASS_SUGGESTED_GOALS[classId]?.[0] || 'weight-loss'); setStep(2); }}>Next: my goal</button>
         </div>
-        <p style={{ marginTop: 10 }}>
-          <button onClick={() => update((d) => { d.tutorialDone = true; d.guardianPicked = true; d.guardian = { name: 'Brave Beginner', classId: 'Guardian', color: 'Navy', gem: 'Sapphire', cape: true, look: 'Female', hair: 'Long', build: 'Athletic', skinColor: 'Light', bodyColor: 'Navy', armColor: 'Navy', legColor: 'Navy', capeColor: 'Crimson' }; })}>Skip for now</button>
+        <p className="small muted" style={{ marginTop: 10 }}>
+          In a hurry? Skip the look and start as Brave Beginner, a Guardian with the standard look. You can customize later in Gear. You will still pick your goal and equipment next, so Derek can build the right plan.
+        </p>
+        <p>
+          <button onClick={() => {
+            setSkippedLook(true);
+            setName('Brave Beginner');
+            setClassId('Guardian');
+            setColor('Navy'); setBodyColor('Navy'); setArmColor('Navy'); setLegColor('Navy'); setCapeColor('Crimson');
+            setGem('Sapphire'); setCape(true); setLook('Female'); setHair('Long'); setBuild('Athletic'); setSkinColor('Light');
+            setGoal(CLASS_SUGGESTED_GOALS.Guardian?.[0] || 'weight-loss');
+            setStep(2);
+          }}>Skip the look for now</button>
         </p>
       </div>
     );
@@ -200,6 +212,9 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
   return (
     <div className="card">
       <h2>Your goal and your gear</h2>
+      {skippedLook && (
+        <p className="small muted">You skipped the guardian look, so you will start as Brave Beginner, a Guardian with the standard look. You can customize later in Gear. Your goal and equipment still matter, so pick those here.</p>
+      )}
       <p className="small">Good for your {classId}: {suggested.map((id) => GOAL_TYPES.find((g) => g.id === id)?.label).filter(Boolean).join(', ')}. These are suggested first. You can still pick any goal.</p>
       <label htmlFor="g-goal">What is your main goal?</label>
       <select
@@ -274,7 +289,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
           className="primary"
           onClick={() => {
             update((d) => {
-              d.guardian = { name: name.trim(), classId, color, gem, cape, look, hair, build, skinColor, bodyColor, armColor, legColor, capeColor };
+              d.guardian = { name: name.trim() || 'Brave Beginner', classId, color, gem, cape, look, hair, build, skinColor, bodyColor, armColor, legColor, capeColor };
               d.guardianPicked = true;
               d.tutorialDone = true;
               d.equipment = equipment;

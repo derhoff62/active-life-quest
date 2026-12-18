@@ -2,7 +2,11 @@ import { useState } from 'react';
 import * as api from '../lib/api';
 import { PRICES, TRIAL_DAYS } from '../lib/data';
 
-export default function Auth({ onAuth }: { onAuth: (a: { email: string; displayName: string }) => void }) {
+export default function Auth({ onAuth, largeText, onTextSize }: {
+  onAuth: (a: { email: string; displayName: string }) => void;
+  largeText: boolean;
+  onTextSize: (large: boolean) => void;
+}) {
   const [mode, setMode] = useState<'signup' | 'login' | 'forgot' | 'reset'>('signup');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -21,7 +25,9 @@ export default function Auth({ onAuth }: { onAuth: (a: { email: string; displayN
       if (api.getMode() === 'local') {
         // Local mode: no server yet. Create a local account on this device.
         if (mode === 'forgot' || mode === 'reset') {
-          setInfo('Password reset needs the hosted version. For now, just sign up again with a new password on this device.');
+          setInfo(mode === 'forgot'
+            ? 'Password reset needs a connection. Email Derek at activelifepersonal@gmail.com for a one-time reset code, then tap "I have a reset code" below and enter it.'
+            : 'Password reset needs a connection. Email Derek at activelifepersonal@gmail.com for a one-time reset code and enter it here once you are back online.');
           return;
         }
         if (!email.includes('@') || password.length < 8) {
@@ -39,7 +45,7 @@ export default function Auth({ onAuth }: { onAuth: (a: { email: string; displayN
         onAuth(r.user);
       } else if (mode === 'forgot') {
         await api.forgotPassword(email.trim().toLowerCase());
-        setInfo('No reset email is sent in beta yet. Ask Derek for a one-time reset code. Then tap "Set a new password" below and enter the code.');
+        setInfo('No reset email is sent in beta yet. Email Derek at activelifepersonal@gmail.com for a one-time reset code. Then tap "I have a reset code" below and enter the code.');
       } else {
         await api.resetPassword(token.trim(), password);
         setInfo('Password updated. Sign in with your new password.');
@@ -59,9 +65,34 @@ export default function Auth({ onAuth }: { onAuth: (a: { email: string; displayN
         <p>Assessment first, then a plan built around you. Gamified weight loss and corrective movement for beginners.</p>
       </div>
 
+      <div className="card">
+        <h2>Who Derek is</h2>
+        <p>Derek Hoffman is a NASM Certified Personal Trainer (CPT), NASM Certified Nutrition Coach (CNC), and NASM Corrective Exercise Specialist (CES) in Centralia and Chehalis, WA. Active Life Quest is online coaching only.</p>
+        <p className="small muted">Questions before you sign up? Email Derek at activelifepersonal@gmail.com.</p>
+        <p style={{ margin: '10px 0 6px' }}><strong>Text size</strong></p>
+        <div className="row">
+          <button
+            type="button"
+            onClick={() => onTextSize(false)}
+            style={!largeText ? { background: '#124571', color: '#fff' } : {}}
+            aria-pressed={!largeText}
+          >
+            Standard
+          </button>
+          <button
+            type="button"
+            onClick={() => onTextSize(true)}
+            style={largeText ? { background: '#124571', color: '#fff', fontSize: '1.15rem' } : { fontSize: '1.15rem' }}
+            aria-pressed={largeText}
+          >
+            Large
+          </button>
+        </div>
+      </div>
+
       <div className="card gold-frame">
         <h2>Free plan</h2>
-        <p>The assessment and Week 1 are free. After that, {'a '}{TRIAL_DAYS}-day trial, then paid coaching. No one is charged in beta.</p>
+        <p>The assessment and Week 1 are free. After that, you can start a {TRIAL_DAYS}-day trial. No card is taken for the trial, and nothing auto-charges when it ends.</p>
         <p className="small muted">
           Have a code from Derek? Enter it here after you sign up.
         </p>
@@ -76,18 +107,21 @@ export default function Auth({ onAuth }: { onAuth: (a: { email: string; displayN
             ))}
           </tbody>
         </table>
-        <p className="small muted">Prices are shown in the app. Payment is through Stripe when the hosted version goes live. No real payment is wired yet.</p>
+        <p className="small muted">These are the planned coaching prices. This is a beta: no payment is taken in the app right now, and no one is charged in beta. Derek will tell you before any paid coaching starts.</p>
       </div>
 
       <div className="card">
         <h2>{mode === 'signup' ? 'Create your account' : mode === 'login' ? 'Welcome back' : mode === 'forgot' ? 'Reset your password' : 'Set a new password'}</h2>
         {api.getMode() === 'local' && (
           <p className="small muted">
-            This copy is running in local mode (no database connected yet). Your account and progress save on this device only. Sign up with email on the hosted version to keep progress across devices.
+            This copy is running in local mode (no database connected). Your account and progress save on this device only, so they will not carry to another device.
           </p>
         )}
         {error && <div className="error">{error}</div>}
         {info && <div className="ok">{info}</div>}
+        {(mode === 'forgot' || mode === 'reset') && (
+          <p className="small muted">No reset email is sent in beta yet. Email Derek at activelifepersonal@gmail.com for a one-time reset code{mode === 'forgot' ? ', then tap "I have a reset code" below and enter it' : ' and enter it here'}.</p>
+        )}
         <form onSubmit={submit}>
           {mode === 'signup' && (
             <>
@@ -126,12 +160,12 @@ export default function Auth({ onAuth }: { onAuth: (a: { email: string; displayN
       <div className="card">
         <h3>How it works</h3>
         <ol className="how-steps">
-          <li>Pick your guardian.</li>
-          <li>Do the short assessment.</li>
-          <li>Find your next step on Today.</li>
-          <li>Start your first workout, about 10 to 15 minutes.</li>
+          <li>Create your account.</li>
+          <li>Pick your guardian look, or skip it and customize later in Gear. You will still pick your goal and equipment.</li>
+          <li>Do the assessment. Plan on 30 to 45 minutes.</li>
+          <li>Derek reviews every assessment himself before your workouts unlock.</li>
+          <li>After Derek approves it, find your next step on Today and start your first workout.</li>
         </ol>
-        <p className="small muted">Derek reviews your assessment, then your workouts unlock.</p>
         <p className="small muted">Derek cannot fix, treat, diagnose, or cure pain. This app helps you move better with less discomfort. For sharp, new, worsening, or non-improving pain, see a doctor or physical therapist.</p>
       </div>
     </div>

@@ -30,7 +30,11 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
   const [reply, setReply] = useState('');
   const [replyFor, setReplyFor] = useState('');
   const [nudge, setNudge] = useState('');
-  const [betaInfo, setBetaInfo] = useState<{ code: string; uses: number; maxUses: number; expires: string } | null>(null);
+  const [betaInfo, setBetaInfo] = useState<{ code: string; uses: number; maxUses: number; expires: string; configured: boolean; redeemedBy: { email: string; redeemedAt: string }[] } | null>(null);
+  const [storageAvailable, setStorageAvailable] = useState<boolean | null>(null);
+  const [pinWaitUntil, setPinWaitUntil] = useState(0);
+  const [needsBootstrap, setNeedsBootstrap] = useState(false);
+  const [bootstrapCode, setBootstrapCode] = useState('');
   const [cesMarks, setCesMarks] = useState<string[]>([]);
   const [cesSides, setCesSides] = useState<Record<string, 'right' | 'left' | 'both'>>({});
   const [daviesR, setDaviesR] = useState('');
@@ -68,6 +72,14 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
     }
   }
 
+  // Re-enable the Unlock button when a rate-limit wait runs out.
+  // This never retries the PIN on its own.
+  useEffect(() => {
+    if (!pinWaitUntil) return;
+    const t = window.setTimeout(() => setPinWaitUntil(0), Math.max(0, pinWaitUntil - Date.now()));
+    return () => window.clearTimeout(t);
+  }, [pinWaitUntil]);
+
   useEffect(() => {
     if (unlocked && api.getMode() === 'server') {
       // The server returns each profile under `profile`, not `data`.
@@ -75,6 +87,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
       // every client showed as Phase 1 with no workouts in Coach.
       api.coachClients().then((r) => setClients(r.clients.map((c) => ({ ...c, data: normalizeProfile(c.profile ?? c.data) })))).catch(() => undefined);
       api.coachSettings().then(setBetaInfo).catch(() => undefined);
+      api.fetchUploadsAvailable().then(setStorageAvailable).catch(() => setStorageAvailable(false));
     }
   }, [unlocked]);
 
@@ -114,11 +127,25 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
       return;
     }
     try {
-      const r = await api.coachUnlock(pin);
+      const r = await api.coachUnlock(pin, needsBootstrap && bootstrapCode.trim() ? bootstrapCode.trim() : undefined);
       setFirstSet(!!r.firstSet);
       setUnlocked(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'That PIN did not work.');
+      // No auto-retry on any of these. A rate limit means wait the
+      // stated time, then Derek taps Unlock again himself.
+      if (e instanceof api.ApiError && e.code === 'RATE_LIMITED') {
+        const wait = Math.max(1, Math.ceil(e.retryAfterSeconds || 60));
+        setPinWaitUntil(Date.now() + wait * 1000);
+        const waitText = wait >= 120 ? `${Math.ceil(wait / 60)} minutes` : `${wait} seconds`;
+        setError(`Too many PIN tries. Wait ${waitText}, then try again. Nothing retries on its own.`);
+      } else if (e instanceof api.ApiError && e.code === 'COACH_PIN_NOT_SET_UP') {
+        setNeedsBootstrap(true);
+        setError('Coach PIN is not set up yet. To set it up the first time, enter the setup code Derek saved in the server settings, pick a PIN of 4 to 8 digits, and tap Unlock Coach. If you are not Derek, stop here.');
+      } else if (e instanceof api.ApiError && e.code === 'PIN_INVALID') {
+        setError('That PIN did not work. Check the digits and try again.');
+      } else {
+        setError(e instanceof Error ? e.message : 'That PIN did not work.');
+      }
     }
   }
 
@@ -126,15 +153,21 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
     return (
       <div className="card">
         <h2>Coach sign-in (Derek only)</h2>
-        <p className="muted">Clients never see this tab. Enter your Coach PIN.</p>
+        <p className="muted">Derek only. Enter your Coach PIN. It stays masked as you type.</p>
         {firstSet && <div className="ok">PIN created. Keep it somewhere safe.</div>}
         {error && <div className="error">{error}</div>}
         <label htmlFor="coach-pin">Coach PIN (4 to 8 digits)</label>
-        <input id="coach-pin" inputMode="numeric" value={pin} onChange={(e) => setPin(e.target.value)} maxLength={8} />
-        <button className="primary" style={{ marginTop: 12, width: '100%' }} onClick={() => withBusy('unlock', unlock)} disabled={busy === 'unlock'}>
+        <input id="coach-pin" type="password" inputMode="numeric" autoComplete="current-password" value={pin} onChange={(e) => setPin(e.target.value)} maxLength={8} />
+        {needsBootstrap && (
+          <>
+            <label htmlFor="coach-bootstrap">First-time setup code</label>
+            <input id="coach-bootstrap" type="password" autoComplete="off" value={bootstrapCode} onChange={(e) => setBootstrapCode(e.target.value)} />
+          </>
+        )}
+        <button className="primary" style={{ marginTop: 12, width: '100%' }} onClick={() => withBusy('unlock', unlock)} disabled={busy === 'unlock' || Date.now() < pinWaitUntil}>
           {busy === 'unlock' ? 'Unlocking…' : 'Unlock Coach'}
         </button>
-        <p className="small muted">First time here? Enter a new PIN and it becomes your Coach PIN.</p>
+        <p className="small muted">A new PIN can only be set up with the server setup code. Nobody becomes Coach just by typing a PIN first.</p>
       </div>
     );
   }
@@ -144,6 +177,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
     : clients;
 
   // Reminders engine: who needs Derek today, across all clients.
+  const mediaBlocked = api.getMode() === 'server' && storageAvailable === false;
   const reminders = coachReminders(localClients);
   const alerts = reminders.map((r) => r.text);
 
@@ -151,19 +185,38 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
     <div>
       <div className="card gold-frame">
         <h2>Coach dashboard</h2>
-        <p><strong>Reminders — who needs you today</strong></p>
+        <p><strong>Reminders: who needs you today</strong></p>
         <p>Needs you: {alerts.length} {alerts.length === 1 ? 'item' : 'items'}</p>
         {alerts.length === 0 && <p>Nothing needs you right now.</p>}
         {reminders.map((r, i) => <p key={i}>· {r.text}</p>)}
-        {betaInfo && <p className="small muted">Beta code {betaInfo.code}: {betaInfo.uses} of {betaInfo.maxUses} uses, expires {betaInfo.expires}.</p>}
+        {betaInfo && (betaInfo.configured && betaInfo.code ? (
+          <p className="small muted">Beta code {betaInfo.code}: {betaInfo.uses} of {betaInfo.maxUses} uses, expires {betaInfo.expires}.</p>
+        ) : (
+          <p className="small"><strong>No beta code is set up yet.</strong> Set one below before inviting testers. Until then, nobody can unlock beta access with a code.</p>
+        ))}
+        {betaInfo && (
+          betaInfo.redeemedBy && betaInfo.redeemedBy.length > 0 ? (
+            <div>
+              <p className="small" style={{ margin: '4px 0' }}><strong>Redeemed by:</strong></p>
+              {betaInfo.redeemedBy.map((r, i) => (
+                <p key={`${r.email}-${i}`} className="small muted" style={{ margin: '2px 0' }}>{r.email} · {new Date(r.redeemedAt).toLocaleDateString()}</p>
+              ))}
+            </div>
+          ) : (
+            <p className="small muted">No one has redeemed a beta code yet.</p>
+          )
+        )}
+        {api.getMode() === 'server' && storageAvailable === false && (
+          <p className="small"><strong>Photo and video storage is not turned on.</strong> New uploads cannot come in through the app, and anything already listed below cannot be played, viewed, or deleted here until storage is turned on. Assessment videos still come by email.</p>
+        )}
         {api.getMode() === 'server' && (
           <div className="card">
             <h4 style={{ margin: '0 0 4px' }}>Change the beta code</h4>
-            <p className="small muted">Clients enter this code to unlock beta access. Changing it does not lock out clients who already unlocked.</p>
+            <p className="small muted">Clients enter this code to unlock beta access. Saving a new code stops the old code right away: anyone who has not redeemed yet must use the new one. Clients who already unlocked beta access keep it.</p>
             <div className="grid2">
               <div>
                 <label htmlFor="beta-code">New code</label>
-                <input id="beta-code" value={newBetaCode} onChange={(e) => setNewBetaCode(e.target.value)} placeholder={betaInfo?.code || 'ACTIVEBETA'} autoCapitalize="characters" />
+                <input id="beta-code" value={newBetaCode} onChange={(e) => setNewBetaCode(e.target.value)} placeholder="Type a new code" autoComplete="off" autoCapitalize="characters" />
               </div>
               <div>
                 <label htmlFor="beta-uses">Max uses</label>
@@ -178,12 +231,22 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
               className="primary"
               style={{ marginTop: 10 }}
               onClick={() => withBusy('beta', async () => {
+                const codeToSave = newBetaCode.trim().toUpperCase();
+                if (!codeToSave) {
+                  setBetaMsg('Type the new code first. The old code keeps working until you save a new one.');
+                  return;
+                }
+                if (betaInfo?.configured && codeToSave === betaInfo.code.toUpperCase()) {
+                  setBetaMsg('That is the current code. Type a different code to change it.');
+                  return;
+                }
                 try {
-                  await api.coachSetBeta(newBetaCode.trim().toUpperCase() || betaInfo?.code || 'ACTIVEBETA', Number(newBetaUses) || 25, newBetaExpires);
+                  await api.coachSetBeta(codeToSave, Number(newBetaUses) || 25, newBetaExpires);
                   const s = await api.coachSettings();
                   setBetaInfo(s);
-                  setBetaMsg('Beta code updated.');
-                  toast('Beta code updated.');
+                  setNewBetaCode('');
+                  setBetaMsg('Beta code updated. The old code no longer works.');
+                  toast('Beta code updated. The old code no longer works.');
                 } catch {
                   setBetaMsg('That could not be saved. Check the code, uses, and expiry.');
                 }
@@ -388,7 +451,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
               const ci = selected.data.checkins.filter((x) => new Date(String(x.date)).getTime() >= weekAgo).length;
               const rows: [string, number, number][] = [
                 ['Workouts', w, 3],
-                ['Cardio minutes', cardio, 150],
+                ['Cardio minutes (low end of the 150 to 300 target)', cardio, 150],
                 // Daily check-in means 7 in a week, not 3.
                 ['Check-ins', ci, 7],
               ];
@@ -453,11 +516,11 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                   })()}
                   <h5 style={{ margin: '10px 0 2px' }}>Workouts, last 4 weeks</h5>
                   {bar(weekCounts, maxW)}
-                  <h5 style={{ margin: '10px 0 2px' }}>Cardio minutes, last 4 weeks (gold line: 150 target)</h5>
+                  <h5 style={{ margin: '10px 0 2px' }}>Cardio minutes, last 4 weeks (gold line: 150, the low end of the 150 to 300 target)</h5>
                   {bar(cardioWeeks, maxC, 150)}
                   <h5 style={{ margin: '10px 0 2px' }}>Strength trend per lift</h5>
                   {exList.length === 0 ? (
-                    <p className="small muted">No personal records yet. A PR is logged when the client finishes a workout heavier, or with more reps, than last time.</p>
+                    <p className="small muted">No personal records yet. A PR means beating the all-time best on a move. The first log of a move is the baseline, not a PR.</p>
                   ) : (
                     <>
                       <label htmlFor="coach-strength-ex">Which lift?</label>
@@ -600,13 +663,56 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
 
           <div className="card">
             <h4 style={{ margin: '0 0 4px' }}>First assessment to review</h4>
-            <p className="small muted">A client cannot always see their own imbalance, so the first assessment stays provisional until you review it. Approve it and their starting phase confirms and Week 1 unlocks. Not yet leaves the phase provisional and the client can re-submit. No XP here. Video: the client emails it to activelifepersonal@gmail.com, subject like Your Name – Week 1 Assessment. Check there if you need to see the movement.</p>
+            <p className="small muted">A client cannot always see their own imbalance, so the first assessment stays provisional until you review it. Approve it and their starting phase confirms and Week 1 unlocks. Not yet leaves the phase provisional and the client can re-submit. No XP here. Video: the client emails it to activelifepersonal@gmail.com, subject like Your Name, Week 1 Assessment. Check there if you need to see the movement.</p>
             {!selected.data.assessmentDone && (
               <p className="small"><strong>No assessment yet.</strong></p>
             )}
             {selected.data.assessmentDone && !assessmentPending(selected.data) && (
               <p className="small"><strong>{assessmentStatus(selected.data) === 'approved' ? 'Assessment approved.' : 'Assessment marked not yet. The client can re-submit.'}</strong></p>
             )}
+            {(() => {
+              const answers = (selected.data.assessment as { answers?: Record<string, unknown> } | null)?.answers;
+              const labels: [string, string][] = [
+                ['mainGoal12Weeks', 'Main goal for the next 12 weeks'],
+                ['healthAndTrainingHistory', 'Health and training history'],
+                ['trainingBackground', 'Training background'],
+                ['achesPainsInjuries', 'Aches, pains, and injuries'],
+                ['healthNote', 'Health note'],
+                ['otherEquipment', 'Other equipment'],
+                ['trainingSpace', 'Training space'],
+                ['weeklyTimeAndDays', 'Weekly time and days'],
+              ];
+              const filled = answers
+                ? labels.filter(([key]) => typeof answers[key] === 'string' && (answers[key] as string).trim())
+                : [];
+              const parq = answers && typeof answers.parq === 'object' && answers.parq !== null
+                ? (answers.parq as Record<string, string>)
+                : {};
+              const parqYes = Object.keys(parq).filter((q) => parq[q] === 'yes');
+              const parqAnswered = Object.keys(parq).length;
+              if (!selected.data.assessmentDone) return null;
+              return (
+                <div style={{ borderTop: '1px solid #d7e3ee', padding: '8px 0' }}>
+                  <p className="small" style={{ margin: '2px 0' }}><strong>What the client wrote</strong></p>
+                  {filled.length === 0 && parqAnswered === 0 && (
+                    <p className="small muted" style={{ margin: '2px 0' }}>No written answers saved with this assessment. Older assessments did not collect them.</p>
+                  )}
+                  {filled.map(([key, label]) => (
+                    <p key={key} className="small" style={{ margin: '4px 0' }}><strong>{label}:</strong> {String(answers?.[key])}</p>
+                  ))}
+                  {parqAnswered > 0 && (
+                    parqYes.length > 0 ? (
+                      <div>
+                        <p className="small" style={{ margin: '4px 0' }}><strong>Health screen, answered yes:</strong></p>
+                        {parqYes.map((q) => <p key={q} className="small" style={{ margin: '2px 0 2px 12px' }}>· {q}</p>)}
+                      </div>
+                    ) : (
+                      <p className="small" style={{ margin: '4px 0' }}><strong>Health screen:</strong> answered no to every question.</p>
+                    )
+                  )}
+                </div>
+              );
+            })()}
             {assessmentPending(selected.data) && selected.data.assessment && (
               <div style={{ borderTop: '1px solid #d7e3ee', padding: '8px 0' }}>
                 <p className="small" style={{ margin: '2px 0' }}><strong>First assessment</strong> · Starting phase: Phase {selected.data.assessment.startingPhase}</p>
@@ -656,7 +762,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
 
           <div className="card">
             <h4 style={{ margin: '0 0 4px' }}>Retests to review</h4>
-            <p className="small muted">A client cannot always see their own imbalance, so no retest moves a phase until you review it. Approve a clean one and the phase, corrective steps and +20 XP apply. Not yet leaves the phase put. If you need to see the movement, ask for a form-check clip in Messages, or watch an assessment video below. Video: the client emails it to activelifepersonal@gmail.com – check there if you need to see the movement.</p>
+            <p className="small muted">A client cannot always see their own imbalance, so no retest moves a phase until you review it. Approve a clean one and the phase, corrective steps and +20 XP apply. Not yet leaves the phase put. If you need to see the movement, ask for a form-check clip in Messages, or watch an assessment video below. Video: the client emails it to activelifepersonal@gmail.com. Check there if you need to see the movement.</p>
             {pendingRetests(selected.data).length === 0 && (
               <p className="small"><strong>No retests waiting for review.</strong></p>
             )}
@@ -808,7 +914,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
 
           <div className="card">
             <h4 style={{ margin: '0 0 4px' }}>Reset this client's password</h4>
-            <p className="small muted">No reset email is sent in beta. Make a one-time code here, send it to the client in a message, and they enter it on the sign-in screen under "Set a new password". It works for 1 hour, once.</p>
+            <p className="small muted">No reset email is sent in beta. Make a one-time code here, send it to the client in a message, and they enter it on the sign-in screen under "I have a reset code". It works for 1 hour, once.</p>
             {api.getMode() === 'server' ? (
               <>
                 <button
@@ -837,17 +943,17 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
 
           <h3>Assessment videos</h3>
           {(selected.data.assessmentVideos || []).length === 0 && (
-            <p className="muted">No assessment videos from this client yet. Filming is optional.</p>
+            <p className="muted">No assessment videos from this client yet. Filming is optional.{mediaBlocked ? ' In-app video storage is not turned on, so assessment videos come by email for now.' : ''}</p>
           )}
           {(selected.data.assessmentVideos || []).map((v) => (
             <div key={v.id} style={{ borderTop: '1px solid #d7e3ee', padding: '8px 0' }}>
               <p>
                 <strong>{v.label}</strong> · Week {v.week} · {new Date(v.date).toLocaleDateString()} · {(v.sizeBytes / 1024 / 1024).toFixed(1)} MB
               </p>
-              {api.getMode() === 'server' ? (
+              {api.getMode() === 'server' && !mediaBlocked ? (
                 <video src={api.coachVideoUrl(selected.id, v.key)} controls style={{ width: '100%', maxHeight: 280 }} />
               ) : (
-                <p className="small muted">Video playback needs the live app with video storage set up.</p>
+                <p className="small muted">{mediaBlocked ? 'Video storage is not turned on, so this video cannot be played or deleted here yet. It has not been deleted.' : 'Video playback needs the live app with video storage set up.'}</p>
               )}
               <div className="row" style={{ marginTop: 8 }}>
                 {deleteVideoKey === v.key ? (
@@ -861,8 +967,8 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                           setClients((prev) => prev.map((c) => (c.id === selected.id ? { ...c, data: { ...c.data, assessmentVideos: (c.data.assessmentVideos || []).filter((x) => x.key !== v.key) } } : c)));
                           setSelected((prev) => (prev ? { ...prev, data: { ...prev.data, assessmentVideos: (prev.data.assessmentVideos || []).filter((x) => x.key !== v.key) } } : prev));
                           setVideoMsg('Video deleted.');
-                        } catch {
-                          setVideoMsg('That video could not be deleted. Try again.');
+                        } catch (e) {
+                          setVideoMsg(e instanceof Error ? e.message : 'That video could not be deleted. It has not been deleted.');
                         }
                         setDeleteVideoKey('');
                       }}
@@ -872,7 +978,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                     <button onClick={() => setDeleteVideoKey('')}>Cancel</button>
                   </span>
                 ) : (
-                  <button onClick={() => setDeleteVideoKey(v.key)}>Delete video</button>
+                  <button disabled={mediaBlocked} onClick={() => setDeleteVideoKey(v.key)}>Delete video</button>
                 )}
               </div>
             </div>
@@ -891,7 +997,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                 {api.getMode() === 'server' ? (
                   <video src={api.coachCheckinVideoUrl(selected.id, v.key)} controls style={{ width: '100%', maxHeight: 280 }} />
                 ) : (
-                  <p className="small muted">Video playback needs the live app with video storage set up.</p>
+                  <p className="small muted">{mediaBlocked ? 'Video storage is not turned on, so this video cannot be played or deleted here yet. It has not been deleted.' : 'Video playback needs the live app with video storage set up.'}</p>
                 )}
                 <div className="row" style={{ marginTop: 8 }}>
                   {deleteVideoKey === v.key ? (
@@ -904,13 +1010,13 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                           setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: { ...cl.data, checkins: strip(cl.data.checkins as never), messages: strip(cl.data.messages as never) } } : cl)));
                           setSelected((prev) => (prev ? { ...prev, data: { ...prev.data, checkins: strip(prev.data.checkins as never), messages: strip(prev.data.messages as never) } } : prev));
                           setVideoMsg('Video deleted.');
-                        } catch { setVideoMsg('That video could not be deleted. Try again.'); }
+                        } catch (e) { setVideoMsg(e instanceof Error ? e.message : 'That video could not be deleted. It has not been deleted.'); }
                         setDeleteVideoKey('');
                       }}>Yes, delete</button>{' '}
                       <button onClick={() => setDeleteVideoKey('')}>Cancel</button>
                     </span>
                   ) : (
-                    <button onClick={() => setDeleteVideoKey(v.key)}>Delete video</button>
+                    <button disabled={mediaBlocked} onClick={() => setDeleteVideoKey(v.key)}>Delete video</button>
                   )}
                 </div>
               </div>
@@ -919,15 +1025,15 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
 
           <h3>Progress photos</h3>
           {(selected.data.progressPhotos || []).length === 0 && (
-            <p className="muted">No progress photos from this client yet.</p>
+            <p className="muted">No progress photos from this client yet.{mediaBlocked ? ' In-app photo storage is not turned on, so do not ask the client to upload one in the app yet.' : ''}</p>
           )}
           {(selected.data.progressPhotos || []).map((ph) => (
             <div key={ph.id} style={{ borderTop: '1px solid #d7e3ee', padding: '8px 0' }}>
               <p><strong>{new Date(ph.date).toLocaleDateString()}</strong>{ph.note ? ` · ${ph.note}` : ''} · {(ph.sizeBytes / 1024 / 1024).toFixed(1)} MB</p>
-              {api.getMode() === 'server' ? (
+              {api.getMode() === 'server' && !mediaBlocked ? (
                 <img src={api.coachPhotoUrl(selected.id, ph.key)} alt={`Progress photo ${new Date(ph.date).toLocaleDateString()}`} style={{ width: '100%', maxHeight: 320, objectFit: 'contain' }} />
               ) : (
-                <p className="small muted">Photo viewing needs the live app with photo storage set up.</p>
+                <p className="small muted">{mediaBlocked ? 'Photo storage is not turned on, so this photo cannot be viewed or deleted here yet. It has not been deleted.' : 'Photo viewing needs the live app with photo storage set up.'}</p>
               )}
               <div className="row" style={{ marginTop: 8 }}>
                 {deleteVideoKey === ph.key ? (
@@ -939,13 +1045,13 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                         setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: { ...cl.data, progressPhotos: (cl.data.progressPhotos || []).filter((x) => x.key !== ph.key) } } : cl)));
                         setSelected((prev) => (prev ? { ...prev, data: { ...prev.data, progressPhotos: (prev.data.progressPhotos || []).filter((x) => x.key !== ph.key) } } : prev));
                         setVideoMsg('Photo deleted.');
-                      } catch { setVideoMsg('That photo could not be deleted. Try again.'); }
+                      } catch (e) { setVideoMsg(e instanceof Error ? e.message : 'That photo could not be deleted. It has not been deleted.'); }
                       setDeleteVideoKey('');
                     }}>Yes, delete</button>{' '}
                     <button onClick={() => setDeleteVideoKey('')}>Cancel</button>
                   </span>
                 ) : (
-                  <button onClick={() => setDeleteVideoKey(ph.key)}>Delete photo</button>
+                  <button disabled={mediaBlocked} onClick={() => setDeleteVideoKey(ph.key)}>Delete photo</button>
                 )}
               </div>
             </div>
@@ -962,10 +1068,10 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
               )}
               <p><strong>{m.kind === 'video-call-request' ? 'Video call request' : m.kind}:</strong> {m.body}</p>
               {m.kind === 'video-call-request' && m.callStatus === 'confirmed' && m.callTime && <p className="ok">Confirmed: {m.callTime}</p>}
-              {m.video && api.getMode() === 'server' && (
+              {m.video && api.getMode() === 'server' && !mediaBlocked && (
                 <video src={api.coachCheckinVideoUrl(selected.id, m.video.key)} controls style={{ width: '100%', maxHeight: 280 }} />
               )}
-              {m.video && api.getMode() !== 'server' && <p className="small muted">Video attached ({(m.video.sizeBytes / 1024 / 1024).toFixed(1)} MB). Playback needs the live app with video storage set up.</p>}
+              {m.video && (api.getMode() !== 'server' || mediaBlocked) && <p className="small muted">Video attached ({(m.video.sizeBytes / 1024 / 1024).toFixed(1)} MB). {mediaBlocked ? 'Video storage is not turned on, so it cannot be played or deleted here yet. It has not been deleted.' : 'Playback needs the live app with video storage set up.'}</p>}
               {m.video && (
                 <div className="row" style={{ marginTop: 4 }}>
                   {deleteVideoKey === `msg-${m.id}` ? (
@@ -979,7 +1085,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                             setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: { ...cl.data, messages: cl.data.messages.map((x) => (x.id === m.id ? { ...x, video: undefined } : x)) } } : cl)));
                             setSelected((prev) => (prev ? { ...prev, data: { ...prev.data, messages: prev.data.messages.map((x) => (x.id === m.id ? { ...x, video: undefined } : x)) } } : prev));
                             setVideoMsg('Video deleted.');
-                          } catch { setVideoMsg('That video could not be deleted. Try again.'); }
+                          } catch (e) { setVideoMsg(e instanceof Error ? e.message : 'That video could not be deleted. It has not been deleted.'); }
                           setDeleteVideoKey('');
                         }}
                       >
@@ -988,7 +1094,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                       <button onClick={() => setDeleteVideoKey('')}>Cancel</button>
                     </span>
                   ) : (
-                    <button onClick={() => setDeleteVideoKey(`msg-${m.id}`)}>Delete this video</button>
+                    <button disabled={mediaBlocked} onClick={() => setDeleteVideoKey(`msg-${m.id}`)}>Delete this video</button>
                   )}
                 </div>
               )}
@@ -1187,7 +1293,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
               Last saved check sheet: {new Date(selected.data.cesSheet.date).toLocaleDateString()} · {selected.data.cesSheet.marks.length} findings
               {selected.data.cesSheet.sides ? ` · ${Object.keys(selected.data.cesSheet.sides).length} with a side noted` : ''}
               {selected.data.cesSheet.davies && (selected.data.cesSheet.davies.right != null || selected.data.cesSheet.davies.left != null)
-                ? ` · Davies: right ${selected.data.cesSheet.davies.right ?? '—'}, left ${selected.data.cesSheet.davies.left ?? '—'} touches`
+                ? ` · Davies: right ${selected.data.cesSheet.davies.right ?? 'not set'}, left ${selected.data.cesSheet.davies.left ?? 'not set'} touches`
                 : ''}
               .
             </p>

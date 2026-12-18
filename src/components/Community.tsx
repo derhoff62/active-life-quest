@@ -105,7 +105,7 @@ export default function Community({ ctx }: { ctx: Ctx }) {
     });
     toast(
       turningOn
-        ? 'You joined the community board. Only your guardian name and this month’s showing up counts are shared.'
+        ? 'You joined the community board. Your guardian name is now public to everyone else on the board, with this month’s showing up counts.'
         : 'You left the community board. Your name is off it now.',
     );
     window.setTimeout(() => setSaving(false), 700);
@@ -132,7 +132,7 @@ export default function Community({ ctx }: { ctx: Ctx }) {
       <div className="switch-row">
         <span>
           <h3 style={{ margin: 0 }}>Community board</h3>
-          <span className="switch-helper">Turn on to join the board.</span>
+          <span className="switch-helper">{optedIn ? 'You are on the board. Turn off any time and your guardian name comes straight off.' : 'Turn on to join the board.'}</span>
         </span>
         <Switch
           checked={optedIn}
@@ -145,6 +145,9 @@ export default function Community({ ctx }: { ctx: Ctx }) {
         <>
           <p className="small muted">
             See how everyone is showing up, without anyone seeing your real name.
+          </p>
+          <p className="small">
+            <strong>Your guardian name is public on this board.</strong> Everyone else who joins can see it. If your guardian name is your real name, or close to it, change it before you join, or stay off the board.
           </p>
           <details>
             <summary>What is shared</summary>
@@ -163,7 +166,10 @@ export default function Community({ ctx }: { ctx: Ctx }) {
       {optedIn && (
         <>
           <p className="small muted">
-            See how everyone is showing up, without anyone seeing your real name. Turn it on to join. Turn it off any time and your name comes straight off.
+            You are on the board. Turn it off any time and your guardian name comes straight off.
+          </p>
+          <p className="small">
+            <strong>Your guardian name is public on this board.</strong> Everyone else who joins can see it, with this month’s showing up counts. Your real name, email, weight, measurements, and photos are never shared here.
           </p>
           <p className="small">
             <strong>Shared when you join:</strong> your guardian name, and this month’s workouts, check-ins, cardio minutes, and streak days.

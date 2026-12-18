@@ -184,7 +184,13 @@ export function progressionLineFor(
   const parsed = parseReps(ex.reps);
   if (parsed.timed || parsed.count === null) return null;
   if (!last || !last.r) {
-    return `First time on this move. Pick a weight you can lift for ${lo} rep${lo === 1 ? '' : 's'} with good form.`;
+    // Reps in reserve, never a one-rep max: the Phase 4 range starts
+    // at 1 rep, and telling a beginner to find a weight they can
+    // lift once is a max test, not a starting weight.
+    if (phase >= 4) {
+      return 'First time on this move. Start lighter than you think: pick a weight you could lift for 5 reps with good form, and stop each set with 2 to 3 good reps still in you. Never test a one-rep max to find your weight.';
+    }
+    return `First time on this move. Pick a weight you can lift for ${lo} reps with good form, with 2 to 3 good reps still in you at the end of the set.`;
   }
   const lastReps = Number(last.r) || 0;
   const lastW = last.w ? `${last.w} lb x ` : '';
@@ -201,8 +207,8 @@ export function progressionLineFor(
 // and Week 8 is a retest week. Deload weeks are Weeks 12, 24, 36, 48,
 // and 52 (see yearPlan.ts DELOAD_WEEKS): one fewer set on every move,
 // capped at a short session, with a lighter weight.
-export function microWeekFor(weekInCycle: number): 1 | 2 | 3 | 4 {
-  return ((((weekInCycle - 1) % 4) + 4) % 4 + 1) as 1 | 2 | 3 | 4;
+export function microWeekFor(weekInStretch: number): 1 | 2 | 3 | 4 {
+  return ((((weekInStretch - 1) % 4) + 4) % 4 + 1) as 1 | 2 | 3 | 4;
 }
 
 export interface WeekStep {
@@ -212,8 +218,8 @@ export interface WeekStep {
   line: string;
 }
 
-export function weekStepFor(weekInCycle: number): WeekStep {
-  const microWeek = microWeekFor(weekInCycle);
+export function weekStepFor(weekInStretch: number): WeekStep {
+  const microWeek = microWeekFor(weekInStretch);
   if (microWeek === 2) {
     return { microWeek, repsDelta: 1, setsDelta: 0, line: 'Week 2 of this block: add 1 rep on your main lifts.' };
   }
@@ -236,7 +242,35 @@ export function addReps(reps: string, delta: number): string {
   return `${parsed.count + delta} reps${suffix}`;
 }
 
-export const DELOAD_LINE = 'Deload week. Use a weight you could lift for 3 more reps. Lighter this week, then your retest.';
+export const DELOAD_LINE = 'Deload week: a planned easier week so your body can catch up. Use a weight you could lift for 3 more reps. Lighter this week, then your retest.';
+
+// ------------------------------------------------------------ JARGON GLOSSES
+// Plain words for the game and training terms, shown where each term is
+// first met. One place, so every tab explains a term the same way.
+export const JARGON_GLOSSES: Record<string, string> = {
+  xp: 'XP means experience points. You earn them for showing up: workouts, check-ins, sleep, and daily quests. XP raises your level.',
+  mana: 'Mana is the fuel for your spells: the points you spend to cast in a boss round. You earn mana from daily things, and it refills each day.',
+  hp: 'HP is a boss round health bar. It drops when your spells land, and the round is won when it reaches 0.',
+  tempo: 'Tempo is the speed of a rep, written like 4/2/1: lower for 4 seconds, pause for 2, lift for 1. The lowering part is the slow part.',
+  inhibit: 'Inhibit means calm a tight muscle down first, usually with a foam roller.',
+  lengthen: 'Lengthen means stretch that same muscle after rolling it.',
+  activation: 'Activation means wake up the muscles that should be doing the work, with light, controlled reps.',
+  integration: 'Integration means put it together in a full move, like a squat, with the new pattern.',
+  provisional: 'Provisional means not final yet. Your starting phase is provisional until Derek reviews your assessment and approves it.',
+  deload: 'A deload week is a planned easier week: lighter weights and fewer sets, so your body can catch up before your retest.',
+  pr: 'PR means personal record: the best weight you have lifted on a move. Your first log is your starting point, not a record.',
+  phase: 'A phase is one step in your training plan. Each phase builds on the one before it.',
+  stretch: 'A stretch is 12 weeks of the road. When one stretch ends with a retest, the next stretch begins. Nothing resets.',
+  'reps-in-reserve': 'Reps in reserve means good reps still in you when you stop the set. Stopping with 2 to 3 reps in reserve means you could have done 2 to 3 more with good form.',
+  'zone-2': 'Zone 2 is an easy cardio pace: you can talk in short sentences while you move.',
+};
+
+export const PROVISIONAL_LINE =
+  'Your starting phase is provisional, which means not final yet. Derek reviews your assessment first, then your workouts unlock.';
+
+export const MOVEMENT_WARMUP_LINE =
+  'Your movement warm-up: short corrective work before your workout, picked from your assessment. It helps you move well. Derek cannot fix, treat, diagnose, or cure pain.';
+
 
 // ------------------------------------------------- WORKOUT TIME SPLIT
 // Every workout is a warm-up, the main work, and a cool-down, inside
@@ -271,7 +305,7 @@ const EXERCISE_VIDEOS: Record<string, string> = {
 };
 
 // Derek's corrective clips, by the corrective template whose
-// activation move they show. Shown in the fix-it warm-up card next to
+// activation move they show. Shown in the movement warm-up card next to
 // the activation line. Only templates whose activation move is named
 // in the clip are listed: the other Nov 25 takes (band-resisted toe
 // raise, box squat to overhead press, seated hip stretch leg lift,
@@ -1710,7 +1744,7 @@ export function splitForDays(days: number, phase = 1, style: TrainingStyle = 'fu
 // week at 6 days, so weekly sets per muscle = 2 x per-session sets,
 // inside PHASE_WEEKLY_SETS (P1 6-10, P2 8-12, P3 10-15, P4 12-18,
 // P5 10-15); each muscle rests 2 to 3 days between its sessions; start
-// with your fix-it warm-up (corrective work first, as the assessment
+// with your movement warm-up (corrective work first, as the assessment
 // flagged it). Phase gating is the same as the full-body workouts:
 // the Workout.phase field drives the existing unlock checks, so Phase 4
 // stays locked behind the Week 12 retest and Phase 5 behind a clean
@@ -1728,49 +1762,49 @@ function pplWorkout(id: string, title: string, phase: number, minutes: number, n
 }
 
 export const PPL_WORKOUTS: Workout[] = [
-  pplWorkout('p1push', 'Phase 1 Push', 1, 35, 'Push day: chest, shoulders, and triceps. Compound lifts first. Lower for 3 to 4 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Push day.', '4/2/1', [
+  pplWorkout('p1push', 'Phase 1 Push', 1, 35, 'Push day: chest, shoulders, and triceps. Compound lifts first. Lower for 3 to 4 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Push day.', '4/2/1', [
     ['Dumbbell Bench Press', 2, '12 reps', 60], ['Dumbbell Overhead Press', 2, '12 reps', 60], ['Seated Dumbbell Overhead Press', 2, '12 reps', 60], ['Push-Up', 2, '12 reps', 60], ['Side Plank', 2, '15 seconds each side', 30],
   ]),
-  pplWorkout('p1pull', 'Phase 1 Pull', 1, 30, 'Pull day: back and the hinge. Compound lifts first. Lower for 3 to 4 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Pull day.', '4/2/1', [
+  pplWorkout('p1pull', 'Phase 1 Pull', 1, 30, 'Pull day: back and the hinge. Compound lifts first. Lower for 3 to 4 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Pull day.', '4/2/1', [
     ['Lat Pulldown', 2, '12 reps', 60], ['Seated Cable Row', 2, '12 reps', 60], ['Romanian Deadlift', 2, '12 reps', 60], ['Pallof Press', 2, '12 reps each side', 30],
   ]),
-  pplWorkout('p1legs', 'Phase 1 Legs', 1, 40, 'Legs day: squat, single-leg, and hinge. Compound lifts first. Lower for 3 to 4 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '4/2/1', [
+  pplWorkout('p1legs', 'Phase 1 Legs', 1, 40, 'Legs day: squat, single-leg, and hinge. Compound lifts first. Lower for 3 to 4 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '4/2/1', [
     ['Dumbbell Goblet Squat', 3, '12 reps', 60], ['Leg Press', 3, '12 reps', 60], ['Split Squat', 3, '12 reps each leg', 60], ['Single-Leg Romanian Deadlift', 3, '12 reps each leg', 60], ['Glute Bridge', 2, '15 reps', 30],
   ]),
-  pplWorkout('p2push', 'Phase 2 Push', 2, 40, 'Push day: chest, shoulders, and triceps. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Push day.', '3/2/1', [
+  pplWorkout('p2push', 'Phase 2 Push', 2, 40, 'Push day: chest, shoulders, and triceps. Compound lifts first. Lower for 3 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Push day.', '3/2/1', [
     ['Dumbbell Bench Press', 3, '10 reps', 45], ['Dumbbell Overhead Press', 3, '10 reps', 45], ['Seated Dumbbell Overhead Press', 3, '10 reps', 45], ['Push-Up', 3, '10 reps', 45], ['Side Plank', 3, '30 seconds each side', 30],
   ]),
-  pplWorkout('p2pull', 'Phase 2 Pull', 2, 35, 'Pull day: back and the hinge. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Pull day.', '3/2/1', [
+  pplWorkout('p2pull', 'Phase 2 Pull', 2, 35, 'Pull day: back and the hinge. Compound lifts first. Lower for 3 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Pull day.', '3/2/1', [
     ['Lat Pulldown', 3, '10 reps', 45], ['Seated Cable Row', 3, '10 reps', 45], ['Romanian Deadlift', 3, '10 reps', 45], ['Pallof Press', 3, '10 reps each side', 30],
   ]),
-  pplWorkout('p2legs', 'Phase 2 Legs', 2, 50, 'Legs day: squat, single-leg, and hinge. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '3/2/1', [
+  pplWorkout('p2legs', 'Phase 2 Legs', 2, 50, 'Legs day: squat, single-leg, and hinge. Compound lifts first. Lower for 3 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '3/2/1', [
     ['Barbell Back Squat', 4, '8 reps', 60], ['Leg Press', 4, '8 reps', 120], ['Split Squat', 4, '10 reps each leg', 45], ['Single-Leg Romanian Deadlift', 4, '8 reps each leg', 45], ['Glute Bridge', 3, '12 reps', 30],
   ]),
-  pplWorkout('p3push', 'Phase 3 Push', 3, 45, 'Push day: chest, shoulders, and triceps. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Push day.', '3/1/1', [
+  pplWorkout('p3push', 'Phase 3 Push', 3, 45, 'Push day: chest, shoulders, and triceps. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Push day.', '3/1/1', [
     ['Dumbbell Bench Press', 3, '8 reps', 90], ['Dumbbell Overhead Press', 3, '8 reps', 90], ['Seated Dumbbell Overhead Press', 3, '8 reps', 90], ['Push-Up', 3, '8 reps', 90], ['Side Plank', 3, '30 seconds each side', 30],
   ]),
-  pplWorkout('p3pull', 'Phase 3 Pull', 3, 40, 'Pull day: back and the hinge. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Pull day.', '3/1/1', [
+  pplWorkout('p3pull', 'Phase 3 Pull', 3, 40, 'Pull day: back and the hinge. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Pull day.', '3/1/1', [
     ['Lat Pulldown', 3, '8 reps', 90], ['Seated Cable Row', 3, '10 reps', 90], ['Romanian Deadlift', 4, '8 reps', 90], ['Pallof Press', 3, '10 reps each side', 30],
   ]),
-  pplWorkout('p3legs', 'Phase 3 Legs', 3, 55, 'Legs day: squat, single-leg, and hinge. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '3/1/1', [
+  pplWorkout('p3legs', 'Phase 3 Legs', 3, 55, 'Legs day: squat, single-leg, and hinge. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '3/1/1', [
     ['Barbell Back Squat', 5, '6 reps', 120], ['Leg Press', 5, '6 reps', 120], ['Split Squat', 5, '10 reps each leg', 45], ['Single-Leg Romanian Deadlift', 5, '8 reps each leg', 45], ['Glute Bridge', 3, '12 reps', 30],
   ]),
-  pplWorkout('p4push', 'Phase 4 Push', 4, 50, 'Push day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Push day.', '3/1/1', [
+  pplWorkout('p4push', 'Phase 4 Push', 4, 50, 'Push day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Push day.', '3/1/1', [
     ['Dumbbell Bench Press', 4, '5 reps', 180], ['Dumbbell Overhead Press', 4, '5 reps', 180], ['Seated Dumbbell Overhead Press', 4, '5 reps', 180], ['Push-Up', 4, '5 reps', 180], ['Side Plank', 3, '45 seconds each side', 60],
   ]),
-  pplWorkout('p4pull', 'Phase 4 Pull', 4, 45, 'Pull day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Pull day.', '3/1/1', [
+  pplWorkout('p4pull', 'Phase 4 Pull', 4, 45, 'Pull day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Pull day.', '3/1/1', [
     ['Lat Pulldown', 4, '5 reps', 180], ['Seated Cable Row', 4, '5 reps', 180], ['Barbell Deadlift', 5, '3 reps', 240], ['Pallof Press', 3, '5 reps each side', 60],
   ]),
-  pplWorkout('p4legs', 'Phase 4 Legs', 4, 65, 'Legs day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '3/1/1', [
+  pplWorkout('p4legs', 'Phase 4 Legs', 4, 65, 'Legs day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '3/1/1', [
     ['Barbell Back Squat', 6, '3 reps', 240], ['Leg Press', 6, '3 reps', 240], ['Split Squat', 6, '5 reps each leg', 120], ['Single-Leg Romanian Deadlift', 6, '5 reps each leg', 120], ['Glute Bridge', 3, '5 reps', 60],
   ]),
-  pplWorkout('p5push', 'Phase 5 Push', 5, 50, 'Push day: power. Fast, controlled reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Push day.', '3/1/1', [
+  pplWorkout('p5push', 'Phase 5 Push', 5, 50, 'Push day: power. Fast, controlled reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Push day.', '3/1/1', [
     ['Dumbbell Bench Press', 3, '5 reps', 180], ['Dumbbell Overhead Press', 4, '5 reps', 180], ['Seated Dumbbell Overhead Press', 3, '5 reps', 180], ['Push-Up', 4, '5 reps', 180], ['Side Plank', 3, '30 seconds each side', 60],
   ]),
-  pplWorkout('p5pull', 'Phase 5 Pull', 5, 45, 'Pull day: power. Fast, controlled reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Pull day.', '3/1/1', [
+  pplWorkout('p5pull', 'Phase 5 Pull', 5, 45, 'Pull day: power. Fast, controlled reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Pull day.', '3/1/1', [
     ['Lat Pulldown', 4, '5 reps', 180], ['Barbell Deadlift', 4, '3 reps', 240], ['Seated Cable Row', 3, '5 reps', 180], ['Pallof Press', 3, '5 reps each side', 60],
   ]),
-  pplWorkout('p5legs', 'Phase 5 Legs', 5, 60, 'Legs day: power. Fast, controlled, explosive reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '3/1/1', [
+  pplWorkout('p5legs', 'Phase 5 Legs', 5, 60, 'Legs day: power. Fast, controlled, explosive reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Legs day.', '3/1/1', [
     ['Barbell Back Squat', 5, '3 reps', 240], ['Leg Press', 5, '3 reps', 240], ['Step-Up', 5, '5 reps each leg', 180], ['Single-Leg Romanian Deadlift', 5, '5 reps each leg', 120], ['Kettlebell Swing', 3, '5 reps', 120, '1/0/1'],
   ]),
   // Light Legs day: the second Legs day in a 6-day week. Same moves
@@ -1809,7 +1843,7 @@ WORKOUTS.push(...PPL_WORKOUTS);
 // lifts first; tempo is slow on the lowering (P1 4/2/1, P2 3/2/1,
 // P3-5 3/1/1); rest follows the phase (P3 main lifts 90s-2min,
 // accessories 0-60s; P4 main lifts 3-5min); each muscle rests 2 to 3
-// days between its sessions; start with your fix-it warm-up
+// days between its sessions; start with your movement warm-up
 // (corrective work first, as the assessment flagged it). Phase gating
 // is the same as the full-body workouts: the Workout.phase field drives
 // the existing unlock checks, so Phase 4 stays locked behind the Week
@@ -1822,64 +1856,64 @@ function ulWorkout(id: string, title: string, phase: number, minutes: number, no
 }
 
 export const UPPER_LOWER_WORKOUTS: Workout[] = [
-  ulWorkout('p1upper-a', 'Phase 1 Upper A', 1, 35, 'Upper day: chest, back, shoulders, and core. Compound lifts first. Lower for 3 to 4 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '4/2/1', [
+  ulWorkout('p1upper-a', 'Phase 1 Upper A', 1, 35, 'Upper day: chest, back, shoulders, and core. Compound lifts first. Lower for 3 to 4 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '4/2/1', [
     ['Dumbbell Bench Press', 2, '12 reps', 60], ['Seated Cable Row', 2, '12 reps', 60], ['Dumbbell Overhead Press', 2, '12 reps', 60], ['Seated Dumbbell Overhead Press', 2, '12 reps', 60], ['Pallof Press', 2, '12 reps each side', 30],
   ]),
-  ulWorkout('p1upper-b', 'Phase 1 Upper B', 1, 40, 'Upper day: chest, back, shoulders, and core. Compound lifts first. Lower for 3 to 4 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '4/2/1', [
+  ulWorkout('p1upper-b', 'Phase 1 Upper B', 1, 40, 'Upper day: chest, back, shoulders, and core. Compound lifts first. Lower for 3 to 4 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '4/2/1', [
     ['Dumbbell Bench Press', 2, '12 reps', 60], ['Push-Up', 2, '12 reps', 60], ['Seated Dumbbell Overhead Press', 2, '12 reps', 60], ['Lat Pulldown', 2, '12 reps', 60], ['Single-Arm Dumbbell Row', 2, '12 reps', 60], ['Side Plank', 2, '15 seconds each side', 30],
   ]),
-  ulWorkout('p1lower-a', 'Phase 1 Lower A', 1, 30, 'Lower day: legs, glutes, and core. Compound lifts first. Lower for 3 to 4 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '4/2/1', [
+  ulWorkout('p1lower-a', 'Phase 1 Lower A', 1, 30, 'Lower day: legs, glutes, and core. Compound lifts first. Lower for 3 to 4 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '4/2/1', [
     ['Dumbbell Goblet Squat', 3, '12 reps', 60], ['Split Squat', 2, '12 reps each leg', 60], ['Glute Bridge', 3, '15 reps', 30], ['Bird Dog', 2, '12 reps each side', 30],
   ]),
-  ulWorkout('p1lower-b', 'Phase 1 Lower B', 1, 35, 'Lower day: legs, glutes, and core. Compound lifts first. Lower for 3 to 4 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '4/2/1', [
+  ulWorkout('p1lower-b', 'Phase 1 Lower B', 1, 35, 'Lower day: legs, glutes, and core. Compound lifts first. Lower for 3 to 4 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '4/2/1', [
     ['Dumbbell Goblet Squat', 3, '12 reps', 60], ['Romanian Deadlift', 3, '12 reps', 60], ['Step-Up', 2, '12 reps each leg', 60], ['Single-Leg Romanian Deadlift', 2, '12 reps each leg', 60], ['Dead Bug', 2, '12 reps', 30],
   ]),
-  ulWorkout('p2upper-a', 'Phase 2 Upper A', 2, 40, 'Upper day: chest, back, shoulders, and core. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/2/1', [
+  ulWorkout('p2upper-a', 'Phase 2 Upper A', 2, 40, 'Upper day: chest, back, shoulders, and core. Compound lifts first. Lower for 3 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/2/1', [
     ['Dumbbell Bench Press', 3, '10 reps', 45], ['Seated Cable Row', 3, '10 reps', 45], ['Dumbbell Overhead Press', 3, '10 reps', 45], ['Seated Dumbbell Overhead Press', 3, '10 reps', 45], ['Pallof Press', 2, '10 reps each side', 30],
   ]),
-  ulWorkout('p2upper-b', 'Phase 2 Upper B', 2, 45, 'Upper day: chest, back, shoulders, and core. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/2/1', [
+  ulWorkout('p2upper-b', 'Phase 2 Upper B', 2, 45, 'Upper day: chest, back, shoulders, and core. Compound lifts first. Lower for 3 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/2/1', [
     ['Dumbbell Bench Press', 3, '10 reps', 45], ['Push-Up', 3, '10 reps', 45], ['Seated Dumbbell Overhead Press', 3, '10 reps', 45], ['Lat Pulldown', 3, '10 reps', 45], ['Single-Arm Dumbbell Row', 3, '10 reps each arm', 45], ['Side Plank', 3, '30 seconds each side', 30],
   ]),
-  ulWorkout('p2lower-a', 'Phase 2 Lower A', 2, 40, 'Lower day: legs, glutes, and core. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/2/1', [
+  ulWorkout('p2lower-a', 'Phase 2 Lower A', 2, 40, 'Lower day: legs, glutes, and core. Compound lifts first. Lower for 3 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/2/1', [
     ['Barbell Back Squat', 4, '8 reps', 60], ['Split Squat', 3, '10 reps each leg', 45], ['Glute Bridge', 4, '12 reps', 30], ['Bird Dog', 3, '8 reps each side', 30],
   ]),
-  ulWorkout('p2lower-b', 'Phase 2 Lower B', 2, 45, 'Lower day: legs, glutes, and core. Compound lifts first. Lower for 3 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/2/1', [
+  ulWorkout('p2lower-b', 'Phase 2 Lower B', 2, 45, 'Lower day: legs, glutes, and core. Compound lifts first. Lower for 3 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/2/1', [
     ['Leg Press', 4, '8 reps', 120], ['Romanian Deadlift', 4, '10 reps', 45], ['Step-Up', 3, '10 reps each leg', 45], ['Single-Leg Romanian Deadlift', 3, '8 reps each leg', 45], ['Dead Bug', 2, '8 reps', 30],
   ]),
-  ulWorkout('p3upper-a', 'Phase 3 Upper A', 3, 45, 'Upper day: chest, back, shoulders, and core. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
+  ulWorkout('p3upper-a', 'Phase 3 Upper A', 3, 45, 'Upper day: chest, back, shoulders, and core. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
     ['Dumbbell Bench Press', 3, '8 reps', 90], ['Seated Cable Row', 3, '10 reps', 90], ['Dumbbell Overhead Press', 3, '8 reps', 90], ['Seated Dumbbell Overhead Press', 4, '8 reps', 90], ['Pallof Press', 3, '10 reps each side', 30],
   ]),
-  ulWorkout('p3upper-b', 'Phase 3 Upper B', 3, 50, 'Upper day: chest, back, shoulders, and core. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
+  ulWorkout('p3upper-b', 'Phase 3 Upper B', 3, 50, 'Upper day: chest, back, shoulders, and core. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
     ['Dumbbell Bench Press', 4, '8 reps', 90], ['Push-Up', 3, '8 reps', 90], ['Seated Dumbbell Overhead Press', 4, '8 reps', 90], ['Lat Pulldown', 3, '8 reps', 90], ['Single-Arm Dumbbell Row', 4, '8 reps each arm', 90], ['Side Plank', 3, '30 seconds each side', 30],
   ]),
-  ulWorkout('p3lower-a', 'Phase 3 Lower A', 3, 45, 'Lower day: legs, glutes, and core. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/1/1', [
+  ulWorkout('p3lower-a', 'Phase 3 Lower A', 3, 45, 'Lower day: legs, glutes, and core. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/1/1', [
     ['Barbell Back Squat', 5, '6 reps', 120], ['Split Squat', 3, '10 reps each leg', 45], ['Glute Bridge', 5, '12 reps', 30], ['Bird Dog', 3, '8 reps each side', 30],
   ]),
-  ulWorkout('p3lower-b', 'Phase 3 Lower B', 3, 45, 'Lower day: legs, glutes, and core. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/1/1', [
+  ulWorkout('p3lower-b', 'Phase 3 Lower B', 3, 45, 'Lower day: legs, glutes, and core. Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/1/1', [
     ['Leg Press', 5, '6 reps', 120], ['Barbell Deadlift', 5, '6 reps', 120], ['Step-Up', 3, '10 reps each leg', 45], ['Single-Leg Romanian Deadlift', 4, '8 reps each leg', 45], ['Dead Bug', 3, '8 reps', 30],
   ]),
-  ulWorkout('p4upper-a', 'Phase 4 Upper A', 4, 50, 'Upper day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
+  ulWorkout('p4upper-a', 'Phase 4 Upper A', 4, 50, 'Upper day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
     ['Dumbbell Bench Press', 4, '5 reps', 180], ['Seated Cable Row', 4, '5 reps', 180], ['Dumbbell Overhead Press', 4, '5 reps', 180], ['Seated Dumbbell Overhead Press', 4, '5 reps', 180], ['Pallof Press', 3, '5 reps each side', 60],
   ]),
-  ulWorkout('p4upper-b', 'Phase 4 Upper B', 4, 55, 'Upper day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
+  ulWorkout('p4upper-b', 'Phase 4 Upper B', 4, 55, 'Upper day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
     ['Dumbbell Bench Press', 4, '5 reps', 180], ['Push-Up', 4, '5 reps', 180], ['Seated Dumbbell Overhead Press', 4, '5 reps', 180], ['Lat Pulldown', 4, '5 reps', 180], ['Single-Arm Dumbbell Row', 4, '5 reps each arm', 180], ['Side Plank', 3, '45 seconds each side', 60],
   ]),
-  ulWorkout('p4lower-a', 'Phase 4 Lower A', 4, 50, 'Lower day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/1/1', [
+  ulWorkout('p4lower-a', 'Phase 4 Lower A', 4, 50, 'Lower day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/1/1', [
     ['Barbell Back Squat', 6, '3 reps', 240], ['Split Squat', 4, '5 reps each leg', 120], ['Glute Bridge', 6, '5 reps', 60], ['Bird Dog', 3, '5 reps each side', 60],
   ]),
-  ulWorkout('p4lower-b', 'Phase 4 Lower B', 4, 55, 'Lower day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/1/1', [
+  ulWorkout('p4lower-b', 'Phase 4 Lower B', 4, 55, 'Lower day: maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/1/1', [
     ['Leg Press', 6, '3 reps', 240], ['Barbell Deadlift', 6, '3 reps', 240], ['Step-Up', 4, '5 reps each leg', 120], ['Single-Leg Romanian Deadlift', 4, '5 reps each leg', 120], ['Dead Bug', 3, '5 reps', 60],
   ]),
-  ulWorkout('p5upper-a', 'Phase 5 Upper A', 5, 55, 'Upper day: power. Fast, controlled reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
+  ulWorkout('p5upper-a', 'Phase 5 Upper A', 5, 55, 'Upper day: power. Fast, controlled reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
     ['Dumbbell Bench Press', 3, '5 reps', 180], ['Seated Cable Row', 3, '5 reps', 180], ['Dumbbell Overhead Press', 4, '5 reps', 180], ['Seated Dumbbell Overhead Press', 4, '5 reps', 180], ['Push-Up', 4, '5 reps', 180], ['Pallof Press', 3, '5 reps each side', 60],
   ]),
-  ulWorkout('p5upper-b', 'Phase 5 Upper B', 5, 55, 'Upper day: power. Fast, controlled reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
+  ulWorkout('p5upper-b', 'Phase 5 Upper B', 5, 55, 'Upper day: power. Fast, controlled reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Upper day.', '3/1/1', [
     ['Lat Pulldown', 4, '5 reps', 180], ['Seated Cable Row', 3, '5 reps', 180], ['Single-Arm Dumbbell Row', 3, '5 reps each arm', 180], ['Seated Dumbbell Overhead Press', 4, '5 reps', 180], ['Push-Up', 4, '5 reps', 180], ['Side Plank', 3, '30 seconds each side', 60],
   ]),
-  ulWorkout('p5lower-a', 'Phase 5 Lower A', 5, 50, 'Lower day: power. Fast, controlled reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/1/1', [
+  ulWorkout('p5lower-a', 'Phase 5 Lower A', 5, 50, 'Lower day: power. Fast, controlled reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/1/1', [
     ['Barbell Back Squat', 5, '3 reps', 240], ['Step-Up', 3, '5 reps each leg', 180], ['Glute Bridge', 5, '5 reps', 60], ['Bird Dog', 3, '5 reps each side', 60],
   ]),
-  ulWorkout('p5lower-b', 'Phase 5 Lower B', 5, 55, 'Lower day: power. Fast, controlled, explosive reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your fix-it warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/1/1', [
+  ulWorkout('p5lower-b', 'Phase 5 Lower B', 5, 55, 'Lower day: power. Fast, controlled, explosive reps. Locked until a clean form retest AND Derek approves it in Coach. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Lower day.', '3/1/1', [
     ['Leg Press', 5, '3 reps', 240], ['Barbell Deadlift', 5, '3 reps', 240], ['Kettlebell Swing', 3, '5 reps', 120, '1/0/1'], ['Single-Leg Romanian Deadlift', 4, '5 reps each leg', 120], ['Split Squat', 3, '5 reps each leg', 120], ['Dead Bug', 3, '5 reps', 60],
   ]),
 ];
@@ -2578,6 +2612,19 @@ export function resolveExercise(ex: Exercise, equipment: string[] | undefined | 
 }
 
 // ---------------------------------------------------------- CES TEMPLATES
+// Corrective structure for each impairment, in plain words: Inhibit
+// (calm a tight muscle down, foam roll, hold 30-60 seconds), Lengthen
+// (stretch it, 30 seconds), Activation (wake up the muscles that should
+// do the work, 1-2 sets of 10-15 reps, tempo 4/2/1, 30 seconds rest),
+// Integration (put it together in a full move). Tempo 4/2/1 means lower
+// for 4 seconds, pause for 2, lift for 1.
+export const CES_STEP_GLOSSES: { step: string; gloss: string }[] = [
+  { step: 'Inhibit', gloss: 'Calm a tight muscle down first, usually with a foam roller.' },
+  { step: 'Lengthen', gloss: 'Stretch that same muscle after rolling it.' },
+  { step: 'Activation', gloss: 'Wake up the muscles that should be doing the work, with light, controlled reps.' },
+  { step: 'Integration', gloss: 'Put it together in a full move, like a squat, with the new pattern.' },
+];
+
 // Corrective structure for each impairment: Inhibit (SMR, hold 30-60
 // seconds), Lengthen (static stretch, 30 seconds), Activation (1-2 sets of
 // 10-15 reps, tempo 4/2/1, 30 seconds rest), Integration.
@@ -2603,7 +2650,7 @@ export const CES_TEMPLATES: CesTemplate[] = [
     plainName: 'Heels lift off the floor when you squat',
     inhibit: 'Foam roll the calves and the soles of the feet. Hold tender spots for 30-60 seconds.',
     lengthen: 'Calf stretch against a wall, knee straight then knee bent. Hold 30 seconds each side.',
-    activation: 'Heel raises with a slow lower, feet flat on the floor. 1-2 sets of 10-15 reps, tempo 4/2/1, rest 30 seconds.',
+    activation: 'Toe lifts against a wall (anterior tibialis, the muscle on the front of the shin): back to the wall, heels on the floor, lift your toes toward your shins. Then glute bridges. 1-2 sets of 10-15 reps, tempo 4/2/1, rest 30 seconds.',
     integration: 'Squat to a box with heels glued to the floor.',
     progression: [
       'Lower the box height a little each week while heels stay down.',
@@ -2881,23 +2928,24 @@ export const CONTRAINDICATIONS: Contraindication[] = [
 // Boss rounds: one practice fight per land, with real health that drops
 // when a spell lands. HP stays beaten once it hits 0.
 export const BOSS_ROUNDS: { id: string; week: number; name: string; land: string; maxHp: number; unlockPhase: number }[] = [
-  { id: 'boss-week-4', week: 4, name: 'Week 4 boss round', land: 'Sapphire Forest', maxHp: 100, unlockPhase: 1 },
-  { id: 'boss-week-8', week: 8, name: 'Week 8 boss round', land: 'Crystal Shores', maxHp: 150, unlockPhase: 2 },
-  { id: 'boss-week-12', week: 12, name: 'Week 12 boss round', land: 'Navy Peaks', maxHp: 200, unlockPhase: 3 },
-  // Cycle 2, Ember Highlands. HP climbs every round, so each one is a
-  // real step up from the last.
-  { id: 'boss-week-16', week: 16, name: 'The Heavy Fog', land: 'Ember Highlands', maxHp: 220, unlockPhase: 3 },
-  { id: 'boss-week-20', week: 20, name: 'The Rust Giant', land: 'Ember Highlands', maxHp: 240, unlockPhase: 4 },
-  { id: 'boss-week-24', week: 24, name: 'The Ember Drake', land: 'Ember Highlands', maxHp: 260, unlockPhase: 4 },
-  // Cycle 3, Storm Coast.
-  { id: 'boss-week-28', week: 28, name: 'The Gale Howler', land: 'Storm Coast', maxHp: 280, unlockPhase: 4 },
-  { id: 'boss-week-32', week: 32, name: 'The Tide Troll', land: 'Storm Coast', maxHp: 300, unlockPhase: 4 },
-  { id: 'boss-week-36', week: 36, name: 'The Storm Serpent', land: 'Storm Coast', maxHp: 320, unlockPhase: 4 },
-  // Cycle 4, Golden Summit, plus the Week 52 review retest.
-  { id: 'boss-week-40', week: 40, name: 'The Gold Golem', land: 'Golden Summit', maxHp: 340, unlockPhase: 4 },
-  { id: 'boss-week-44', week: 44, name: 'The Summit Wraith', land: 'Golden Summit', maxHp: 360, unlockPhase: 4 },
-  { id: 'boss-week-48', week: 48, name: 'The Peak Keeper', land: 'Golden Summit', maxHp: 380, unlockPhase: 4 },
-  { id: 'boss-week-52', week: 52, name: 'The Summit Review', land: 'Golden Summit', maxHp: 400, unlockPhase: 4 },
+  { id: 'boss-week-4', week: 4, name: 'Week 4 boss round', land: 'Sapphire Forest', maxHp: 300, unlockPhase: 1 },
+  { id: 'boss-week-8', week: 8, name: 'Week 8 boss round', land: 'Crystal Shores', maxHp: 400, unlockPhase: 2 },
+  { id: 'boss-week-12', week: 12, name: 'Week 12 boss round', land: 'Navy Peaks', maxHp: 500, unlockPhase: 3 },
+  // Second stretch, Ember Highlands. HP climbs every round, so each
+  // one is a real step up from the last. HP is sized so a boss takes
+  // several days of earned daily attacks, never one day of tapping.
+  { id: 'boss-week-16', week: 16, name: 'The Heavy Fog', land: 'Ember Highlands', maxHp: 550, unlockPhase: 3 },
+  { id: 'boss-week-20', week: 20, name: 'The Rust Giant', land: 'Ember Highlands', maxHp: 600, unlockPhase: 4 },
+  { id: 'boss-week-24', week: 24, name: 'The Ember Drake', land: 'Ember Highlands', maxHp: 650, unlockPhase: 4 },
+  // Third stretch, Storm Coast.
+  { id: 'boss-week-28', week: 28, name: 'The Gale Howler', land: 'Storm Coast', maxHp: 700, unlockPhase: 4 },
+  { id: 'boss-week-32', week: 32, name: 'The Tide Troll', land: 'Storm Coast', maxHp: 750, unlockPhase: 4 },
+  { id: 'boss-week-36', week: 36, name: 'The Storm Serpent', land: 'Storm Coast', maxHp: 800, unlockPhase: 4 },
+  // Fourth stretch, Golden Summit, plus the review retest.
+  { id: 'boss-week-40', week: 40, name: 'The Gold Golem', land: 'Golden Summit', maxHp: 850, unlockPhase: 4 },
+  { id: 'boss-week-44', week: 44, name: 'The Summit Wraith', land: 'Golden Summit', maxHp: 900, unlockPhase: 4 },
+  { id: 'boss-week-48', week: 48, name: 'The Peak Keeper', land: 'Golden Summit', maxHp: 950, unlockPhase: 4 },
+  { id: 'boss-week-52', week: 52, name: 'The Summit Review', land: 'Golden Summit', maxHp: 1000, unlockPhase: 4 },
 ];
 
 // ---------------------------------------------------------------- MONSTERS
@@ -3023,7 +3071,7 @@ export const CREATURES: Creature[] = [
     place: 'Journey',
     line: 'Ember is a small friendly dragon you befriend after your first boss round. She is not a boss. She keeps your fire lit and cheers your wins.',
     meetWeek: 4,
-    effect: '+5 XP when you cast a spell in a boss round.',
+    effect: '+5 XP on your first spell cast each day.',
   },
   {
     id: 'rowan',
@@ -3061,7 +3109,7 @@ export const CREATURES: Creature[] = [
     meetWeek: 3,
     effect: '+5 XP when you log a rest day.',
   },
-  // Cycle 2 to 4 companions. Befriendable people and animals only. Bosses
+  // Later-stretch companions. Befriendable people and animals only. Bosses
   // are never friends, and none of these four is a boss.
   {
     id: 'wren',
@@ -3111,8 +3159,8 @@ export const STORY: { firstLine: string; expanded: string[] } = {
     'In Weeks 1 to 4, the guardian meets The Slump and the Stiff Hips Goblin. In Weeks 5 to 8, the Achy Knees Troll and the Tired Back Beast block the road. In Weeks 9 to 12, the Wobbly Balance Sprite dances on the mountain path. At the end of each stretch, in Week 4, Week 8, and Week 12, a boss round tests everything the guardian has learned.',
     'The monsters are challenges, not friends. When you beat a monster with steady work, it is done and you move on. The Slump clears. The goblin is gone. The troll stays behind you. The beast is beaten. The sprite is gone, and you stay standing. Every win is yours, and the road ahead is open.',
     'Along the road you befriend people and animals: Bram, Sylva, Tilda, Pip, Hoot, Kaelith, Ash the dire wolf, Ember the small dragon, Rowan the retired knight, Mara the healer, Quill the raven, and Miso the cat. They walk with you. The monsters do not.',
-    'Mana is the fuel for your spells. You earn mana by finishing workouts, checking in, and beating boss rounds. Spend it on spells that fit your class, or save it for the big rounds. A guardian who rests well earns more than a guardian who grinds without sleep.',
-    'The journey follows five phases, from slow and steady control to real strength and then power. Each phase unlocks new gear, new moves, and new ground. After Week 12, the retest shows how far you have come, and Week 13 starts a new loop. Nothing resets. The phases cycle back to 1, 2, or 3 based on your retest and your new goal, and the story keeps going with you in it.',
+    'Mana is the fuel for your spells: the points you spend to cast. XP is experience points, earned for showing up, and they raise your level. HP is a boss round health bar: it drops when your spells land. You earn mana by finishing workouts, checking in, and beating boss rounds. Spend it on spells that fit your class, or save it for the big rounds. A guardian who rests well earns more than a guardian who grinds without sleep.',
+    'The journey follows five phases, from slow and steady control to real strength and then power. A phase is one step in your training plan. Each phase unlocks new gear, new moves, and new ground. After Week 12, the retest shows how far you have come, and the next stretch of the road begins. Nothing resets, and the story keeps going with you in it.',
   ],
 };
 
@@ -3273,15 +3321,15 @@ export const SPELLS: Spell[] = [
     classId: 'Guardian',
     cost: 3,
     damage: 15,
-    blurb: 'Raise your shield and stand firm. Blocks the next boss hit and steadies your form.',
+    blurb: 'Raise your shield and stand firm. A steady hit for 3 mana.',
   },
   {
     id: 'stone-grip',
     name: 'Stone Grip',
     classId: 'Guardian',
-    cost: 4,
-    damage: 20,
-    blurb: 'Grip like stone and lift with everything you have. Extra damage on heavy lifts.',
+    cost: 5,
+    damage: 29,
+    blurb: 'Grip like stone and hit hard. Costs more mana, deals more damage.',
   },
   {
     id: 'steady-aim',
@@ -3289,15 +3337,15 @@ export const SPELLS: Spell[] = [
     classId: 'Ranger',
     cost: 3,
     damage: 15,
-    blurb: 'Breathe, aim, and strike true. A clean hit that never misses the target.',
+    blurb: 'Breathe, aim, and strike true. A steady hit for 3 mana.',
   },
   {
     id: 'forest-step',
     name: 'Forest Step',
     classId: 'Ranger',
-    cost: 4,
-    damage: 20,
-    blurb: 'Move quick and quiet through the trees. Extra damage on balance and single-leg rounds.',
+    cost: 5,
+    damage: 29,
+    blurb: 'Move quick and quiet through the trees, then strike. Costs more mana, deals more damage.',
   },
   {
     id: 'deep-rest',
@@ -3305,23 +3353,23 @@ export const SPELLS: Spell[] = [
     classId: 'Spellweaver',
     cost: 3,
     damage: 15,
-    blurb: 'Rest is a spell too. Recover mana and come back stronger for the next workout, not instead of it.',
+    blurb: 'Rest is part of training. A steady hit for 3 mana, earned by recovering well.',
   },
   {
     id: 'clear-mind',
     name: 'Clear Mind',
     classId: 'Spellweaver',
-    cost: 4,
-    damage: 20,
-    blurb: 'Clear your mind and focus on the next set. Extra damage on check-in and consistency rounds.',
+    cost: 5,
+    damage: 29,
+    blurb: 'Clear your mind and focus the hit. Costs more mana, deals more damage.',
   },
   {
     id: 'second-wind',
     name: 'Power Strike',
     classId: 'any',
     cost: 6,
-    damage: 30,
-    blurb: 'Every class can learn this at Level 9. Hit hard when it matters most.',
+    damage: 36,
+    blurb: 'Every class can learn this at Level 9. The biggest hit, for 6 mana, or free once a day when your charge meter is full.',
   },
 ];
 
@@ -3337,15 +3385,15 @@ export const BADGES: Badge[] = [
   { id: 'phase-1-finisher', name: 'Phase 1 Finisher', how: 'Finish Phase 1.' },
   { id: 'phase-2-finisher', name: 'Phase 2 Finisher', how: 'Finish Phase 2.' },
   { id: 'phase-3-finisher', name: 'Phase 3 Finisher', how: 'Finish Phase 3.' },
-  { id: 'first-pr', name: 'First PR', how: 'Set your first personal record.' },
+  { id: 'first-pr', name: 'First PR', how: 'Beat your best weight on a move. Your first log is your starting point, not a record.' },
   { id: 'five-prs', name: 'Five PRs', how: 'Set 5 personal records.' },
   { id: 'two-to-three-strength', name: '2 to 3 Strength This Week', how: 'Finish 2 to 3 strength workouts in one week.' },
-  // Year badges: one per cycle milestone, plus monthly result badges.
-  { id: 'cycle-1-finisher', name: 'Cycle 1 Finisher', how: 'Finish Cycle 1: save the Week 12 retest.' },
-  { id: 'cycle-2-finisher', name: 'Cycle 2 Finisher', how: 'Finish Cycle 2: save the Week 24 retest.' },
-  { id: 'cycle-3-finisher', name: 'Cycle 3 Finisher', how: 'Finish Cycle 3: save the Week 36 retest.' },
-  { id: 'cycle-4-finisher', name: 'Cycle 4 Finisher', how: 'Finish Cycle 4: save the Week 48 retest.' },
-  { id: 'year-finisher', name: 'Summit Finisher', how: 'Save a review retest.' },
+  // Stretch badges: one per stretch milestone, plus monthly result badges.
+  { id: 'cycle-1-finisher', name: 'First Stretch Finisher', how: 'Finish the first stretch: pass the Week 12 retest with clean form, approved by Derek.' },
+  { id: 'cycle-2-finisher', name: 'Second Stretch Finisher', how: 'Finish the second stretch: pass the Week 24 retest with clean form, approved by Derek.' },
+  { id: 'cycle-3-finisher', name: 'Third Stretch Finisher', how: 'Finish the third stretch: pass the Week 36 retest with clean form, approved by Derek.' },
+  { id: 'cycle-4-finisher', name: 'Fourth Stretch Finisher', how: 'Finish the fourth stretch: pass the Week 48 retest with clean form, approved by Derek.' },
+  { id: 'year-finisher', name: 'Summit Finisher', how: 'Pass a review retest with clean form, approved by Derek.' },
   { id: 'ten-prs', name: 'Ten PRs', how: 'Set 10 personal records.' },
   { id: 'twenty-five-workouts', name: '25 Workouts', how: 'Finish 25 workouts.' },
   { id: 'fifty-workouts', name: '50 Workouts', how: 'Finish 50 workouts.' },
@@ -3392,18 +3440,18 @@ export const ARMOR: ArmorPiece[] = [
   { id: 'voidforged-greatblade', name: 'Voidforged Greatblade', tier: 'Mythical', how: 'Defeat your first 3 boss rounds.', effect: 'A blade that has seen every boss fall. Nothing on the road scares you now.', tip: "You have beaten hard weeks before. On the next one, shrink the goal instead of quitting." },
   { id: 'mantle-long-road', name: 'Mantle of the Long Road', tier: 'Mythical', how: 'Finish 25 workouts.', effect: 'The road is yours. Twenty-five workouts prove you show up.', tip: "Twenty-five workouts is proof, not luck. The plan now is simple: keep the streak of weeks going." },
   { id: 'circlet-full-journey', name: 'Circlet of the Full Journey', tier: 'Mythical', how: 'Unlock Phase 5.', effect: 'A crown for the whole journey. You earned every step of it.', tip: "You built the base, the strength, and now the power. Each phase made the next one possible." },
-  // Year gear: one new set per cycle after the first, plus three year
+  // Stretch gear: one new set per stretch after the first, plus three
   // pieces. Legendary and Mythical pieces stay hidden until earned.
   { id: 'emberforged-helm', name: 'Emberforged Helm', tier: 'Rare', set: 'Emberforged', how: 'Defeat the Week 16 boss round.', effect: 'Warm focus. The Highlands feel less steep.', tip: "Hard stretches end. When training feels steep, cut the workout in half instead of skipping it." },
-  { id: 'emberforged-chestplate', name: 'Emberforged Chestplate', tier: 'Rare', set: 'Emberforged', how: 'Finish Cycle 2: save the Week 24 retest.', effect: 'A strong chest. Getting stronger feels normal now.', tip: "Getting stronger feels normal now because you made it normal. Keep the same days and let time work." },
+  { id: 'emberforged-chestplate', name: 'Emberforged Chestplate', tier: 'Rare', set: 'Emberforged', how: 'Finish the second stretch: pass the Week 24 retest with clean form, approved by Derek.', effect: 'A strong chest. Getting stronger feels normal now.', tip: "Getting stronger feels normal now because you made it normal. Keep the same days and let time work." },
   { id: 'emberforged-greaves', name: 'Emberforged Greaves', tier: 'Rare', set: 'Emberforged', how: 'Set 10 personal records.', effect: 'Legs that keep a record of every PR.', tip: "Ten records means the system works. Small jumps, logged honestly, beat big jumps guessed at." },
   { id: 'tideforged-helm', name: 'Tideforged Helm', tier: 'Rare', set: 'Tideforged', how: 'Defeat the Week 28 boss round.', effect: 'Clear head in the storm. Heavy sets stay steady.', tip: "When life gets stormy, train lighter, not never. An easy session keeps the habit alive." },
-  { id: 'tideforged-chestplate', name: 'Tideforged Chestplate', tier: 'Rare', set: 'Tideforged', how: 'Finish Cycle 3: save the Week 36 retest.', effect: 'Storm-steady. You hold your form when the work gets hard.', tip: "Form under fatigue is the real test. Slow the reps down when they start to get ugly." },
+  { id: 'tideforged-chestplate', name: 'Tideforged Chestplate', tier: 'Rare', set: 'Tideforged', how: 'Finish the third stretch: pass the Week 36 retest with clean form, approved by Derek.', effect: 'Storm-steady. You hold your form when the work gets hard.', tip: "Form under fatigue is the real test. Slow the reps down when they start to get ugly." },
   { id: 'tideforged-greaves', name: 'Tideforged Greaves', tier: 'Rare', set: 'Tideforged', how: 'Finish 40 workouts.', effect: 'Forty workouts of miles in these legs.', tip: "Forty workouts in, recovery matters more, not less. Sleep and protein are part of the program." },
   { id: 'summitforged-helm', name: 'Summitforged Helm', tier: 'Rare', set: 'Summitforged', how: 'Defeat the Week 40 boss round.', effect: 'Summit focus. The top is in sight.', tip: "Near the top, patience wins. The last stretch is climbed one steady week at a time." },
-  { id: 'summitforged-chestplate', name: 'Summitforged Chestplate', tier: 'Rare', set: 'Summitforged', how: 'Finish Cycle 4: save the Week 48 retest.', effect: 'A peak chest. A long stretch of training sits behind every rep.', tip: "A long stretch of training sits behind you. Take an easier week when you need it so you can keep going for years." },
+  { id: 'summitforged-chestplate', name: 'Summitforged Chestplate', tier: 'Rare', set: 'Summitforged', how: 'Finish the fourth stretch: pass the Week 48 retest with clean form, approved by Derek.', effect: 'A peak chest. A long stretch of training sits behind every rep.', tip: "A long stretch of training sits behind you. Take an easier week when you need it so you can keep going for years." },
   { id: 'summitforged-greaves', name: 'Summitforged Greaves', tier: 'Rare', set: 'Summitforged', how: 'Finish 50 workouts.', effect: 'Fifty workouts. The road is worn smooth under your feet.', tip: "Fifty workouts. At this point you are not trying to be consistent, you just are. Protect the routine." },
-  { id: 'crown-year', name: 'Crown of the Summit', tier: 'Mythical', how: 'Save a review retest.', effect: 'A crown for a long road, well walked.', tip: "A retest is a report card, not a judgment. Whatever it says, it tells us what to train next." },
+  { id: 'crown-year', name: 'Crown of the Summit', tier: 'Mythical', how: 'Pass a review retest with clean form, approved by Derek.', effect: 'A crown for a long road, well walked.', tip: "A retest is a report card, not a judgment. Whatever it says, it tells us what to train next." },
   { id: 'cloak-year', name: 'Cloak of Twenty Wins', tier: 'Legendary', how: 'Earn 20 badges.', effect: 'Twenty wins sewn into one cloak.', tip: "Twenty badges means twenty different kinds of effort. Variety keeps training fresh and joints happy." },
   { id: 'boots-year', name: 'Boots of a Thousand Minutes', tier: 'Legendary', how: 'Log 2,000 minutes of cardio in total.', effect: 'Two thousand minutes of moving. Your heart knows the road.', tip: "Two thousand minutes of cardio. Your heart and legs thank you every time you climb stairs." },
   // Epic weapons: inspired by famous weapons from popular movies and
@@ -3419,7 +3467,7 @@ export const ARMOR: ArmorPiece[] = [
   { id: 'epic-shadowstep-dagger', name: 'Shadowstep Dagger', tier: 'Mythical', set: 'Epic weapons', how: 'Reach Level 12.', effect: 'Quick and quiet. Twelve levels of showing up, in one small blade.', tip: "Twelve levels of showing up. Quiet consistency beats loud effort every time." },
   { id: 'epic-feral-claws', name: 'Feral Claws', tier: 'Mythical', set: 'Epic weapons', how: 'Defeat 3 boss rounds.', effect: 'Three sharp claws, quick and fierce. For the days you need to fight through.', tip: "Some days you fight through, some days you scale back. Knowing which day it is, is the skill." },
   // Epic helmets: famous helmets, retold, same rule as the epic
-  // weapons — no movie, show, or brand names anywhere, in UI or
+  // weapons, no movie, show, or brand names anywhere, in UI or
   // code. Names must include "Helm" so armorKind() in equip.ts
   // reads them as helms (a "Crown of the ..." name would read as
   // a crown instead). Legendary and Mythical stay hidden until earned.
@@ -3503,6 +3551,26 @@ export const FAQS: Faq[] = [
     q: 'How fast does Derek reply to check-ins?',
     a: 'Within one business day. If you check in on a weekend, expect a reply by the next business day.',
   },
+  {
+    q: 'What do XP, mana, and HP mean?',
+    a: 'XP means experience points, earned for showing up, and they raise your level. Mana is the fuel for your spells in a boss round: you earn it from daily things and spend it to cast. HP is a boss round health bar: it drops when your spells land.',
+  },
+  {
+    q: 'What does tempo 4/2/1 mean?',
+    a: 'Tempo is the speed of a rep. 4/2/1 means lower for 4 seconds, pause for 2, lift for 1. The lowering part is the slow part.',
+  },
+  {
+    q: 'What is a deload week?',
+    a: 'A planned easier week: lighter weights and fewer sets, so your body can catch up before your retest. Easier on purpose is still training.',
+  },
+  {
+    q: 'What do Inhibit, Lengthen, Activation, and Integration mean?',
+    a: 'They are the four steps of your movement warm-up. Inhibit calms a tight muscle down with a foam roller. Lengthen stretches it. Activation wakes up the muscles that should do the work. Integration puts it together in a full move.',
+  },
+  {
+    q: 'What does provisional mean?',
+    a: 'Not final yet. Your starting phase is provisional until Derek reviews your assessment and approves it. Then your workouts unlock and your first week begins.',
+  },
 ];
 
 // ---------------------------------------------------------------- GOAL TYPES
@@ -3547,7 +3615,7 @@ export const PRICES: PriceOption[] = [
 ];
 
 export const TRIAL_DAYS = 14;
-export const BETA_CODE = 'ACTIVEBETA';
+// Beta code value is server-side only (env/settings). Never hardcode it client-side.
 export const BETA_USES = 25;
 export const BETA_EXPIRES = '2027-02-19';
 
@@ -3576,11 +3644,11 @@ export const HIIT: { examples: string[]; precautions: string[] } = {
 
 export const WEEK13: { title: string; text: string; options: string[] } = {
   title: 'Week 13: Keep Going',
-  text: 'You finished 12 weeks. Nothing resets. Your retest shows what changed, and the phases cycle back to 1, 2, or 3 based on your retest findings and your new goal. Pick what comes next.',
+  text: 'You finished 12 weeks. Nothing resets. Your retest shows what changed, and the next stretch of the road begins from there. Pick what comes next.',
   options: [
     'Pick a new goal and keep training.',
     'Ask Derek for your next plan.',
-    'Retest and cycle back to Phase 1, 2, or 3.',
+    'Retest and start the next stretch.',
   ],
 };
 

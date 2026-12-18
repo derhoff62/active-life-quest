@@ -31,8 +31,8 @@ export default function Train({ ctx }: { ctx: Ctx }) {
       <div className="card gold-frame">
         <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={autoMood(doc)?.face} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
       </div>
-      <p className="small" style={{ textAlign: 'center' }}>Your goal: <strong>{goalLabel}</strong> · Phase {phase}{phaseName ? ` (${phaseName})` : ''}{assessmentPending(doc) ? ', provisional until Derek approves your assessment' : ''}</p>
-      <p className="small muted" style={{ textAlign: 'center' }}>A phase is one step in your training plan. Each step builds on the last, and a retest checks your movement before you move up.</p>
+      <p className="small" style={{ textAlign: 'center' }}>Your goal: <strong>{goalLabel}</strong> · Phase {phase}{phaseName ? ` (${phaseName})` : ''}{assessmentPending(doc) ? ', provisional (not final yet) until Derek approves your assessment' : ''}</p>
+      <p className="small muted" style={{ textAlign: 'center' }}>A phase is one step in your training plan. Each step builds on the last, and a retest checks your movement before you move up. XP means experience points, earned for showing up.</p>
       <Workouts ctx={ctx} />
       <details className="card" id="assessment-retests">
         <summary>

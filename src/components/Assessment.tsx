@@ -5,14 +5,95 @@ import { bestBalanceSec, lastLoggedLabel, loggedToday, hasApprovedRetest, pendin
 import { RETEST_WEEKS, weekLabel } from '../lib/yearPlan';
 import { nextRetestDueWeek } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
-import type { FindingId, FormRating } from '../lib/types';
+import type { AssessmentResult, FindingId, FormRating } from '../lib/types';
 import ExampleVideo from './ExampleVideo';
 
 const FINDING_LABELS: { id: FindingId; label: string }[] = CES_TEMPLATES.map((t) => ({ id: t.id, label: t.plainName }));
 
+// Step 2 answers (Dec 18, 2026 audit item 8): these used to print as
+// bullets with nowhere to type, so Derek never got the answers. They now
+// save inside doc.assessment.answers, next to the movement results, so
+// they travel with the profile Derek reviews in Coach. The type lives
+// here until lib/types.ts grows the same fields on AssessmentResult.
+// Goal and equipment are not asked twice: the goal answer also writes
+// the existing doc.mainGoal, and equipment keeps its checklist below.
+export interface AssessmentAnswers {
+  mainGoal12Weeks: string;
+  healthAndTrainingHistory: string;
+  trainingBackground: string;
+  achesPainsInjuries: string;
+  healthNote: string;
+  otherEquipment: string;
+  trainingSpace: string;
+  weeklyTimeAndDays: string;
+  // Every health-screen question with its explicit Yes or No, keyed by
+  // the question text. Unchecked used to mean "no, or skipped".
+  parq: Record<string, 'yes' | 'no'>;
+}
+
+type AssessmentWithAnswers = AssessmentResult & { answers?: AssessmentAnswers };
+
+const EMPTY_ANSWERS: AssessmentAnswers = {
+  mainGoal12Weeks: '',
+  healthAndTrainingHistory: '',
+  trainingBackground: '',
+  achesPainsInjuries: '',
+  healthNote: '',
+  otherEquipment: '',
+  trainingSpace: '',
+  weeklyTimeAndDays: '',
+  parq: {},
+};
+
+// Leaving mid-assessment must not lose answers (audit item 8). The draft
+// lives in localStorage on this device, keyed to the signed-in email so
+// two accounts on one phone do not share a draft. It clears on finish.
+interface AssessmentDraft {
+  step: number;
+  retaking: boolean;
+  parqAnswers: Record<string, 'yes' | 'no'>;
+  flags: string[];
+  findings: FindingId[];
+  experience: 'new' | 'some' | 'regular';
+  years: 'under1' | '1to3' | 'over3';
+  squat: FormRating;
+  hinge: FormRating;
+  bench: FormRating;
+  balL: string;
+  balR: string;
+  sex: string;
+  height: string;
+  weight: string;
+  goalWeight: string;
+  age: string;
+  equipment: string[];
+  focus: Record<string, number>;
+  socialPerm: boolean;
+  doctorCleared: boolean | null;
+  answers: AssessmentAnswers;
+}
+
+function draftKey(email: string): string {
+  return `active-life-quest-assessment-draft-v1:${encodeURIComponent((email || 'local').toLowerCase())}`;
+}
+
+function loadDraft(email: string): Partial<AssessmentDraft> | null {
+  try {
+    const raw = localStorage.getItem(draftKey(email));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AssessmentDraft>;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function Assessment({ ctx }: { ctx: Ctx }) {
   const { doc, update, toast } = ctx;
-  const [step, setStep] = useState(0);
+  // A saved draft (same device) restores every answer, including a
+  // half-finished retake, so leaving and coming back loses nothing.
+  const [draft] = useState<Partial<AssessmentDraft> | null>(() => loadDraft(doc.email));
+  const [step, setStep] = useState(() => Math.min(2, Math.max(0, draft?.step ?? 0)));
   // Step changes land at the top of the step, not wherever the Next
   // or Back button sat at the bottom of the step before.
   const topRef = useRef<HTMLDivElement | null>(null);
@@ -23,26 +104,31 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
       topRef.current?.scrollIntoView({ block: 'start' });
     }
   }, [step]);
-  const [parq, setParq] = useState<string[]>([]);
-  const [flags, setFlags] = useState<string[]>([]);
-  const [findings, setFindings] = useState<FindingId[]>([]);
-  const [experience, setExperience] = useState<'new' | 'some' | 'regular'>('new');
-  const [years, setYears] = useState<'under1' | '1to3' | 'over3'>('under1');
-  const [squat, setSquat] = useState<FormRating>('ok');
-  const [hinge, setHinge] = useState<FormRating>('ok');
-  const [bench, setBench] = useState<FormRating>('ok');
-  const [balL, setBalL] = useState('');
-  const [balR, setBalR] = useState('');
-  const [sex, setSex] = useState('');
-  const [height, setHeight] = useState('');
-  const [weight, setWeight] = useState('');
-  const [goalWeight, setGoalWeight] = useState('');
-  const [age, setAge] = useState('');
+  const [parqAnswers, setParqAnswers] = useState<Record<string, 'yes' | 'no'>>(draft?.parqAnswers || {});
+  const [flags, setFlags] = useState<string[]>(draft?.flags || []);
+  const [findings, setFindings] = useState<FindingId[]>(draft?.findings || []);
+  const [experience, setExperience] = useState<'new' | 'some' | 'regular'>(draft?.experience || 'new');
+  const [years, setYears] = useState<'under1' | '1to3' | 'over3'>(draft?.years || 'under1');
+  const [squat, setSquat] = useState<FormRating>(draft?.squat || 'ok');
+  const [hinge, setHinge] = useState<FormRating>(draft?.hinge || 'ok');
+  const [bench, setBench] = useState<FormRating>(draft?.bench || 'ok');
+  const [balL, setBalL] = useState(draft?.balL || '');
+  const [balR, setBalR] = useState(draft?.balR || '');
+  const [sex, setSex] = useState(draft?.sex || '');
+  const [height, setHeight] = useState(draft?.height || '');
+  const [weight, setWeight] = useState(draft?.weight || '');
+  const [goalWeight, setGoalWeight] = useState(draft?.goalWeight || '');
+  const [age, setAge] = useState(draft?.age || '');
   const [equipment, setEquipment] = useState<string[]>(
-    doc.equipment && doc.equipment.length > 0 ? doc.equipment : [...DEFAULT_EQUIPMENT],
+    // An empty draft list means the client unpicked everything on
+    // purpose, so it wins over the saved equipment and the defaults.
+    Array.isArray(draft?.equipment)
+      ? draft.equipment
+      : doc.equipment && doc.equipment.length > 0 ? doc.equipment : [...DEFAULT_EQUIPMENT],
   );
-  const [focus, setFocus] = useState<Record<string, number>>(doc.focus || {});
-  const [socialPerm, setSocialPerm] = useState<boolean>(doc.socialPermission || false);
+  const [focus, setFocus] = useState<Record<string, number>>(draft?.focus || doc.focus || {});
+  const [socialPerm, setSocialPerm] = useState<boolean>(draft?.socialPerm ?? doc.socialPermission ?? false);
+  const [answers, setAnswers] = useState<AssessmentAnswers>({ ...EMPTY_ANSWERS, ...(draft?.answers || {}), parq: {} });
   const [retestWeek, setRetestWeek] = useState(4);
   const [retestClean, setRetestClean] = useState(false);
   const [retestBalL, setRetestBalL] = useState('');
@@ -52,11 +138,45 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
   const [balTestR, setBalTestR] = useState('');
   const [balTestMsg, setBalTestMsg] = useState('');
   const [done, setDone] = useState(false);
-  const [retaking, setRetaking] = useState(false);
-  const [doctorCleared, setDoctorCleared] = useState(false);
+  const [retaking, setRetaking] = useState(Boolean(draft?.retaking && doc.assessmentDone));
+  const [showRetakeWarning, setShowRetakeWarning] = useState(false);
+  // Null means not answered yet. Clearance is an explicit Yes or Not yet,
+  // never an ambiguous unticked box.
+  const [doctorCleared, setDoctorCleared] = useState<boolean | null>(draft?.doctorCleared ?? null);
 
   const toggle = (arr: string[], v: string, set: (a: string[]) => void) =>
     set(arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v]);
+
+  const parqYes = ASSESSMENT_QUESTIONS.parq.filter((q) => parqAnswers[q] === 'yes');
+  const parqAnswered = ASSESSMENT_QUESTIONS.parq.filter((q) => parqAnswers[q] === 'yes' || parqAnswers[q] === 'no').length;
+  const parqComplete = parqAnswered === ASSESSMENT_QUESTIONS.parq.length;
+  const needsClearance = parqYes.length > 0;
+  const setAnswer = (key: keyof AssessmentAnswers, value: string) =>
+    setAnswers((prev) => ({ ...prev, [key]: value }));
+
+  // Save the draft on every change. The done view never writes one, so a
+  // finished assessment cannot resurrect as a blank draft.
+  useEffect(() => {
+    if (done || (doc.assessmentDone && !retaking)) return;
+    const next: AssessmentDraft = {
+      step, retaking, parqAnswers, flags, findings, experience, years,
+      squat, hinge, bench, balL, balR, sex, height, weight, goalWeight,
+      age, equipment, focus, socialPerm, doctorCleared, answers,
+    };
+    try {
+      localStorage.setItem(draftKey(doc.email), JSON.stringify(next));
+    } catch {
+      /* storage full or unavailable: the form still works this visit */
+    }
+  }, [done, doc.assessmentDone, doc.email, step, retaking, parqAnswers, flags, findings, experience, years, squat, hinge, bench, balL, balR, sex, height, weight, goalWeight, age, equipment, focus, socialPerm, doctorCleared, answers]);
+
+  function clearDraft() {
+    try {
+      localStorage.removeItem(draftKey(doc.email));
+    } catch {
+      /* ignore */
+    }
+  }
 
   const result = doc.assessment;
 
@@ -70,8 +190,9 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
       flags.some((f) => c.flag === f || c.flag === alias[f]),
     ).map((c) => c.flag);
     const firstTime = !doc.assessmentDone;
+    const savedAnswers: AssessmentAnswers = { ...answers, parq: parqAnswers };
     update((d) => {
-      d.assessment = {
+      const assessment: AssessmentWithAnswers = {
         findings,
         balanceLeftSec: Number(balL) || 0,
         balanceRightSec: Number(balR) || 0,
@@ -83,18 +204,26 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
         startingPhase: rec.phase,
         recommendedPhase: rec.phase,
         reason: rec.reason,
+        answers: savedAnswers,
       };
+      d.assessment = assessment;
+      // The goal answer also lands in the existing mainGoal field Derek
+      // already sees in Coach. Blank keeps the goal picked earlier.
+      if (answers.mainGoal12Weeks.trim()) d.mainGoal = answers.mainGoal12Weeks.trim();
       d.assessmentDone = true;
       // The first assessment is provisional until Derek reviews it in
       // Coach. A retake re-submits it for review too.
       d.assessmentStatus = 'pending';
-      // PAR-Q answers are health flags too: a yes to any of them is saved
-      // on the profile so Derek sees it, not thrown away.
-      d.healthFlags = [...new Set([...flags, ...parq])];
+      // Health-screen answers are health flags too: a yes to any of them
+      // is saved on the profile so Derek sees it, not thrown away. The
+      // full Yes and No set rides along in assessment.answers.parq.
+      d.healthFlags = [...new Set([...flags, ...parqYes])];
       d.equipment = equipment.length > 0 ? equipment : [...DEFAULT_EQUIPMENT];
       d.contraindications = contra;
       d.balanceBaseline = { left: Number(balL) || 0, right: Number(balR) || 0 };
-      d.doctorCleared = doctorCleared;
+      // Clearance only counts when a yes answer needed it. Changing
+      // every yes back to no must not leave a stale "doctor cleared".
+      d.doctorCleared = needsClearance && doctorCleared === true;
       d.body = {
         sex,
         heightIn: Number(height) || null,
@@ -109,15 +238,22 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
       // answers does not earn again.
       if (firstTime) d.xp += 60;
     });
+    clearDraft();
     setDone(true);
     setRetaking(false);
+    setShowRetakeWarning(false);
     toast(firstTime ? 'Assessment saved. Derek will review your movement before your plan starts. +60 XP.' : 'Assessment saved. Derek will review your movement before your plan starts.');
   }
 
   function startRetake() {
     // A retake starts blank, with the client's current answers cleared,
-    // so old findings and body details do not silently carry over.
-    setParq([]);
+    // so old findings and body details do not silently carry over. The
+    // warning above this button says so before anyone taps it, and the
+    // saved assessment stays in place until the retake is finished.
+    clearDraft();
+    setShowRetakeWarning(false);
+    setParqAnswers({});
+    setAnswers({ ...EMPTY_ANSWERS });
     setFlags([]);
     setFindings([]);
     setExperience('new');
@@ -135,9 +271,17 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
     setEquipment(doc.equipment && doc.equipment.length > 0 ? doc.equipment : [...DEFAULT_EQUIPMENT]);
     setFocus(doc.focus || {});
     setSocialPerm(doc.socialPermission || false);
-    setDoctorCleared(false);
+    setDoctorCleared(null);
     setDone(false);
     setRetaking(true);
+    setStep(0);
+  }
+
+  function cancelRetake() {
+    // Back out of a retake without touching the saved assessment.
+    clearDraft();
+    setRetaking(false);
+    setShowRetakeWarning(false);
     setStep(0);
   }
 
@@ -150,18 +294,18 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
       <div>
         <div className="card gold-frame">
           <h2>{aStatus === 'approved' ? 'Your assessment is done' : 'Assessment saved'}</h2>
-          <p><strong>Starting phase: Phase {result.startingPhase}{aStatus === 'pending' ? ' (provisional)' : ''}.</strong> {result.reason}</p>
+          <p><strong>Starting phase: Phase {result.startingPhase}{aStatus === 'pending' ? ' (provisional, meaning not final yet)' : ''}.</strong> A phase is one step in your training plan. {result.reason}</p>
           {aStatus === 'pending' && (
             <p className="notice">Assessment saved. Derek will review your movement before your plan starts. Your workouts unlock once he approves it.</p>
           )}
           {aStatus === 'not-yet' && (
             <p className="notice">Keep working on your patterns. Derek will check again. Retake the assessment below when you are ready, and it goes back to Derek for review.</p>
           )}
-          <p className="muted small">Total time: 30 to 45 minutes, goals and history plus the movement screen. The first assessment earns 60 XP.</p>
+          <p className="muted small">Total time: 30 to 45 minutes, goals and history plus the movement screen. The first assessment earns 60 XP. XP means points that level up your guardian, your character in the game.</p>
           <p className="small muted">If Derek asks to see your movement, email is the way to send video: film your overhead squat and single-leg squat and email the video to activelifepersonal@gmail.com. Put your name and the week in the subject, like: Your Name – Week 1 Assessment.</p>
-          {result.findings.length === 0 && <p>Your screen was clean. No corrective templates were flagged.</p>}
+          {result.findings.length === 0 && <p>Your screen was clean, meaning no movement patterns were flagged. No corrective work was added. Corrective work means gentle exercises that help you move better.</p>}
           {result.findings.length > 0 && <p>Movement patterns to work on: {result.findings.map((f) => FINDING_LABELS.find((x) => x.id === f)?.label).join(', ')}.</p>}
-          <p>Balance baseline: {(result.balanceLeftSec || 0) > 0 || (result.balanceRightSec || 0) > 0 ? `${result.balanceLeftSec}s left, ${result.balanceRightSec}s right. This is a general balance check, not a formal test.` : 'not set yet. This is a general balance check, not a formal test.'}</p>
+          <p>Balance baseline: {(result.balanceLeftSec || 0) > 0 || (result.balanceRightSec || 0) > 0 ? `${result.balanceLeftSec}s left, ${result.balanceRightSec}s right.` : 'not set yet.'} A baseline is your starting number, so you can see change later. This is a general balance check, not a formal test.</p>
           <p>Your equipment: Workouts swap out moves you cannot do with this gear.</p>
           <div className="equip-list">
             {(doc.equipment && doc.equipment.length > 0 ? doc.equipment : DEFAULT_EQUIPMENT).map((e) => (
@@ -173,13 +317,24 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
               </label>
             ))}
           </div>
-          <button className="primary" onClick={startRetake}>Retake the assessment</button>
+          {!showRetakeWarning && (
+            <button className="primary" onClick={() => setShowRetakeWarning(true)}>Retake the assessment</button>
+          )}
+          {showRetakeWarning && (
+            <div className="notice" role="alert">
+              <p><strong>Before you retake:</strong> the retake starts with blank answers, so you fill in the health screen, your goals and history, and the movement screen again. Your current assessment stays saved until you finish. Once you finish, your workouts lock again until Derek reviews the new assessment. You do not earn the 60 XP again.</p>
+              <div className="row">
+                <button className="primary" onClick={startRetake}>Yes, start the retake</button>
+                <button onClick={() => setShowRetakeWarning(false)}>Keep my current assessment</button>
+              </div>
+            </div>
+          )}
         </div>
         <div className="card" id="retest">
           <h3>Retests every 4 weeks</h3>
           <details>
             <summary>About retests {(nextRetestDueWeek(doc) !== null || pendingRetests(doc).length > 0) && <AttentionBadge />}</summary>
-            <p className="small muted">A retest is a short check, not the full assessment. Do one every 4 weeks, at the week shown on the buttons below. There is a review retest too, then you keep going with a new goal. You may not be able to see your own imbalance, so Derek reviews your movement screen before your phase moves. A retest Derek approves as clean moves you to the next phase and moves your corrective steps one step forward. Every fourth retest week is also a deload week: lighter loads that week. The next stretch only opens after that retest is approved.</p>
+            <p className="small muted">A retest is a short check, not the full assessment. Do one every 4 weeks, at the week shown on the buttons below. There is a review retest too, then you keep going with a new goal. You may not be able to see your own imbalance, so Derek reviews your movement screen before your phase moves. A retest Derek approves as clean moves you to the next phase and moves your corrective steps one step forward. Every fourth retest week is also a deload week. A deload is a lighter week on purpose, with lighter loads, so your body can recover. The next stretch only opens after that retest is approved.</p>
           </details>
           {pendingRetests(doc).length > 0 && (
             <p className="notice">Waiting for Derek to review: {pendingRetests(doc).map((r) => weekLabel(Number((r as { week?: number }).week || 0))).join(', ')}. Your phase does not move until he approves it.</p>
@@ -196,7 +351,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
           <label>Which week are you retesting?</label>
           <div className="row">
             {RETEST_WEEKS.map((w) => (
-              <button key={w} type="button" onClick={() => setRetestWeek(w)} style={retestWeek === w ? { background: '#124571', color: '#fff' } : {}}>{weekLabel(w)}</button>
+              <button key={w} type="button" aria-pressed={retestWeek === w} onClick={() => setRetestWeek(w)} style={retestWeek === w ? { background: '#124571', color: '#fff' } : {}}>{retestWeek === w ? '✓ ' : ''}{weekLabel(w)}</button>
             ))}
           </div>
           <label>Balance now (seconds each side, general check)</label>
@@ -258,7 +413,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
           >
             Save my retest
           </button>
-          <p className="small muted">Targets: 10 seconds per side at Week 4, 20 at Week 8, 30 at Week 12, then hold 30 seconds and beat your best each cycle after.</p>
+          <p className="small muted">Targets: 10 seconds per side at Week 4, 20 at Week 8, 30 at Week 12, then hold 30 seconds and beat your best each stretch after.</p>
         </div>
         <div className="card" id="balance-test">
           <h3>Balance test</h3>
@@ -318,7 +473,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
         {(week12Done || doc.week13Goal) && (
         <div className="card" id="week13-plan">
           <h3>Week 13: keep going</h3>
-          <p className="small muted">After Week 12, pick where to go next. Nothing resets. Your guardian, gear, and XP stay.</p>
+          <p className="small muted">After Week 12, pick where to go next. Nothing resets. Your guardian (your character in the game), gear, and XP (your points) stay.</p>
           {week12Done && (
           <div className="row">
             {[1, 2, 3].map((ph) => (
@@ -326,12 +481,12 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
                 key={ph}
                 type="button"
                 onClick={() => {
-                  update((d) => { d.phaseOverride = ph; d.week13Goal = `Cycle back to Phase ${ph}`; });
+                  update((d) => { d.phaseOverride = ph; d.week13Goal = `Go back to Phase ${ph}`; });
                   setRetestMsg(`Week 13 plan saved. You are back in Phase ${ph}.`);
                   toast(`Week 13 plan saved. You are back in Phase ${ph}.`);
                 }}
               >
-                Cycle back to Phase {ph}
+                Go back to Phase {ph}
               </button>
             ))}
             {/* Stay keeps the phase the clean Week 12 retest set: Phase 5
@@ -346,17 +501,18 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
         {templates.map((t) => (
           <details className="card" key={t.id}>
             <summary>{t.plainName} ({t.name})</summary>
-            <p><strong>Inhibit:</strong> {t.inhibit}</p>
-            <p><strong>Lengthen:</strong> {t.lengthen}</p>
-            <p><strong>Activation:</strong> {t.activation}</p>
-            <p><strong>Integration:</strong> {t.integration}</p>
+            <p className="small muted">Four steps, in plain words. Inhibit means calm down tight, overworking muscles. Lengthen means gently stretch them. Activation means wake up weaker muscles. Integration means practice the whole movement together.</p>
+            <p><strong>Inhibit (calm it down):</strong> {t.inhibit}</p>
+            <p><strong>Lengthen (gentle stretch):</strong> {t.lengthen}</p>
+            <p><strong>Activation (wake it up):</strong> {t.activation}</p>
+            <p><strong>Integration (practice it together):</strong> {t.integration}</p>
             <p className="small muted">Next steps: {t.progression.join(' Then: ')}</p>
             <p className="small muted">Derek cannot fix pain. These moves help you move better with less discomfort. For sharp, new, worsening, or non-improving pain, see a doctor or physical therapist.</p>
           </details>
         ))}
         {doc.contraindications.length > 0 && (
           <div className="notice">
-            <strong>Notes for your plan:</strong> {doc.contraindications.join(', ')}. Your workouts will be adjusted for these.
+            <strong>Notes for your plan:</strong> {doc.contraindications.join(', ')}. Derek will adjust your plan for these himself when he reviews your assessment. They do not change your workouts on their own.
           </div>
         )}
       </div>
@@ -366,37 +522,95 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
   return (
     <div className="card" id="assessment-start" ref={topRef}>
       <h2>Assessment, 30 to 45 minutes</h2>
-      <p className="muted small">Goals and history, then the movement screen: overhead squat, single-leg squat, and postural assessment. Filming is optional and never required. Skip any video and you can still finish.</p>
+      <p className="muted small">Goals and history, then the movement screen: overhead squat, single-leg squat, and a postural check, meaning how you stand. Filming is optional and never required. Skip any video and you can still finish.</p>
+      <p className="muted small">Your answers save on this device as you go. You can leave and come back, and pick up where you left off.</p>
+      {retaking && (
+        <div className="notice">
+          <p>You are retaking the assessment. Your current assessment stays saved until you finish this one. Once you finish, your workouts lock again until Derek reviews the new assessment.</p>
+          <button onClick={cancelRetake}>Cancel the retake and keep my current assessment</button>
+        </div>
+      )}
 
       {step === 0 && (
         <div>
           <h3>Step 1: Health screen</h3>
-          <p>Answer honestly. A serious flag pauses the movement part until you have doctor clearance.</p>
-          {ASSESSMENT_QUESTIONS.parq.map((q) => (
-            <label key={q} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontWeight: 400 }}>
-              <input type="checkbox" checked={parq.includes(q)} onChange={() => toggle(parq, q, setParq)} style={{ width: 'auto', minHeight: 0, marginTop: 4 }} />
-              {q}
-            </label>
+          <p>Answer honestly. Tap Yes or No for every question, so nothing is left unclear. A yes pauses the movement part until your doctor clears you to start.</p>
+          <p className="small muted">Answered {parqAnswered} of {ASSESSMENT_QUESTIONS.parq.length} questions.</p>
+          {ASSESSMENT_QUESTIONS.parq.map((q, i) => (
+            <fieldset key={q} style={{ border: '1px solid #d7e3ee', borderRadius: 12, padding: '10px 12px', margin: '10px 0' }}>
+              <legend style={{ fontWeight: 600, padding: '0 4px' }}>{i + 1}. {q}</legend>
+              <div className="row">
+                <button
+                  type="button"
+                  aria-pressed={parqAnswers[q] === 'yes'}
+                  onClick={() => setParqAnswers((prev) => ({ ...prev, [q]: 'yes' }))}
+                  style={parqAnswers[q] === 'yes' ? { background: '#124571', color: '#fff', minWidth: 96 } : { minWidth: 96 }}
+                >
+                  {parqAnswers[q] === 'yes' ? '✓ Yes' : 'Yes'}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={parqAnswers[q] === 'no'}
+                  onClick={() => setParqAnswers((prev) => ({ ...prev, [q]: 'no' }))}
+                  style={parqAnswers[q] === 'no' ? { background: '#124571', color: '#fff', minWidth: 96 } : { minWidth: 96 }}
+                >
+                  {parqAnswers[q] === 'no' ? '✓ No' : 'No'}
+                </button>
+              </div>
+            </fieldset>
           ))}
-          <label>Health flags that change your plan (pick any)</label>
+          <label>Health flags that change your plan (pick any that apply, tap again to unpick)</label>
           <div className="row">
             {['High blood pressure', 'Diabetes', 'Pregnancy', 'Heart condition', 'Osteoporosis', 'Recent injury or surgery', 'Knee pain', 'Back pain'].map((f) => (
-              <button key={f} type="button" onClick={() => toggle(flags, f, setFlags)} style={flags.includes(f) ? { background: '#124571', color: '#fff' } : {}}>
-                {f}
+              <button key={f} type="button" aria-pressed={flags.includes(f)} onClick={() => toggle(flags, f, setFlags)} style={flags.includes(f) ? { background: '#124571', color: '#fff' } : {}}>
+                {flags.includes(f) ? '✓ ' : ''}{f}
               </button>
             ))}
           </div>
-          <div className="row" style={{ marginTop: 14 }}>
-            <button className="primary" onClick={() => setStep(1)} disabled={parq.length > 0 && !doctorCleared}>Next: your goals and history</button>
-          </div>
-          {parq.length > 0 && (
-            <div className="notice" style={{ marginTop: 10 }}>
-              <strong>You answered yes to a health question.</strong> Talk to your doctor before the movement part, and only carry on once you have clearance. Your answers are saved so Derek sees them.
-              <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontWeight: 400, marginTop: 8 }}>
-                <input type="checkbox" checked={doctorCleared} onChange={(e) => setDoctorCleared(e.target.checked)} style={{ width: 'auto', minHeight: 0, marginTop: 4 }} />
-                My doctor cleared me to start training.
-              </label>
+          {needsClearance && (
+            <div className="notice" style={{ marginTop: 14 }} role="alert">
+              <p><strong>You answered yes to {parqYes.length} health question{parqYes.length === 1 ? '' : 's'}.</strong> Talk to your doctor before the movement part, and only carry on once your doctor clears you to start training. Derek cannot clear you himself, and he cannot fix, treat, or diagnose pain or a health condition.</p>
+              <p>Has your doctor cleared you to start training?</p>
+              <div className="row">
+                <button
+                  type="button"
+                  aria-pressed={doctorCleared === true}
+                  onClick={() => setDoctorCleared(true)}
+                  style={doctorCleared === true ? { background: '#124571', color: '#fff' } : {}}
+                >
+                  {doctorCleared === true ? '✓ ' : ''}Yes, my doctor cleared me
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={doctorCleared === false}
+                  onClick={() => setDoctorCleared(false)}
+                  style={doctorCleared === false ? { background: '#124571', color: '#fff' } : {}}
+                >
+                  {doctorCleared === false ? '✓ ' : ''}Not yet
+                </button>
+              </div>
+              {doctorCleared === false && (
+                <p style={{ marginTop: 10 }}>Pause here and talk to your doctor first. You do not need to start over: your answers stay saved on this device. Come back after your doctor clears you, tap "Yes, my doctor cleared me," and carry on where you left off.</p>
+              )}
+              {doctorCleared === true && (
+                <p style={{ marginTop: 10 }}>Thank you. Derek will see your yes answers and your doctor clearance when he reviews your assessment, and he will adjust your plan himself.</p>
+              )}
             </div>
+          )}
+          <div className="row" style={{ marginTop: 14 }}>
+            <button
+              className="primary"
+              onClick={() => setStep(1)}
+              disabled={!parqComplete || (needsClearance && doctorCleared !== true)}
+            >
+              Next: your goals and history
+            </button>
+          </div>
+          {!parqComplete && (
+            <p className="small muted">Tap Yes or No for every question above to carry on. {ASSESSMENT_QUESTIONS.parq.length - parqAnswered} left.</p>
+          )}
+          {parqComplete && needsClearance && doctorCleared !== true && (
+            <p className="small muted">This step opens once your doctor clears you to start training.</p>
           )}
         </div>
       )}
@@ -404,9 +618,14 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
       {step === 1 && (
         <div>
           <h3>Step 2: Goals and history</h3>
-          {ASSESSMENT_QUESTIONS.questions.map((q) => (
-            <p key={q} className="small">· {q}</p>
-          ))}
+          <p>Derek reads these answers when he reviews your assessment. Short answers are fine. Leave a box blank if you have nothing to add.</p>
+          <label htmlFor="a-goal">What is your main goal for the next 12 weeks?</label>
+          {(doc.goals[0]?.label || doc.mainGoal) && (
+            <p className="small muted">You already picked: {doc.goals[0]?.label || doc.mainGoal}. Add detail here, or write a different goal. Leave this blank to keep the goal you picked.</p>
+          )}
+          <textarea id="a-goal" rows={2} value={answers.mainGoal12Weeks} onChange={(e) => setAnswer('mainGoal12Weeks', e.target.value)} placeholder="In your own words, for example: get stronger and keep up with my grandkids." />
+          <label htmlFor="a-history">What is your health and training history?</label>
+          <textarea id="a-history" rows={3} value={answers.healthAndTrainingHistory} onChange={(e) => setAnswer('healthAndTrainingHistory', e.target.value)} placeholder="Anything Derek should know about your health and what training you have done over the years." />
           <label>Training experience</label>
           <select value={experience} onChange={(e) => setExperience(e.target.value as never)}>
             <option value="new">New to training</option>
@@ -419,6 +638,13 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
             <option value="1to3">1 to 3 years</option>
             <option value="over3">More than 3 years</option>
           </select>
+          <label htmlFor="a-background">What have you done before?</label>
+          <textarea id="a-background" rows={2} value={answers.trainingBackground} onChange={(e) => setAnswer('trainingBackground', e.target.value)} placeholder="For example: walking, classes, weights at a gym, sports, physical work. Or: nothing yet, this is new." />
+          <label htmlFor="a-aches">Do you have any aches, pains, or old injuries Derek should know about?</label>
+          <textarea id="a-aches" rows={2} value={answers.achesPainsInjuries} onChange={(e) => setAnswer('achesPainsInjuries', e.target.value)} placeholder="Where it is, how long it has been there, and what makes it better or worse. Derek cannot fix, treat, or diagnose pain, but he will adjust your plan around it." />
+          <label htmlFor="a-health-note">Anything else about your health Derek should know?</label>
+          <p className="small muted">You already answered the health questions and picked any health flags in Step 1, so you do not need to list those again. Add detail here only if it helps, like a condition you are managing or medicine that affects exercise.</p>
+          <textarea id="a-health-note" rows={2} value={answers.healthNote} onChange={(e) => setAnswer('healthNote', e.target.value)} placeholder="Optional. For sharp, new, or worsening pain, see a doctor or physical therapist." />
           <label>What do you want to focus on?</label>
           {FOCUS_AREAS.map((f) => (
             <div key={f.id} className="focus-slider">
@@ -454,6 +680,12 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
               </label>
             ))}
           </div>
+          <label htmlFor="a-other-equipment">Any other equipment, at home or at the gym?</label>
+          <input id="a-other-equipment" value={answers.otherEquipment} onChange={(e) => setAnswer('otherEquipment', e.target.value)} placeholder="Optional. Anything not on the list above." />
+          <label htmlFor="a-space">What space do you have to train in?</label>
+          <textarea id="a-space" rows={2} value={answers.trainingSpace} onChange={(e) => setAnswer('trainingSpace', e.target.value)} placeholder="For example: a corner of the living room, a garage, or a gym. Note anything in the way, like low ceilings or no wall space." />
+          <label htmlFor="a-weekly-time">How much time can you train each week, and on which days?</label>
+          <textarea id="a-weekly-time" rows={2} value={answers.weeklyTimeAndDays} onChange={(e) => setAnswer('weeklyTimeAndDays', e.target.value)} placeholder="For example: 30 minutes on Monday, Wednesday, and Friday mornings. Be honest about what fits your week." />
           <details>
             <summary>Body details (optional)</summary>
             <div className="grid2">
@@ -493,7 +725,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
       {step === 2 && (
         <div>
           <h3>Step 3: Movement screen</h3>
-          <p>Do an overhead squat, a single-leg squat, and a postural check, or watch Derek do them and mark what you see. Pick every pattern you notice.</p>
+          <p>Do an overhead squat, a single-leg squat, and a postural check, meaning how you stand, or watch Derek do them and mark what you see. Pick every pattern you notice.</p>
           <h3 style={{ marginTop: 16 }}>Watch how to do it</h3>
           <p className="small muted">One example per move. Open one to see it.</p>
           {ASSESSMENT_EXAMPLES.map((ex) => (
@@ -511,10 +743,11 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
               <button
                 key={f.id}
                 type="button"
+                aria-pressed={findings.includes(f.id)}
                 onClick={() => setFindings((prev) => (prev.includes(f.id) ? prev.filter((x) => x !== f.id) : [...prev, f.id]))}
                 style={findings.includes(f.id) ? { background: '#124571', color: '#fff' } : {}}
               >
-                {f.label}
+                {findings.includes(f.id) ? '✓ ' : ''}{f.label}
               </button>
             ))}
           </div>
@@ -546,7 +779,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
             </div>
           </div>
           <h3 style={{ marginTop: 16 }}>Balance baseline (general check)</h3>
-          <p className="small muted">Stand near something stable. Hold one leg up as long as you can. Stop if you feel unsteady.</p>
+          <p className="small muted">A baseline is your starting number, so you can see change later. Stand near something stable. Hold one leg up as long as you can. Stop if you feel unsteady.</p>
           <div className="grid2">
             <div>
               <label htmlFor="a-bal-l">Left leg (seconds)</label>

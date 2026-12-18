@@ -95,7 +95,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
         <details>
           <summary>About Nutrition</summary>
           <p className="muted" style={{ marginTop: 10 }}>
-            Nutrition is optional and off by default. Turn it on when you want it. No calorie counting unless Derek turns the calculator on for you in Coach.
+            Nutrition is optional and off by default. Turn it on when you want it. No calorie counting unless Derek turns the calculator on for you.
           </p>
           <p style={{ marginBottom: 0 }}>
             {enabled ? 'Nutrition is on.' : 'Nutrition is off. Turn it on when you want it.'}
@@ -115,7 +115,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
       <details className="card">
         <summary>Protein and water today {proteinIsCoreForGoal(doc) && todayProtein.length === 0 && <AttentionBadge />}</summary>
         <p className="small muted">Protein is optional. You do not need Nutrition on to log it. Tick each meal where you had protein.</p>
-        <p className="small muted">Each meal gives +1 attack in boss fights. {proteinOpen ? '' : `Protein unlocks at Level ${DAILY_UNLOCK_LEVELS.protein}. `}{waterOpen ? '' : `Water unlocks at Level ${DAILY_UNLOCK_LEVELS.water}.`}</p>
+        <p className="small muted">Each meal gives +1 mana, the fuel for your spells in a boss round. HP is the boss health bar those spells bring down. {proteinOpen ? '' : `Protein unlocks at Level ${DAILY_UNLOCK_LEVELS.protein}. `}{waterOpen ? '' : `Water unlocks at Level ${DAILY_UNLOCK_LEVELS.water}.`}</p>
         <p><strong>{todayProtein.length} of 4 meals today.</strong>{' '}
           {proteinGrams.total > 0 || proteinHigh
             ? proteinHigh
@@ -139,11 +139,12 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
                   onClick={() => {
                     const g = Number(draft);
                     const grams = draft !== '' && Number.isFinite(g) ? Math.max(0, Math.min(200, Math.round(g))) : undefined;
+                    const manaGain = doc.mana < 10;
                     update((d) => {
                       d.proteinMeals.push({ id: `p${Date.now()}`, date: workoutDateIso(todayDayKey()), meal: m.id, grams });
-                      d.mana = Math.min(10, d.mana + 1);
+                      if (manaGain) d.mana = Math.min(10, d.mana + 1);
                     });
-                    toast(`Protein at ${m.label.toLowerCase()} logged. +1 mana.`);
+                    toast(manaGain ? `Protein at ${m.label.toLowerCase()} logged. +1 mana.` : `Protein at ${m.label.toLowerCase()} logged. Your mana is already full.`);
                   }}
                 >
                   I had protein
@@ -195,11 +196,12 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
             <button
               className="primary"
               onClick={() => {
+                const manaGain = doc.mana < 10;
                 update((d) => {
                   d.quests.push({ id: `q${Date.now()}`, date: workoutDateIso(todayDayKey()), kind: 'water' });
-                  d.mana = Math.min(10, d.mana + 1);
+                  if (manaGain) d.mana = Math.min(10, d.mana + 1);
                 });
-                toast('Water logged. +1 mana.');
+                toast(manaGain ? 'Water logged. +1 mana.' : 'Water logged. Your mana is already full.');
               }}
             >
               I drank water today (+1 mana)
@@ -380,7 +382,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
               <summary>
                 <strong>Calorie calculator</strong>
               </summary>
-              <p className="muted small">Coach turned this on for you.</p>
+              <p className="muted small">Derek turned this on for you.</p>
               {doc.body.weightLb && doc.body.heightIn && doc.body.age ? (
                 <p className="nut-cal">
                   About{' '}
@@ -403,7 +405,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
             </details>
           ) : (
             <p className="small muted" style={{ padding: '0 4px' }}>
-              The calorie calculator is off. Derek can turn it on for you in Coach if you want it.
+              The calorie calculator is off. Derek can turn it on for you if you want it.
             </p>
           )}
         </>

@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import type { Ctx } from '../App';
 import * as api from '../lib/api';
-import { PHASES, WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, WEEK13, CLASS_GOOD_FOR, GOAL_TYPES, splitForDays, foodQuestForDate, DELOAD_LINE, resolveWorkoutId } from '../lib/data';
+import { PHASES, WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, WEEK13, CLASS_GOOD_FOR, GOAL_TYPES, splitForDays, foodQuestForDate, DELOAD_LINE, JARGON_GLOSSES, resolveWorkoutId } from '../lib/data';
 import type { TrainingStyle } from '../lib/data';
-import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, isTodayLocal, todayDayKey, yesterdayDayKey, awardBadges, streakDaysForDoc, checkinStreakDays, awardStreakBonuses, messageXpEarnedToday, STREAK_BONUSES, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, hasFullAccess, volumeTierForDoc, recoveryPartsLine, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked } from '../lib/store';
-import { cycleForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel, isDeloadWeek, challengeForWeek } from '../lib/yearPlan';
+import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, isTodayLocal, todayDayKey, yesterdayDayKey, awardBadges, streakDaysForDoc, checkinStreakDays, awardStreakBonuses, messageXpEarnedToday, STREAK_BONUSES, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, hasFullAccess, volumeTierForDoc, recoveryPartsLine, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked, monthlyChallengeForDoc, weekLabelForDoc, isDeloadForDoc, truePrCount } from '../lib/store';
+import { stretchForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
 import type { AssessmentVideo } from '../lib/store';
 import GuardianAvatar from './GuardianAvatar';
 import AttentionBadge from './AttentionBadge';
@@ -84,7 +84,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   // Where you are in this stretch, and results so far, not
   // just XP. Waist change comes from first vs latest measurement.
   const yearWeek = currentWeekForDoc(doc);
-  const { cycle: yearCycle, weekInCycle, isReview } = cycleForWeek(yearWeek);
+  const { stretch: yearStretch, isReview } = stretchForWeek(yearWeek);
   const yearDoneRetests = new Set(doc.retests.map((r) => (r as { week?: number }).week || 0));
   const yearNextRetest = nextRetestWeek(yearWeek, yearDoneRetests);
   const yearBeatenBossWeeks = new Set(
@@ -95,7 +95,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   const yearStreak = streakDaysForDoc(doc);
   const yearWaists = (doc.measurements || []).map((m) => Number((m as { waist?: string }).waist || 0)).filter((w) => w > 0);
   const yearWaistChange = yearWaists.length >= 2 ? yearWaists[yearWaists.length - 1] - yearWaists[0] : null;
-  const yearChallenge = challengeForWeek(yearWeek);
+  const yearChallenge = monthlyChallengeForDoc(doc);
   // Today journey features. All read-only: no XP, no badges, no
   // programming changes. Guarded against empty arrays throughout.
   const firstWeekWorkoutDone = (doc.workouts || []).length > 0;
@@ -162,7 +162,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   const stretchAttention = dailyUnlocked(doc, 'stretch') && !stretchDoneToday;
   const foodDoneToday = loggedToday(doc.quests, 'food-quest');
   const foodSkippedToday = loggedToday(doc.quests, 'food-quest-skip');
-  const whereAttention = assessmentPending(doc) || pendingRetests(doc).length > 0 || retestDue(doc) || isDeloadWeek(yearWeek);
+  const whereAttention = assessmentPending(doc) || pendingRetests(doc).length > 0 || retestDue(doc) || isDeloadForDoc(doc);
   const messageAttention = unreadCount(doc) > 0 || doc.messages.some((m) => m.kind === 'video-call-request' && m.callStatus !== 'confirmed');
   const goalAttention = doc.goals.length === 0;
 
@@ -302,6 +302,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           <div style={{ width: `${xpPct}%` }} />
         </div>
         <p className="small muted" style={{ textAlign: 'center' }}>{xpIntoLevel} of {needForNext} XP to Level {level + 1}</p>
+        <p className="small muted" style={{ textAlign: 'center' }}>{JARGON_GLOSSES.xp}</p>
         <div className="creature">
           <div>
             {doc.guardian && <p className="small">{CLASS_GOOD_FOR[doc.guardian.classId] || ''}</p>}
@@ -369,15 +370,15 @@ export default function Today({ ctx }: { ctx: Ctx }) {
             <strong>Where you are</strong>
             {whereAttention && <AttentionBadge />}
           </summary>
-          <h3 style={{ margin: 0 }}>Week {weekInCycle} · {yearCycle.name}</h3>
-          <p className="small">Week {weekInCycle} of this stretch{isReview ? ' · Review retest' : ''}. This stretch's goal: <strong>{yearCycle.goal}</strong> · {yearCycle.phases} · {yearCycle.track}</p>
+          <h3 style={{ margin: 0 }}>{weekLabelForDoc(doc)} · {yearStretch.stretchLabel}: {yearStretch.name}</h3>
+          <p className="small">{isReview ? 'Review retest. ' : ''}This stretch's goal: <strong>{yearStretch.goal}</strong> · {yearStretch.phases} · {yearStretch.track}</p>
           <p className="small">{nextRetestLabel(yearNextRetest)} {nextBossLabel(yearNextBoss)}</p>
           {pendingRetests(doc).length > 0 && <p className="small"><strong>Retest waiting for Derek to review:</strong> {pendingRetests(doc).map((r) => `Week ${Number((r as { week?: number }).week || 0)}`).join(', ')}. Your phase does not move until he approves it.</p>}
-          {isDeloadWeek(yearWeek) && <p className="small"><strong>{DELOAD_LINE}</strong></p>}
-          <p className="small muted">Results so far: {doc.prs.length} personal record{doc.prs.length === 1 ? '' : 's'} · {yearCardioTotal.toLocaleString()} cardio minutes · Streak {yearStreak} {yearStreak === 1 ? 'day' : 'days'}{yearWaistChange !== null ? ` · Waist ${yearWaistChange > 0 ? '+' : ''}${yearWaistChange} in since your first measurement` : ''} · {doc.badges.length} {doc.badges.length === 1 ? 'badge' : 'badges'}</p>
-          <p className="small">This month's challenge: <strong>{yearChallenge.title}</strong> · {yearChallenge.detail}</p>
-          <p className="small">This week: {strengthDaysThisWeek} strength, 2 walks, 1 check-in.</p>
-          <p className="small muted">Cardio target: 150 minutes this week. Weigh in once, same day each week. Take 1 to 2 rest days between strength days.</p>
+          {isDeloadForDoc(doc) && <p className="small"><strong>{DELOAD_LINE}</strong></p>}
+          <p className="small muted">Results so far: {truePrCount(doc)} personal record{truePrCount(doc) === 1 ? '' : 's'} · {yearCardioTotal.toLocaleString()} cardio minutes · Streak {yearStreak} {yearStreak === 1 ? 'day' : 'days'}{yearWaistChange !== null ? ` · Waist ${yearWaistChange > 0 ? '+' : ''}${yearWaistChange} in since your first measurement` : ''} · {doc.badges.length} {doc.badges.length === 1 ? 'badge' : 'badges'}</p>
+          <p className="small">This month's challenge: {yearChallenge.challenge.detail} {yearChallenge.line}</p>
+          <p className="small">This week: {strengthDaysThisWeek} strength {strengthDaysThisWeek === 1 ? 'day' : 'days'}, about {doc.sessionMinutes || 30} minutes a session, plus walks and a daily check-in. Shorter sessions need more days: 15 minutes is 5 or 6 days a week, 30 minutes is 3 days a week, and 45 or more minutes is {phase >= 3 ? '3' : '2'} days a week.</p>
+          <p className="small muted">Cardio target: 150 to 300 minutes this week. Weigh in once, same day each week. Take 1 to 2 rest days between strength days.</p>
           <div className="row"><button onClick={() => go('journey', undefined, 'road-ahead')}>See the road ahead</button><button onClick={() => go('progress')}>See my results</button></div>
         </details>
       )}
@@ -493,8 +494,13 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                   awardStreakBonuses(d);
                 });
                 setCheckinNote('');
-                const bonusText = dueBonuses.length > 0 ? ` ${dueBonuses.map((b) => `${b.days}-day streak bonus: +${b.xp} XP, +${b.mana} mana.`).join(' ')}` : '';
-                setCheckinMsg(`Check-in logged. +${met.has('hoot') ? 15 : 10} XP, and +1 mana for checking in.${bonusText}`);
+                // Mana toasts only claim mana actually awarded: the
+                // check-in point and each streak bonus stop at the cap.
+                let manaRoom = Math.max(0, 10 - doc.mana);
+                const checkinMana = Math.min(1, manaRoom);
+                manaRoom -= checkinMana;
+                const bonusText = dueBonuses.length > 0 ? ` ${dueBonuses.map((b) => { const awarded = Math.min(b.mana, manaRoom); manaRoom -= awarded; return `${b.days}-day streak bonus: +${b.xp} XP${awarded ? `, +${awarded} mana` : ''}.`; }).join(' ')}` : '';
+                setCheckinMsg(`Check-in logged. +${met.has('hoot') ? 15 : 10} XP${checkinMana ? ', and +1 mana for checking in' : ''}.${bonusText}`);
                 toast(`Check-in logged. +${met.has('hoot') ? 15 : 10} XP.${bonusText}`);
               }}
             >
@@ -544,7 +550,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                   d.xp += 15;
                   if (firstQuestToday) d.mana = Math.min(10, d.mana + 1);
                 });
-                toast('Balance quest done. +15 XP, +1 mana.');
+                toast(firstQuestToday && doc.mana < 10 ? 'Balance quest done. +15 XP, +1 mana.' : 'Balance quest done. +15 XP.');
               }}
             >
               {questBusy ? 'Saving…' : 'I did my 2-minute balance quest'}
@@ -581,10 +587,10 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                   d.quests.push({ id: `q${Date.now()}`, date: new Date().toISOString(), kind: 'stretch-quest' });
                   d.mana = Math.min(10, d.mana + 1);
                 });
-                toast('Stretch done. +1 mana.');
+                toast(doc.mana < 10 ? 'Stretch done. +1 mana.' : 'Stretch done.');
               }}
             >
-              {questBusy ? 'Saving…' : 'I did my 5-minute stretch (+1 mana)'}
+              {questBusy ? 'Saving…' : doc.mana < 10 ? 'I did my 5-minute stretch (+1 mana)' : 'I did my 5-minute stretch'}
             </button>
           );
         })()}
@@ -616,7 +622,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                       window.setTimeout(() => setQuestBusy(false), 700);
                       const firstQuestToday = !loggedToday(doc.quests, 'food-quest') && !loggedToday(doc.quests, 'balance-quest');
                       update((d) => { d.quests.push({ id: `q${Date.now()}`, date: new Date().toISOString(), kind: 'food-quest', text: quest } as never); d.xp += 5; if (firstQuestToday) d.mana = Math.min(10, d.mana + 1); });
-                      toast('Food quest done. +5 XP, +1 mana.');
+                      toast(firstQuestToday && doc.mana < 10 ? 'Food quest done. +5 XP, +1 mana.' : 'Food quest done. +5 XP.');
                     }}
                   >
                     {questBusy ? 'Saving…' : 'I did it (+5 XP)'}
@@ -650,10 +656,10 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         <textarea id="msg-body" rows={3} value={msgBody} onChange={(e) => setMsgBody(e.target.value)} />
         <div style={{ marginTop: 12 }}>
           <h4 style={{ margin: '0 0 4px' }}>Attach a form-check video (optional)</h4>
-          <p className="small muted">A short clip of a move helps Derek check your form. Filming is never required.</p>
+          <p className="small muted">A short clip of a move helps Derek check your form. Filming is never required. Video uploads are not open yet, so a clip may not upload. Your message still sends without it, and Derek can tell you another way to share a clip.</p>
           {!msgVideo && (
             <label>
-              <input type="file" accept="video/*" onChange={(e) => pickClip(e.target.files?.[0])} style={{ display: 'none' }} />
+              <input type="file" accept="video/*" aria-label="Pick a form-check video" onChange={(e) => pickClip(e.target.files?.[0])} />
               <span className="button-like">Pick a video or record one</span>
             </label>
           )}

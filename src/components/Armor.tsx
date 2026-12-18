@@ -106,6 +106,12 @@ function GearIcon({ piece }: { piece: ArmorPiece }) {
   );
 }
 
+// Future stretch week numbers stay hidden in gear how lines: the
+// stretch is named, not the week count.
+function scrubHow(how: string): string {
+  return how.replace(/the Week (?:1[3-9]|[2-4][0-9]|5[0-2]) (retest|boss round)/g, "that stretch's $1");
+}
+
 // One gear row. Compact by default: name, tier, Earned / Equipped pills,
 // and the Equip button. How to earn it and what it does only show when
 // the client taps Details, so the vault no longer reads as a wall of
@@ -133,7 +139,7 @@ function GearCard({ piece, earned, equipped, expanded, onToggleEquip, onToggleDe
             <span className={`tier-pill tier-${piece.tier.toLowerCase()}`}>{piece.tier}</span>
             <span className="tier-pill">Hidden until earned</span>
           </div>
-          <p className="small" style={{ margin: '2px 0' }}>To unlock: {piece.how}</p>
+          <p className="small" style={{ margin: '2px 0' }}>To unlock: {scrubHow(piece.how)}</p>
         </div>
       </div>
     );
@@ -154,7 +160,7 @@ function GearCard({ piece, earned, equipped, expanded, onToggleEquip, onToggleDe
         </div>
         {expanded && (
           <>
-            <p className="small" style={{ margin: '2px 0' }}>{piece.how}</p>
+            <p className="small" style={{ margin: '2px 0' }}>{scrubHow(piece.how)}</p>
             <p className="small muted" style={{ margin: 0 }}>Effect: {piece.effect}</p>
             {earned && (
               <p className="small" style={{ margin: '4px 0 0' }}><strong>Coach tip:</strong> {piece.tip}</p>
@@ -215,8 +221,8 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
     },
     [],
   );
-  // Earned gear recomputes from current rules on every render, never
-  // from the stored armorEarned cache (Dec 18, 2026 stale-display fix).
+  // Earned gear is the union of the recomputed set and the stored
+  // ever-earned set (earnedArmorIds), so once earned it is never lost.
   const earned = new Set(earnedArmorIds(doc));
   const rarityEarned = earned;
   const earnedCount = ARMOR.filter((a) => earned.has(a.id) || rarityEarned.has(a.id)).length;
@@ -344,7 +350,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
         <div className="creature">
           <div>
             {doc.guardian && (
-              <p className="small muted">Change class, color, gem, cape, look, skin color, or name in Customize guardian below. Your XP, level, and armor stay.</p>
+              <p className="small muted">Change class, color, gem, cape, look, skin color, or name in Customize guardian below. Your XP, level, and earned gear stay. Once earned, gear is yours to keep.</p>
             )}
             {/* TOGGLE, not open-only: the old handler called
                 openCustomize() every time, which always ran
@@ -369,7 +375,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
               {earnedCount} {earnedCount === 1 ? 'piece' : 'pieces'} earned
               {next ? ` · Next: ${nextHidden ? '??? (hidden until earned)' : next.name}` : ''}
             </p>
-            <p className="small muted">Armor and weapons never block a workout, quest, check-in, or retest. They are earned, one at a time, from real milestones.</p>
+            <p className="small muted">Armor and weapons never block a workout, quest, check-in, or retest. They are earned, one at a time, from real milestones. Once earned, gear is yours to keep: a broken streak, a lighter cardio week, or switching class does not take earned gear away.</p>
             <p className="small">
               {[equippedWeapon?.name, ...equippedArmors.map((p) => p.name)].filter(Boolean).length > 0
                 ? `Equipped: ${[equippedWeapon?.name, ...equippedArmors.map((p) => p.name)].filter(Boolean).join(' · ')}`
@@ -386,7 +392,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
       {showCustomize && (
         <div className="card">
           <h3>Customize guardian</h3>
-          <p className="small muted">Change how your guardian looks, any time. Your XP, level, armor, workouts, and progress stay the same. Changing class also changes spells, weapon, and workout focus.</p>
+          <p className="small muted">Change how your guardian looks, any time. Your XP, level, earned gear, workouts, and progress stay the same, including a class weapon you already earned. Changing class changes your spells and workout focus.</p>
           <div className="guardian-sticky-preview">
             <GuardianAvatar guardian={draft} level={levelForXp(doc.xp)} size="compact" label={`${draft.name.trim() || 'Your guardian'} the ${draft.classId} · Level ${levelForXp(doc.xp)}`} />
             <div className="guardian-preview-text">
@@ -568,7 +574,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
             ))}
           </div>
           {doc.guardian && draft.classId !== doc.guardian.classId && (
-            <p className="small">Switching to {draft.classId} changes your spells, class weapon, and workout focus. Your XP, level, and armor stay.</p>
+            <p className="small">Switching to {draft.classId} changes your spells and workout focus. Your XP, level, and earned gear stay, including a class weapon you already earned.</p>
           )}
           <div className="row" style={{ marginTop: 12 }}>
             <button

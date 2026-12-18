@@ -11,7 +11,7 @@ export default function Balance({ ctx }: { ctx: Ctx }) {
       <details className="card">
         <summary>Stability and Balance</summary>
         <p>Balance is a skill, and like any skill it improves with practice. It is also what keeps you steady on stairs, on uneven ground, and when life bumps into you.</p>
-        <p>Most falls are preventable. Strong legs, strong ankles and hips, and regular balance practice are the main tools, and your plan trains all three.</p>
+        <p>Many falls can be prevented. Strong legs, strong ankles and hips, and regular balance practice are the main tools, and your plan trains all three.</p>
         <p>Balance fades with age if it is not trained, and a fall can change everything: injury, fear, moving less, getting weaker. Training balance now is how you protect your independence later. It also makes you steadier carrying, climbing, and turning quickly, not just standing still.</p>
         <p>You do not need to be steady to start. You start where you are, holding on as much as you need.</p>
       </details>
@@ -56,7 +56,7 @@ export default function Balance({ ctx }: { ctx: Ctx }) {
       </details>
 
       <div className="card">
-        <p>Balance and corrective work are built into your workouts in Train.</p>
+        <p>Balance and corrective work are built into your workouts in Train. Corrective work means movement practice that targets what your assessment found, like a warm-up step before the main moves. It does not fix, treat, or diagnose pain.</p>
         <button onClick={() => go('train')}>Go to Train</button>
       </div>
     </div>

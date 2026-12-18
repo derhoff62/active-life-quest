@@ -47,7 +47,7 @@ export default function Strength({ ctx }: { ctx: Ctx }) {
         <ul>
           <li>One more rep counts. So does a slightly heavier weight, or the same weight with better form.</li>
           <li>Big moves come first, while you are fresh. Squats, hinges, pushes, pulls, then smaller moves after.</li>
-          <li>Lower the weight slowly. The lowering part is where a lot of the strength is built.</li>
+          <li>Lower the weight slowly. The lowering part is where a lot of the strength is built. Tempo means the speed of a rep: tempo 4/2/1 means lower for 4 seconds, pause for 2, lift for 1.</li>
           <li>Leave a rep in the tank. Most sets should end with one or two good reps still in you. Grinding to failure is not required, and it slows recovery.</li>
           <li>Rest 1 to 2 days between strength days. Muscle grows between workouts, not during them.</li>
         </ul>
@@ -74,7 +74,7 @@ export default function Strength({ ctx }: { ctx: Ctx }) {
         <summary>Common issues, and what helps</summary>
         <ul>
           <li><strong>Soreness after workouts.</strong> Mild soreness for a day or two is normal when you start or change phases. It is not a score, and you do not need to chase it. Keep moving gently, sleep well, and it fades as your body adapts. Sharp, new, or worsening pain is different: stop and tell Derek.</li>
-          <li><strong>Stuck at the same weight.</strong> Plateaus are normal. First check sleep, protein, and rest days. Then add one rep before adding weight. If you are stuck for several weeks, tell Derek in a check-in and he can adjust the plan.</li>
+          <li><strong>Stuck at the same weight.</strong> Plateaus are normal. First check sleep, protein, and rest days. Then add one rep before adding weight. A deload is a planned easier week, lighter weights and fewer sets, so your body can catch up. If you are stuck for several weeks, tell Derek in a check-in and he can adjust the plan.</li>
           <li><strong>Afraid of lifting heavy.</strong> Heavy is relative, and you only lift what your form can handle. The phases build up slowly on purpose. A weight that feels challenging with clean form is heavy enough.</li>
           <li><strong>Joints ache.</strong> General information only: strong muscles support joints, and many people find steady, controlled training comfortable. Use a pain-free range, lower slowly, and swap any move that hurts. If you have a joint condition or ongoing pain, check with your doctor or physical therapist, and tell Derek so he can adjust your moves.</li>
           <li><strong>Not enough time.</strong> Short sessions count. The plan already adjusts sets to the time you picked, so a 30 minute session done well beats a long session skipped. Consistency over weeks is what builds strength.</li>

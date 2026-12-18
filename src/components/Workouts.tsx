@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ctx } from '../App';
-import { WORKOUTS, PPL_WORKOUTS, UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, weeklyVolumeDetailForSplit, LEG_SUBGROUPS, filterGroupForExercise, exerciseNeeds, daysForTime, splitForDays, TRAINING_STYLES, CES_TEMPLATES, CES_TEMPLATE_VIDEOS, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, resolveSwapName, findExerciseByName, CLASS_WORKOUT_FOCUS, applyClassFocus, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, trackRepRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, workoutSplitLine, phaseMaxSets, resolveWorkoutId } from '../lib/data';
+import { WORKOUTS, PPL_WORKOUTS, UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, weeklyVolumeDetailForSplit, LEG_SUBGROUPS, filterGroupForExercise, exerciseNeeds, daysForTime, splitForDays, TRAINING_STYLES, CES_TEMPLATES, CES_TEMPLATE_VIDEOS, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, resolveSwapName, findExerciseByName, CLASS_WORKOUT_FOCUS, applyClassFocus, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, trackRepRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, JARGON_GLOSSES, MOVEMENT_WARMUP_LINE, CES_STEP_GLOSSES, workoutSplitLine, phaseMaxSets, resolveWorkoutId } from '../lib/data';
 import type { TrainingStyle, FilterGroup } from '../lib/data';
 import type { ExerciseFeedback } from '../lib/store';
-import { phaseForDoc, hasFullAccess, metCompanionIds, lastTimeFor, awardBadges, currentWeekForDoc, hasCleanApprovedRetest, hasCleanApprovedRetestWeek, assessmentApproved, assessmentPending, volumeTierForDoc, volumeSetsFor, latestWorkout, latestWorkoutDate, lastSplitIndex, latestWorkoutSplitGroups, clampWorkoutDate, workoutDateIso, workoutDateRange, todayDayKey, yesterdayDayKey, localDayKeyOf } from '../lib/store';
+import { phaseForDoc, hasFullAccess, metCompanionIds, lastTimeFor, awardBadges, currentWeekForDoc, hasCleanApprovedRetest, hasCleanApprovedRetestWeek, assessmentApproved, assessmentPending, volumeTierForDoc, volumeSetsFor, latestWorkout, latestWorkoutDate, lastSplitIndex, latestWorkoutSplitGroups, clampWorkoutDate, workoutDateIso, workoutDateRange, todayDayKey, yesterdayDayKey, localDayKeyOf, evaluatePr, sanityCheck, isDeloadForDoc, weekLabelForDoc } from '../lib/store';
 import { cardioThisWeek, retestDue } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
 import BackToTop from './BackToTop';
-import { cycleForWeek, nextRetestWeek, nextRetestLabel, isDeloadWeek } from '../lib/yearPlan';
+import { stretchForWeek, nextRetestWeek, nextRetestLabel } from '../lib/yearPlan';
 import type { Workout } from '../lib/types';
 import ExampleVideo from './ExampleVideo';
 
@@ -140,7 +140,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const vol = volumeTierForDoc(doc);
   // Deload weeks (12, 24, 36, 48, 52) cap the best workout at 30
   // minutes and drop one set per move in the player, below.
-  const deloadWeek = isDeloadWeek(currentWeekForDoc(doc));
+  const deloadWeek = isDeloadForDoc(doc);
   // Class workout focus: Guardian, Ranger, and Spellweaver change volume,
   // not just spells and looks. The focus line is shown in Best for you
   // today, in the workout list, and in the player. Focus never overrides
@@ -208,11 +208,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   // the current-phase list share one condition, a workout is due
   // today. Gated on an approved assessment, skipped on a rest day
   // (the section itself says no strength workout that day), and
-  // cleared by logging a workout or a rest day. The cycle card
+  // cleared by logging a workout or a rest day. The stretch card
   // signals when the assessment or a retest is waiting, or this is
   // a deload week. All from fields already computed above.
   const workoutAttention = assessmentApproved(doc) && !trainedToday && !restLoggedToday && !isRestDay;
-  const cycleAttention = assessmentPending(doc) || retestDue(doc) || deloadWeek;
+  const stretchAttention = assessmentPending(doc) || retestDue(doc) || deloadWeek;
 
   function logRestDay() {
     // One rest day logged a day. Tapping again does not earn again.
@@ -234,8 +234,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       // capped at 10. Its attack is counted in dailyAttacks.
       d.mana = Math.min(10, d.mana + 1);
     });
-    setNotice(`Rest day logged. +${xp} XP. Mana +1.${names.length ? ` Includes +5 XP from ${names.join(' and ')}.` : ''}`);
-    toast(`Rest day logged. +${xp} XP. Mana +1.`);
+    const manaAwarded = doc.mana < 10 ? 1 : 0;
+    setNotice(`Rest day logged. +${xp} XP.${manaAwarded ? ' Mana +1.' : ''}${names.length ? ` Includes +5 XP from ${names.join(' and ')}.` : ''}`);
+    toast(`Rest day logged. +${xp} XP.${manaAwarded ? ' Mana +1.' : ''}`);
   }
 
   const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
@@ -245,7 +246,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const goalNote =
     mainGoal?.type === 'stronger' ? 'Compound lifts first, then the rest.'
     : mainGoal?.type === 'weight-loss' ? 'Strength first, then log cardio after.'
-    : mainGoal?.type === 'move-better' || mainGoal?.type === 'balance' ? 'Starts with your fix-it warm-up.'
+    : mainGoal?.type === 'move-better' || mainGoal?.type === 'balance' ? 'Starts with your movement warm-up.'
     : mainGoal?.type === 'cardio' || mainGoal?.type === 'endurance' ? 'Then log your cardio minutes after.'
     : mainGoal?.type === 'sleep' || mainGoal?.type === 'consistency' ? 'Short and steady, easy to finish.'
     : '';
@@ -463,6 +464,30 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const alreadyTrainedToday = (doc.workouts || []).some((w) => localDayKeyOf(String(w.date)) === todayDayKey());
     const earnsXp = !backdated && !alreadyTrainedToday;
     const minutes = minutesOverride ?? Math.max(1, Math.round((Date.now() - startedAt.current) / 60000));
+    // Sanity caps (audit item 9): a typo like 999 lb or 999 minutes is
+    // stopped here with a plain reason, before anything saves, so the
+    // client can fix the number instead of losing the log.
+    const minutesCheck = sanityCheck('sessionMinutes', minutes);
+    if (!minutesCheck.ok || minutes <= 0) {
+      setNotice(minutes <= 0 ? 'Enter how long the workout took, in minutes above 0.' : minutesCheck.reason);
+      return;
+    }
+    for (const ex of active.exercises) {
+      const entry = log[ex.id];
+      if (!entry) continue;
+      if (entry.w) {
+        const wCheck = sanityCheck('weightLb', entry.w);
+        if (!wCheck.ok) { setNotice(`${ex.name}: ${wCheck.reason}`); return; }
+      }
+      if (entry.r) {
+        const rCheck = sanityCheck('reps', entry.r);
+        if (!rCheck.ok) { setNotice(`${ex.name}: ${rCheck.reason}`); return; }
+      }
+      if (entry.s) {
+        const sCheck = sanityCheck('reps', entry.s);
+        if (!sCheck.ok) { setNotice(`${ex.name} sets: ${sCheck.reason}`); return; }
+      }
+    }
     // Companion bonuses, only if that companion is met. Small, +5 XP each.
     const met = metCompanionIds(doc);
     const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
@@ -472,25 +497,26 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     if (met.has('bram') && workoutsThisWeek === 0) { bonus += 5; bonusNames.push('Bram'); }
     if (met.has('ash') && workoutsThisWeek >= 1) { bonus += 5; bonusNames.push('Ash'); }
     if (met.has('rowan') && minutes >= active.minutes * 0.8) { bonus += 5; bonusNames.push('Rowan'); }
-    // Personal records: heavier weight, or the same weight for more reps,
-    // than the last time on the same move. Each new PR is +10 XP and shows
-    // on Progress. A PR counts every time you beat your last logged weight,
-    // not just once.
-    let prCount = 0;
+    // Personal records (audit item 9): a PR beats the all-time best on
+    // that move, judged by evaluatePr before this log saves. The first
+    // log on a move is a baseline, never a PR, so workout 1 cannot dump
+    // PR badges and gear, and a deload-then-return to an old weight is
+    // not a new PR. Each true PR is +10 XP and shows on Progress.
+    const prEntries: { exercise: string; weight: number; reps: number; date: string }[] = [];
     const prNames: string[] = [];
+    const baselineNames: string[] = [];
     for (const ex of active.exercises) {
       const entry = log[ex.id];
       if (!entry || !entry.w) continue;
-      const prev = lastTimeFor(doc, ex.id);
-      const w = Number(entry.w);
-      const prevW = prev ? Number(prev.w) : 0;
-      const r = Number(entry.r) || 0;
-      const prevR = prev ? Number(prev.r) : 0;
-      if (w > prevW || (w === prevW && w > 0 && r > prevR)) {
-        prCount += 1;
+      const verdict = evaluatePr(doc, { exerciseId: ex.id, exerciseName: ex.name, weight: entry.w, reps: entry.r });
+      if (verdict.isPr) {
         prNames.push(ex.name);
+        prEntries.push({ exercise: ex.name, weight: Number(entry.w), reps: Number(entry.r) || 0, date: chosenIso });
+      } else if (verdict.isBaseline) {
+        baselineNames.push(ex.name);
       }
     }
+    const prCount = prNames.length;
     // Ansel cheers a PR: +5 XP once per workout with a new personal record.
     if (met.has('ansel') && prCount > 0) { bonus += 5; bonusNames.push('Ansel'); }
     // Goal finisher: +5 XP, paid at finish and only when the workout
@@ -513,17 +539,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       // not move the latest date backwards when a newer workout exists.
       d.lastWorkoutDate = latestWorkoutDate(d);
       if (earnsXp) d.mana = Math.min(10, d.mana + 2);
-      for (const ex of active.exercises) {
-        const entry = log[ex.id];
-        if (!entry || !entry.w) continue;
-        const w = Number(entry.w);
-        const prev = doc.prs.filter((pr) => pr.exercise === ex.name);
-        const best = prev.length ? Math.max(...prev.map((pr) => pr.weight)) : 0;
-        const bestRepsAtBest = prev.filter((pr) => pr.weight === best).reduce((m, pr) => Math.max(m, pr.reps), 0);
-        if (w > best || (w === best && w > 0 && (Number(entry.r) || 0) > bestRepsAtBest)) {
-          d.prs.push({ exercise: ex.name, weight: w, reps: Number(entry.r) || 0, date: chosenIso });
-        }
-      }
+      // Only true PRs are stored. A baseline lives in the workout log
+      // itself, which is the number to beat next time.
+      for (const pr of prEntries) d.prs.push(pr);
       if (earnsXp) d.xp += 50 + bonus + prCount * 10 + finisherXp;
       awardBadges(d);
     });
@@ -539,7 +557,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const noXpWhy = backdated
       ? ' Workouts logged for a past day earn no XP or mana.'
       : ' Your first workout today already earned the XP, so a second one earns none.';
-    const savedText = `Workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} ${minuteWord}, +${xpEarned} XP.${earnsXp ? `${xpParts.length ? ` Includes ${xpParts.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''} Mana +2.` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}`;
+    const manaAwarded = earnsXp ? Math.min(2, Math.max(0, 10 - doc.mana)) : 0;
+    const baselineText = baselineNames.length ? ` First log on ${baselineNames.join(', ')}: that is your starting point, not a record yet. Beat it next time for a personal record.` : '';
+    const savedText = `Workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} ${minuteWord}, +${xpEarned} XP.${earnsXp ? `${xpParts.length ? ` Includes ${xpParts.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''}${manaAwarded ? ` Mana +${manaAwarded}.` : ''}` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}${baselineText}`;
     setNotice(savedText);
     toast(`Workout saved. ${minutes} ${minuteWord}, +${xpEarned} XP.`);
   }
@@ -648,7 +668,28 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       setNotice('Add at least one move with sets to save your workout.');
       return;
     }
-    const minutes = Math.min(240, Math.max(1, Number(customMinutes) || 30));
+    // Sanity caps, same as a planned workout: stop a typo with a plain
+    // reason before anything saves.
+    if (customMinutes) {
+      const mCheck = sanityCheck('sessionMinutes', customMinutes);
+      if (!mCheck.ok || Number(customMinutes) <= 0) {
+        setNotice(Number(customMinutes) <= 0 ? 'Enter how long the workout took, in minutes above 0.' : mCheck.reason);
+        return;
+      }
+    }
+    for (const r of rows) {
+      const name = customOptions.find((o) => o.id === r.exerciseId)?.name || r.exerciseId;
+      if (r.w) {
+        const wCheck = sanityCheck('weightLb', r.w);
+        if (!wCheck.ok) { setNotice(`${name}: ${wCheck.reason}`); return; }
+      }
+      for (const [value, label] of [[r.s, 'sets'], [r.r, 'reps']] as const) {
+        if (!value) continue;
+        const check = sanityCheck('reps', value);
+        if (!check.ok) { setNotice(`${name} ${label}: ${check.reason}`); return; }
+      }
+    }
+    const minutes = customMinutes ? Number(customMinutes) : 30;
     // Same backdating window as a planned workout: the workout counts
     // on the day it was done, not the day it was logged.
     const chosenDay = clampWorkoutDate(customDate);
@@ -673,23 +714,23 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     let bonus = 0;
     if (met.has('bram') && workoutsThisWeek === 0) { bonus += 5; bonusNames.push('Bram'); }
     if (met.has('ash') && workoutsThisWeek >= 1) { bonus += 5; bonusNames.push('Ash'); }
-    // Personal records, judged against the latest date logged for each
-    // move, same as a planned workout.
-    let prCount = 0;
+    // Personal records, judged against the all-time best by
+    // evaluatePr, same as a planned workout. First log is a baseline.
+    const prEntries: { exercise: string; weight: number; reps: number; date: string }[] = [];
     const prNames: string[] = [];
+    const baselineNames: string[] = [];
     for (const r of rows) {
       if (!r.w) continue;
-      const prev = lastTimeFor(doc, r.exerciseId);
-      const w = Number(r.w);
-      const prevW = prev ? Number(prev.w) : 0;
-      const reps = Number(r.r) || 0;
-      const prevR = prev ? Number(prev.r) : 0;
       const name = customOptions.find((o) => o.id === r.exerciseId)?.name || r.exerciseId;
-      if (w > prevW || (w === prevW && w > 0 && reps > prevR)) {
-        prCount += 1;
+      const verdict = evaluatePr(doc, { exerciseId: r.exerciseId, exerciseName: name, weight: r.w, reps: r.r });
+      if (verdict.isPr) {
         prNames.push(name);
+        prEntries.push({ exercise: name, weight: Number(r.w), reps: Number(r.r) || 0, date: chosenIso });
+      } else if (verdict.isBaseline) {
+        baselineNames.push(name);
       }
     }
+    const prCount = prNames.length;
     if (met.has('ansel') && prCount > 0) { bonus += 5; bonusNames.push('Ansel'); }
     update((d) => {
       d.workouts.push({
@@ -708,17 +749,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       d.sessions = null;
       d.lastWorkoutDate = latestWorkoutDate(d);
       if (earnsXp) d.mana = Math.min(10, d.mana + 2);
-      for (const r of rows) {
-        if (!r.w) continue;
-        const name = customOptions.find((o) => o.id === r.exerciseId)?.name || r.exerciseId;
-        const w = Number(r.w);
-        const prev = doc.prs.filter((pr) => pr.exercise === name);
-        const best = prev.length ? Math.max(...prev.map((pr) => pr.weight)) : 0;
-        const bestRepsAtBest = prev.filter((pr) => pr.weight === best).reduce((m, pr) => Math.max(m, pr.reps), 0);
-        if (w > best || (w === best && w > 0 && (Number(r.r) || 0) > bestRepsAtBest)) {
-          d.prs.push({ exercise: name, weight: w, reps: Number(r.r) || 0, date: chosenIso });
-        }
-      }
+      for (const pr of prEntries) d.prs.push(pr);
       if (earnsXp) d.xp += 50 + bonus + prCount * 10;
       awardBadges(d);
     });
@@ -732,7 +763,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const noXpWhy = backdated
       ? ' Workouts logged for a past day earn no XP or mana.'
       : ' Your first workout today already earned the XP, so a second one earns none.';
-    const savedText = `My workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} ${minuteWord}, +${xpEarned} XP.${earnsXp ? `${bonusNames.length ? ` Includes +5 XP from ${bonusNames.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''} Mana +2.` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}`;
+    const manaAwarded = earnsXp ? Math.min(2, Math.max(0, 10 - doc.mana)) : 0;
+    const baselineText = baselineNames.length ? ` First log on ${baselineNames.join(', ')}: that is your starting point, not a record yet. Beat it next time for a personal record.` : '';
+    const savedText = `My workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} ${minuteWord}, +${xpEarned} XP.${earnsXp ? `${bonusNames.length ? ` Includes +5 XP from ${bonusNames.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''}${manaAwarded ? ` Mana +${manaAwarded}.` : ''}` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}${baselineText}`;
     setNotice(savedText);
     toast(`My workout saved. ${minutes} ${minuteWord}, +${xpEarned} XP.`);
   }
@@ -753,9 +786,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     // main lifts, Week 3 adds a set on main lifts, Week 4 is the
     // retest week as written. Adaptive volume drops sets when recovery
     // is low, and a deload week drops one more set on every move.
-    const { cycle: playerCycle, weekInCycle: playerWeekInCycle } = cycleForWeek(currentWeekForDoc(doc));
-    const playerStep = weekStepFor(playerWeekInCycle);
-    const playerDeload = isDeloadWeek(currentWeekForDoc(doc));
+    const { stretch: playerStretch, weekInStretch: playerWeekInStretch } = stretchForWeek(currentWeekForDoc(doc));
+    const playerStep = weekStepFor(playerWeekInStretch);
+    const playerDeload = isDeloadForDoc(doc);
     const isMainLift = MAIN_LIFT_IDS.includes(focused.exercise.id);
     // Week 3 adds 1 set on main lifts, capped at the top of the Phase
     // set range, so a Phase 1 main lift never runs 4 sets.
@@ -789,7 +822,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             Exercise {step + 1} of {active.exercises.length} · About {active.minutes} minutes · {active.note || ''}
           </p>
           <p className="small">{workoutSplitLine(active.minutes)}</p>
-          <p className="small"><strong>How to progress:</strong> {playerCycle.progression}</p>
+          <p className="small"><strong>How to progress this stretch:</strong> {playerStretch.progression}</p>
           {classFocus && (
             <p className="small"><strong>{classFocus.line}</strong></p>
           )}
@@ -843,8 +876,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         </div>
         {myTemplates.length > 0 && step === 0 && (
           <div className="card gold-frame">
-            <h3>Fix-it warm-up first</h3>
-            <p>Do your corrective moves before the workout. They stay the same until a retest clears them.</p>
+            <h3>Movement warm-up first</h3>
+            <p>{MOVEMENT_WARMUP_LINE}</p>
+            <p className="small muted">Do these corrective moves before the workout. They stay the same until a retest clears them. {CES_STEP_GLOSSES.map((g) => `${g.step}: ${g.gloss}`).join(' ')}</p>
             {myTemplates.map((t) => {
               const stepN = Math.min((doc.cesStep?.[t.id] || 0) + 1, t.progression.length);
               return (
@@ -885,6 +919,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <div className="card">
           <h3>{ex.name}</h3>
           <p>{activeIsTrack ? trackRepRangeLabel(ex, active.phase) : repRangeLabel(ex, active.phase)}{ex.tempo ? ` · Tempo ${ex.tempo}` : ''} · Rest {ex.restSec}s</p>
+          {ex.tempo && step === active.exercises.findIndex((e) => e.tempo) && (
+            <p className="small muted">{JARGON_GLOSSES.tempo}</p>
+          )}
           {/* Demo first (Derek, Dec 5, 2026): the demo is the first
               thing on every exercise step, above the written steps.
               Since Dec 17, 2026 every demo plays in the app as a
@@ -1215,21 +1252,22 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         ) : (
           <p>Phase {phase}: {PHASES.find((p) => p.phase === phase)?.name}. Take 1 to 2 rest days between strength days.</p>
         )}
+        <p className="small muted">{JARGON_GLOSSES.xp} {JARGON_GLOSSES.pr}</p>
         {doc.assessmentDone && (() => {
           const wWeek = currentWeekForDoc(doc);
-          const { cycle: wCycle, weekInCycle: wWeekInCycle } = cycleForWeek(wWeek);
+          const { stretch: wStretch } = stretchForWeek(wWeek);
           const wNextRetest = nextRetestWeek(wWeek, new Set(doc.retests.map((r) => (r as { week?: number }).week || 0)));
           const pending = assessmentPending(doc);
           return (
             <details className="card" style={{ marginTop: 10, ...(pending ? { opacity: 0.55 } : {}) }}>
               <summary>
-                <strong>{wCycle.name} · Week {wWeekInCycle}</strong>
-                {cycleAttention && <AttentionBadge />}
+                <strong>{weekLabelForDoc(doc)} · {wStretch.stretchLabel}: {wStretch.name}</strong>
+                {stretchAttention && <AttentionBadge />}
               </summary>
               {pending && <p className="small">Your plan is provisional until Derek reviews your assessment.</p>}
-              <p className="small">{wCycle.track}: {wCycle.trackDetail}</p>
-              <p className="small"><strong>How to progress this cycle:</strong> {wCycle.progression}</p>
-              {isDeloadWeek(wWeek) && <p className="small"><strong>{DELOAD_LINE}</strong></p>}
+              <p className="small">{wStretch.track}: {wStretch.trackDetail}</p>
+              <p className="small"><strong>How to progress this stretch:</strong> {wStretch.progression}</p>
+              {isDeloadForDoc(doc) && <p className="small"><strong>{DELOAD_LINE}</strong></p>}
               <p className="small muted">{nextRetestLabel(wNextRetest)} Short daily sessions stay available when time is tight.</p>
             </details>
           );
@@ -1248,7 +1286,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         )}
         {myTemplates.length > 0 && (
           <details>
-            <summary>Your fix-it warm-up ({myTemplates.length} {myTemplates.length === 1 ? 'move' : 'moves'})</summary>
+            <summary>Your movement warm-up ({myTemplates.length} {myTemplates.length === 1 ? 'move' : 'moves'})</summary>
             {myTemplates.map((t) => (
               <div key={t.id}>
                 <p><strong>{t.plainName}:</strong> {t.activation}</p>
@@ -1520,7 +1558,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <summary>About your weekly sets and time</summary>
       <div className="card">
         <h3>Fit the workout to your time</h3>
-        <p>Shorter workouts need more days: at {timeMin === 45 ? '45 or more' : timeMin} minutes, train {daysNeeded} days a week to hit your Phase {phase} weekly sets ({weeklySets} per muscle). {style === 'ppl' ? 'Push, Pull, and Legs work different muscles, so each muscle gets 2 to 3 days off before its next session.' : style === 'short' ? 'Short sessions are short daily sessions, not full strength sessions, so they do not add heavy volume every day.' : 'Full-body days work the same muscles each day, so take 1 to 2 rest days between strength days.'}</p>
+        <p>Shorter workouts need more days: at {timeMin === 45 ? '45 or more' : timeMin} minutes, train {timeMin === 15 ? '5 or 6' : daysNeeded} days a week to hit your Phase {phase} weekly sets ({weeklySets} per muscle). {style === 'ppl' ? 'Push, Pull, and Legs work different muscles, so each muscle gets 2 to 3 days off before its next session.' : style === 'short' ? 'Short sessions are short daily sessions, not full strength sessions, so they do not add heavy volume every day.' : 'Full-body days work the same muscles each day, so take 1 to 2 rest days between strength days.'}</p>
         <p className="small muted">15 minutes: 5 or 6 days a week (short sessions). 30 minutes: 3 days a week. 45 or more minutes: {phase >= 3 ? '3' : '2'} days a week. 60 minutes: same as 45 or more, {phase >= 3 ? '3' : '2'} days a week. Take 1 to 2 rest days between strength days.</p>
       </div>
 
@@ -1776,6 +1814,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                 <button
                   className="primary"
                   onClick={() => {
+                    const check = sanityCheck('sessionMinutes', editMinutes);
+                    if (!check.ok || Number(editMinutes) <= 0) {
+                      toast(Number(editMinutes) <= 0 ? 'Enter minutes above 0.' : check.reason);
+                      return;
+                    }
                     update((d) => {
                       const x = d.workouts.find((y) => y.id === w.id);
                       if (x) { x.minutes = Number(editMinutes); x.duration_minutes = Number(editMinutes); }

@@ -6,7 +6,7 @@
 // logged, not from the slider positions.
 import { useState } from 'react';
 import type { Ctx } from '../App';
-import { metCompanionIds, loggedToday, recoveryScore, recoveryPartsLine, lastSleepLabel, awardBadges } from '../lib/store';
+import { metCompanionIds, loggedToday, recoveryScore, recoveryPartsLine, lastSleepLabel, awardBadges, sanityCheck } from '../lib/store';
 import { sleepIsCoreForGoal } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
 import { metricSeries, TrendChart } from './Metrics';
@@ -96,18 +96,24 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
 
   function logSleep() {
     if (sleepBusy) return;
+    const check = sanityCheck('sleepHours', sleepH);
+    if (!check.ok) {
+      setSleepMsg(check.reason);
+      return;
+    }
     setSleepBusy(true);
     window.setTimeout(() => setSleepBusy(false), 700);
     const fb = sleepFeedback(sleepH);
     const xpText = met.has('mara') ? '+10 XP' : '+5 XP';
+    const manaGain = doc.mana < 10;
     update((d) => {
       d.sleep.push({ id: `s${Date.now()}`, date: new Date().toISOString(), hours: sleepH });
       d.xp += met.has('mara') ? 10 : 5;
-      d.mana = Math.min(10, d.mana + 1);
+      if (manaGain) d.mana = Math.min(10, d.mana + 1);
       // Badges fire when the sleep is logged, not on the next workout.
       awardBadges(d);
     });
-    setSleepMsg(`Sleep logged. ${xpText}, and +1 mana for resting well.`);
+    setSleepMsg(manaGain ? `Sleep logged. ${xpText}, and +1 mana for resting well.` : `Sleep logged. ${xpText}. Your mana is already full, so no mana added.`);
     toast(`Sleep logged. ${fb.short} ${xpText}`);
   }
 
@@ -152,6 +158,7 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
         ) : (
           <div>
             <label>Hours slept: {sleepH}</label>
+            <p className="small muted" style={{ margin: '2px 0' }}>XP means experience points, earned for showing up. Mana is the fuel for your spells in a boss round.</p>
             <input type="range" min={0} max={12} step={0.5} value={sleepH} onChange={(e) => setSleepH(Number(e.target.value))} />
             <button
               className="primary"

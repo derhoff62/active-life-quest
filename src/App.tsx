@@ -1,6 +1,6 @@
-import { useEffect, useState, Component, type ReactNode } from 'react';
+import { useEffect, useRef, useState, Component, type ReactNode } from 'react';
 import type { ProfileDoc } from './lib/store';
-import { defaultProfile, loadLocal, saveLocal, clearLocal, loadLocalAuth, saveLocalAuth, hasFullAccess, levelForXp, titleForLevel , normalizeCheckinFrequency, normalizeProfile, refillMana, earnedArmorIds } from './lib/store';
+import { defaultProfile, loadLocal, saveLocal, clearLocal, loadLocalAuth, saveLocalAuth, hasFullAccess, trialEndsAt, levelForXp, titleForLevel , normalizeCheckinFrequency, normalizeProfile, refillMana, earnedArmorIds } from './lib/store';
 import { tabBadges } from './lib/badges';
 import { BADGES } from './lib/data';
 import { tabNotice, type NoticeAction } from './lib/tabNotices';
@@ -77,6 +77,57 @@ const TABS: { id: Tab; label: string; full: string; icon: string }[] = [
   { id: 'progress', label: 'Progress', full: 'Progress', icon: '▲' },
 ];
 
+
+/** Plain date for client copy, e.g. "January 2, 2027". Date-only
+ * strings are read at midday so the day never shifts by timezone. */
+function formatDate(value: string | null | undefined): string {
+  if (!value) return '';
+  const d = new Date(value.length === 10 ? `${value}T12:00:00` : value);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+}
+
+/** Beta entitlement fields are written by the server onto the profile
+ * doc. They are not part of the client ProfileDoc type, so read them
+ * through this one cast instead of scattering casts around. */
+function betaFields(doc: ProfileDoc): { betaExpiresAt?: string; betaExpired?: boolean } {
+  return doc as ProfileDoc & { betaExpiresAt?: string; betaExpired?: boolean };
+}
+
+/** The assessment draft lives in localStorage keyed to the signed-in
+ * email (see Assessment.tsx). Sign-out must clear it, or the next
+ * person on a shared device could restore the last person's answers. */
+function clearAssessmentDraft(email: string) {
+  try {
+    localStorage.removeItem(`active-life-quest-assessment-draft-v1:${encodeURIComponent((email || 'local').toLowerCase())}`);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+const UNION_KEYS = ['badges', 'armorEarned', 'armorEarnedEver', 'rarityEarned'];
+
+/** Merge a pending local doc onto the current server doc after a
+ * PROFILE_STALE result. Only fields the client actually changed since
+ * the last known server copy (base) are carried over, so a Coach
+ * reply, approval, or nudge that landed in the meantime is kept.
+ * Earned sets union so neither side loses gear or badges. */
+function mergePendingOntoServer(serverData: ProfileDoc, pending: ProfileDoc, base: ProfileDoc | null): ProfileDoc {
+  const merged = normalizeProfile(serverData) as unknown as Record<string, unknown>;
+  const next = pending as unknown as Record<string, unknown>;
+  const before = (base || {}) as unknown as Record<string, unknown>;
+  for (const key of Object.keys(next)) {
+    if (UNION_KEYS.includes(key)) {
+      const a = Array.isArray(merged[key]) ? (merged[key] as string[]) : [];
+      const b = Array.isArray(next[key]) ? (next[key] as string[]) : [];
+      merged[key] = [...new Set([...a, ...b])];
+    } else if (JSON.stringify(next[key]) !== JSON.stringify(before[key])) {
+      merged[key] = next[key];
+    }
+  }
+  return normalizeProfile(merged);
+}
+
 export interface Ctx {
   doc: ProfileDoc;
   save: (next: ProfileDoc) => void;
@@ -113,6 +164,157 @@ export default function App() {
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteMsg, setDeleteMsg] = useState('');
+  // Honest save state. "Saved" is only shown after the server says
+  // ok. A failure keeps a visible not-saved banner with a retry
+  // button instead of a toast that claims success.
+  const [saveState, setSaveState] = useState<'idle' | 'pending' | 'saving' | 'saved' | 'error'>('idle');
+  const [saveError, setSaveError] = useState('');
+  const [saveRetryable, setSaveRetryable] = useState(false);
+  // Shown above the sign-in form: session expiry and unconfirmed
+  // sign-out both land here so the warning survives the route change.
+  const [authNotice, setAuthNotice] = useState('');
+  const [uploadsAvailable, setUploadsAvailable] = useState<boolean | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [authLoadedFor, setAuthLoadedFor] = useState('');
+
+  // Serialized save queue. Rapid changes coalesce into one pending
+  // doc (the latest full doc already includes the earlier changes),
+  // one save is in flight at a time, and a change made during a save
+  // is sent right after it instead of racing it out of order.
+  const pendingRef = useRef<ProfileDoc | null>(null);
+  const inFlightRef = useRef(false);
+  const saveTimerRef = useRef<number | null>(null);
+  // Last doc the server confirmed (loaded or saved). The stale merge
+  // diffs the pending doc against this to find what the client changed.
+  const baseRef = useRef<ProfileDoc | null>(null);
+  // Local edits held across a session expiry so signing back in can
+  // merge and save them instead of clobbering them with the server copy.
+  const preservedRef = useRef<{ email: string; doc: ProfileDoc } | null>(null);
+  const docRef = useRef<ProfileDoc | null>(null);
+  const authRef = useRef<{ email: string; displayName: string } | null>(null);
+  const serverModeRef = useRef(false);
+  const remoteReadyRef = useRef(false);
+  // Bumped on sign-out so a save still in flight cannot resurrect
+  // the signed-out profile when it lands.
+  const authGenRef = useRef(0);
+  docRef.current = doc;
+  authRef.current = auth;
+  serverModeRef.current = serverMode;
+  remoteReadyRef.current = remoteReady;
+
+  function scheduleFlush(delayMs = 500) {
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      void flushSave();
+    }, delayMs);
+  }
+
+  async function flushSave() {
+    if (inFlightRef.current || !pendingRef.current) return;
+    if (!serverModeRef.current || !authRef.current || !remoteReadyRef.current) return;
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    inFlightRef.current = true;
+    setSaveState('saving');
+    const gen = authGenRef.current;
+    let sent = pendingRef.current;
+    let failed = false;
+    try {
+      let result = await api.saveProfile(sent);
+      if (gen !== authGenRef.current) return;
+      if (!result.ok && result.code === 'PROFILE_STALE' && result.serverData && typeof result.serverVersion === 'number') {
+        // Someone saved after this client loaded (another tab or
+        // device, or Derek in Coach). Merge the pending change onto
+        // the server copy, then save once with the fresh version.
+        const merged = mergePendingOntoServer(result.serverData, sent, baseRef.current);
+        if (docRef.current === sent) {
+          docRef.current = merged;
+          setDoc(merged);
+        }
+        saveLocal(merged);
+        if (pendingRef.current === sent) pendingRef.current = merged;
+        sent = merged;
+        result = await api.saveProfile(merged, result.serverVersion);
+        if (gen !== authGenRef.current) return;
+      }
+      if (result.ok) {
+        baseRef.current = sent;
+        if (pendingRef.current === sent) pendingRef.current = null;
+        setSaveError('');
+        setSaveRetryable(false);
+        setSaveState(pendingRef.current ? 'pending' : 'saved');
+      } else if (result.code === 'SESSION_EXPIRED') {
+        // Never fall back to local mode on an expired session: keep
+        // the edits on this device, warn, and route to sign-in. The
+        // preserved doc merges back in after sign-in.
+        failed = true;
+        preservedRef.current = { email: authRef.current?.email || sent.email || '', doc: pendingRef.current || sent };
+        saveLocal(preservedRef.current.doc);
+        pendingRef.current = null;
+        setSaveError(result.error);
+        setSaveRetryable(false);
+        setSaveState('error');
+        setAuthNotice('Your sign-in expired, so your latest changes are not saved to your account yet. They are kept on this device. Sign in again and the app will save them.');
+        showToast('Not saved. Your sign-in expired. Sign in again to save your changes.');
+        setAuth(null);
+        setRemoteReady(false);
+        setAuthLoadedFor('');
+      } else if (result.code === 'EMPTY_PROFILE_GUARD' && result.serverData) {
+        failed = true;
+        const serverDoc = normalizeProfile(result.serverData);
+        baseRef.current = serverDoc;
+        if (docRef.current === sent) {
+          docRef.current = serverDoc;
+          setDoc(serverDoc);
+          saveLocal(serverDoc);
+        }
+        if (pendingRef.current === sent) pendingRef.current = null;
+        setSaveError(result.error);
+        setSaveRetryable(false);
+        setSaveState('error');
+        showToast(`Not saved. ${result.error}`);
+      } else {
+        // Includes PROFILE_TOO_LARGE (the 1MB cap): the server error
+        // text is shown as-is in the banner and the toast, the change
+        // stays queued on this device, and nothing claims it saved.
+        failed = true;
+        setSaveError(result.error);
+        setSaveRetryable(result.retryable);
+        setSaveState('error');
+        showToast(result.error.toLowerCase().includes('not saved') ? result.error : `Not saved. ${result.error}`);
+        if (result.code === 'RATE_LIMITED' && result.retryable) {
+          scheduleFlush(Math.min(60, Math.max(5, result.retryAfterSeconds || 15)) * 1000);
+        }
+      }
+    } finally {
+      inFlightRef.current = false;
+      // A newer change landed while this save was in flight: send it
+      // next, in order. After a failure with no newer change, wait
+      // for the retry button instead of looping.
+      if (pendingRef.current && pendingRef.current !== sent) scheduleFlush(300);
+      else if (pendingRef.current && !failed) scheduleFlush(300);
+    }
+  }
+
+  // Whether photo and video uploads can actually work right now, so
+  // the footer never invites an upload that would fail.
+  useEffect(() => {
+    let live = true;
+    void api.fetchUploadsAvailable().then((available) => {
+      if (live) setUploadsAvailable(available);
+    });
+    return () => { live = false; };
+  }, []);
+
+  // Changes queued before the server profile finished loading go out
+  // as soon as it is ready.
+  useEffect(() => {
+    if (remoteReady && pendingRef.current) scheduleFlush(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remoteReady]);
 
   // Load the server profile for one signed-in user, behind the loading
   // screen. Runs on first mount AND after every sign-in / sign-up: the
@@ -127,23 +329,65 @@ export default function App() {
     setLoadError('');
     try {
       const remote = await api.loadProfile();
+      // A text size picked on the sign-in screen carries into the
+      // account instead of snapping back to Standard on load.
+      const localPref = loadLocal();
+      const preserved = preservedRef.current && preservedRef.current.email.toLowerCase() === user.email.toLowerCase()
+        ? preservedRef.current.doc
+        : null;
       if (remote) {
         const next = normalizeProfile(remote);
-        setDoc(next);
-        saveLocal(next);
+        if (localPref) next.largeText = !!localPref.largeText;
+        const priorBase = baseRef.current;
+        baseRef.current = next;
+        if (preserved) {
+          // Edits kept across a session expiry merge onto the server
+          // copy and go back into the save queue, so signing in again
+          // saves them instead of clobbering them.
+          const merged = mergePendingOntoServer(next, preserved, priorBase);
+          preservedRef.current = null;
+          setDoc(merged);
+          saveLocal(merged);
+          pendingRef.current = merged;
+        } else {
+          setDoc(next);
+          saveLocal(next);
+        }
       } else {
         // No server profile yet (a brand-new account): only use the
         // local copy if it actually holds progress. Otherwise start
         // from a fresh default, which is the correct first-run state.
-        const local = normalizeProfile(loadLocal());
+        const local = normalizeProfile(preserved || loadLocal());
         const hasLocal = local.guardianPicked || local.xp > 0 || local.assessmentDone || local.workouts.length > 0;
         local.email = local.email || user.email;
         local.displayName = local.displayName || user.displayName;
+        if (localPref) local.largeText = !!localPref.largeText;
+        baseRef.current = null;
         setDoc(hasLocal ? local : { ...local, email: user.email, displayName: user.displayName });
+        if (preserved) {
+          preservedRef.current = null;
+          pendingRef.current = local;
+        }
       }
+      setAuthNotice('');
       setRemoteReady(true);
+      remoteReadyRef.current = true;
+      if (pendingRef.current) scheduleFlush(0);
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : 'Your profile could not be loaded. Check your connection and try again.');
+      if (e instanceof api.ApiError && e.code === 'SESSION_EXPIRED') {
+        // Route to sign-in, never to a local fallback. Local edits
+        // stay on this device and merge back in after sign-in.
+        if (docRef.current) {
+          preservedRef.current = { email: user.email, doc: docRef.current };
+          saveLocal(docRef.current);
+        }
+        setAuthNotice('Your sign-in expired, so your latest changes are not saved to your account yet. They are kept on this device. Sign in again and the app will save them.');
+        setAuth(null);
+        setRemoteReady(false);
+        setAuthLoadedFor('');
+      } else {
+        setLoadError(e instanceof Error ? e.message : 'Your profile could not be loaded. Check your connection and try again.');
+      }
     } finally {
       setLoading(false);
     }
@@ -162,6 +406,11 @@ export default function App() {
       const mode = await api.detectMode();
       setServerMode(mode === 'server');
       if (mode === 'server') {
+        // Server mode is confirmed, so there is no local fallback: a
+        // signed-out or expired session goes to sign-in. Only the
+        // text size picked on this device carries over.
+        const signedOutDoc = defaultProfile();
+        signedOutDoc.largeText = !!loadLocal()?.largeText;
         try {
           const meRes = await api.me();
           if (meRes.user) {
@@ -172,9 +421,14 @@ export default function App() {
             await loadRemoteProfile(meRes.user);
             return;
           }
-        } catch {
-          /* not signed in: fall through to local */
+        } catch (e) {
+          if (!(e instanceof api.ApiError && e.code === 'SESSION_EXPIRED')) {
+            setAuthNotice('The app could not check your sign-in. Sign in again to keep going.');
+          }
         }
+        setDoc(signedOutDoc);
+        setLoading(false);
+        return;
       }
       const localAuth = loadLocalAuth();
       if (localAuth) setAuth(localAuth);
@@ -190,7 +444,6 @@ export default function App() {
   // After sign-in / sign-up, reload the server profile for that account.
   // Auth's onAuth calls this through handleAuth below; it is an effect
   // here so the reload also happens whenever auth changes.
-  const [authLoadedFor, setAuthLoadedFor] = useState('');
   useEffect(() => {
     if (auth && serverMode && auth.email && authLoadedFor !== auth.email) {
       setAuthLoadedFor(auth.email);
@@ -215,14 +468,25 @@ export default function App() {
     refillMana(fixed);
     const earned = earnedArmorIds(fixed);
     fixed.armorEarned = earned;
+    // Once earned, never lost: the permanent set unions beside the
+    // display cache on every save.
+    fixed.armorEarnedEver = [...new Set([...(fixed.armorEarnedEver || []), ...earned])];
     fixed.rarityEarned = earned;
+    docRef.current = fixed;
     setDoc(fixed);
     saveLocal(fixed);
     // Never write to the server until the server profile for this account
     // has actually loaded (remoteReady). Before this guard, a fresh
     // default doc could be PUT over the real profile after a failed load.
-    if (serverMode && auth && remoteReady) {
-      api.saveProfile(fixed).catch(() => undefined);
+    // Changes queue and coalesce; only an ok result means saved.
+    if (serverMode && auth) {
+      pendingRef.current = fixed;
+      setSaveState(inFlightRef.current ? 'saving' : 'pending');
+      if (remoteReady) scheduleFlush(500);
+    } else {
+      // Local mode, or a setting picked before sign-in: the local
+      // copy above is the save, and no server save is claimed.
+      setSaveState('idle');
     }
   };
 
@@ -313,6 +577,45 @@ export default function App() {
     }
   };
 
+  // Sign-out is awaited. Local state clears either way, but if the
+  // server could not confirm the session is gone, the sign-in screen
+  // warns about shared devices instead of pretending it worked.
+  const finishSignOut = (logoutOk: boolean) => {
+    authGenRef.current += 1;
+    clearAssessmentDraft(auth?.email || doc?.email || '');
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    pendingRef.current = null;
+    preservedRef.current = null;
+    baseRef.current = null;
+    clearLocal();
+    setAuth(null);
+    setRemoteReady(false);
+    remoteReadyRef.current = false;
+    setAuthLoadedFor('');
+    setLoadError('');
+    setSaveState('idle');
+    setSaveError('');
+    setConfirmSignOut(false);
+    setConfirmDelete(false);
+    const signedOutDoc = defaultProfile();
+    signedOutDoc.largeText = !!doc?.largeText;
+    setDoc(signedOutDoc);
+    saveLocal(signedOutDoc);
+    if (!logoutOk) {
+      setAuthNotice('Sign-out could not be confirmed. If this is a shared device, close this tab now so no one else can open your account.');
+    }
+  };
+
+  const doSignOut = async () => {
+    setSigningOut(true);
+    try {
+      const result = await api.logout();
+      finishSignOut(result.ok);
+    } finally {
+      setSigningOut(false);
+    }
+  };
+
   if (loadError && auth) {
     return (
       <div className="app">
@@ -355,7 +658,16 @@ export default function App() {
       <div className={`${doc.largeText ? 'large-text' : ''}${doc.reducedMotion ? ' reduced-motion' : ''}`}>
         <div className="app">
           <ToastHost />
-          <Auth onAuth={handleAuth} />
+          {authNotice && (
+            <div className="card" role="alert">
+              <p>{authNotice}</p>
+            </div>
+          )}
+          <Auth
+            onAuth={handleAuth}
+            largeText={!!doc.largeText}
+            onTextSize={(large) => update((d) => { d.largeText = large; })}
+          />
           <footer className="appfoot">
             Active Life Personal Training by Derek. Derek cannot fix, treat, diagnose, or cure pain. Move better with less discomfort. For sharp, new, worsening, or non-improving pain, see a doctor or physical therapist.
           </footer>
@@ -368,6 +680,19 @@ export default function App() {
   // Gold badges on the nav tabs: a number where there is a count, a plain
   // dot where it is just "needs attention". See src/lib/badges.ts.
   const badges = tabBadges(doc);
+  const beta = betaFields(doc);
+  const betaExpiry = formatDate(beta.betaExpiresAt);
+  const trialEnd = formatDate(trialEndsAt(doc));
+  const trialExpired = !!doc.trialStartedAt && !full && !doc.betaRedeemed;
+  const planStatus = doc.betaRedeemed
+    ? (betaExpiry ? `Beta access until ${betaExpiry}` : 'Beta access')
+    : doc.trialStartedAt && full
+      ? `Trial until ${trialEnd}`
+      : beta.betaExpired
+        ? (betaExpiry ? `Beta access ended ${betaExpiry}` : 'Beta access ended')
+        : doc.trialStartedAt
+          ? `Trial ended ${trialEnd}`
+          : 'Free plan';
 
   return (
     <div className={`${doc.largeText ? 'large-text' : ''}${doc.reducedMotion ? ' reduced-motion' : ''}`}>
@@ -377,8 +702,22 @@ export default function App() {
           <h1>Active Life Quest</h1>
           {/* Name, level, and XP live once, on the avatar card at the
               top of every tab. The banner keeps only plan status. */}
-          <p>{doc.betaRedeemed ? 'Beta access' : doc.trialStartedAt ? 'Trial' : 'Free plan'}</p>
+          <p>{planStatus}</p>
+          {(saveState === 'pending' || saveState === 'saving') && <p className="small">Saving...</p>}
+          {saveState === 'saved' && <p className="small">Saved</p>}
+          {saveState === 'error' && <p className="small">Not saved yet. See the message below.</p>}
         </div>
+
+        {saveState === 'error' && saveError && (
+          <div className="card" role="alert">
+            <h3>Not saved</h3>
+            <p>{saveError}</p>
+            <p className="small muted">Your change is kept on this device. It is not saved to your account until this message clears.</p>
+            {saveRetryable && (
+              <button className="primary" onClick={() => scheduleFlush(0)}>Try saving again</button>
+            )}
+          </div>
+        )}
 
         {!doc.guardianPicked && tab !== 'train' && (
           <Onboarding ctx={ctx} />
@@ -399,20 +738,34 @@ export default function App() {
 
         {!full && doc.guardianPicked && tab === 'today' && (
           <div className="card gold-frame">
-            <h3>Free plan</h3>
-            <p>The assessment and Week 1 are free. After that, a 14-day trial, then paid coaching through Stripe. No one is charged in beta.</p>
+            <h3>{trialExpired ? 'Your trial has ended' : beta.betaExpired ? 'Beta access has ended' : 'Free plan'}</h3>
+            {beta.betaExpired && (
+              <p>Your beta access ended{betaExpiry ? ` on ${betaExpiry}` : ''}. Nothing was charged.</p>
+            )}
+            {trialExpired ? (
+              <>
+                <p>Your 14-day trial ended on {trialEnd}. No card was taken, so nothing auto-charges.</p>
+                <p>Paid coaching is not set up in the app yet. This is a beta, and no one is charged in beta. Message Derek if you want to keep going.</p>
+              </>
+            ) : (
+              <p>The assessment and Week 1 are free. After that, you can start a 14-day trial. No card is taken for the trial, and nothing auto-charges when it ends. Paid coaching is not set up in the app yet. This is a beta, and no one is charged in beta.</p>
+            )}
             <div className="row">
-              <button
-                className="primary"
-                onClick={() => {
-                  update((d) => {
-                    d.trialStartedAt = d.trialStartedAt || new Date().toISOString();
-                  });
-                  showToast('Trial started. 14 days free.');
-                }}
-              >
-                Start my 14-day trial
-              </button>
+              {!doc.trialStartedAt && (
+                <button
+                  className="primary"
+                  onClick={() => {
+                    const startedAt = new Date().toISOString();
+                    update((d) => {
+                      d.trialStartedAt = startedAt;
+                    });
+                    const ends = formatDate(new Date(new Date(startedAt).getTime() + 14 * 24 * 60 * 60 * 1000).toISOString());
+                    showToast(`Trial started. It ends ${ends}. No card was taken and nothing auto-charges.`);
+                  }}
+                >
+                  Start my 14-day trial
+                </button>
+              )}
               <button
                 onClick={() => {
                   setShowBeta((v) => !v);
@@ -437,11 +790,17 @@ export default function App() {
                   api.redeemBeta(code).then((r) => {
                     setBetaBusy(false);
                     if (r.ok) {
+                      const expiry = formatDate(r.expiresAt);
                       update((d) => {
                         d.betaRedeemed = true;
+                        if (r.expiresAt) betaFields(d).betaExpiresAt = r.expiresAt;
+                        delete betaFields(d).betaExpired;
                       });
-                      setBetaMsg('Beta access unlocked. Welcome to the quest.');
-                      showToast('Beta access unlocked. Welcome to the quest.');
+                      const msg = r.alreadyRedeemed
+                        ? `You already redeemed a beta code, so your beta access is already on.${expiry ? ` It runs until ${expiry}.` : ''}`
+                        : `Beta access unlocked. Welcome to the quest.${expiry ? ` Your beta access runs until ${expiry}.` : ''}`;
+                      setBetaMsg(msg);
+                      showToast(msg);
                       setShowBeta(false);
                       setBetaCode('');
                     } else {
@@ -452,7 +811,7 @@ export default function App() {
               >
                 <label>
                   Beta code
-                  <input value={betaCode} onChange={(e) => setBetaCode(e.target.value)} placeholder="ACTIVEBETA" autoCapitalize="characters" />
+                  <input value={betaCode} onChange={(e) => setBetaCode(e.target.value)} placeholder="Enter your code" autoCapitalize="characters" autoComplete="off" />
                 </label>
                 <button className="primary" type="submit" disabled={betaBusy}>
                   {betaBusy ? 'Checking...' : 'Unlock beta access'}
@@ -464,6 +823,29 @@ export default function App() {
         )}
 
         <footer className="appfoot">
+          <div className="row" style={{ marginBottom: 10 }}>
+            <strong>Text size</strong>
+            <button
+              onClick={() => { if (doc.largeText) update((d) => { d.largeText = false; }); }}
+              style={!doc.largeText ? { background: '#124571', color: '#fff' } : {}}
+              aria-pressed={!doc.largeText}
+            >
+              Standard
+            </button>
+            <button
+              onClick={() => { if (!doc.largeText) update((d) => { d.largeText = true; }); }}
+              style={doc.largeText ? { background: '#124571', color: '#fff', fontSize: '1.15rem' } : { fontSize: '1.15rem' }}
+              aria-pressed={doc.largeText}
+            >
+              Large
+            </button>
+          </div>
+          {uploadsAvailable === false && (
+            <p className="small muted">Photo and video uploads are not available in the app right now, so there is no upload button to tap. If Derek needs assessment videos from you, he will tell you another way to send them.</p>
+          )}
+          {uploadsAvailable === true && (
+            <p className="small muted">Photos and videos you upload in the app are for Derek to review your form. Posting a photo or video on social media is separate, and Derek will not post yours unless you give separate permission for that.</p>
+          )}
           <button
             className="primary"
             onClick={() => {
@@ -484,21 +866,15 @@ export default function App() {
             <button onClick={() => setConfirmSignOut(true)}>Sign out</button>
           ) : (
             <span>
-              Sign out? Your progress is saved to your account.{' '}
+              {saveState === 'error' || saveState === 'pending' || saveState === 'saving'
+                ? 'Sign out? You have changes that are not saved to your account yet, and signing out will leave them behind on this device. '
+                : 'Sign out? Your saved progress stays on your account. '}
               <button
                 className="primary"
-                onClick={() => {
-                  api.logout();
-                  clearLocal();
-                  setAuth(null);
-                  setRemoteReady(false);
-                  setAuthLoadedFor('');
-                  setLoadError('');
-                  setDoc(defaultProfile());
-                  setConfirmSignOut(false);
-                }}
+                disabled={signingOut}
+                onClick={() => { void doSignOut(); }}
               >
-                Yes, sign out
+                {signingOut ? 'Signing out...' : 'Yes, sign out'}
               </button>{' '}
               <button onClick={() => setConfirmSignOut(false)}>Cancel</button>
             </span>
@@ -513,17 +889,12 @@ export default function App() {
                 onClick={async () => {
                   try {
                     await api.deleteAccount();
-                    api.logout();
-                    clearLocal();
-                    setAuth(null);
-                    setRemoteReady(false);
-                    setAuthLoadedFor('');
-                    setLoadError('');
-                    setDoc(defaultProfile());
+                    const result = await api.logout();
+                    finishSignOut(result.ok);
                   } catch (e) {
                     setDeleteMsg(e instanceof Error ? e.message : 'Your account could not be deleted. Try again, or message Derek.');
+                    setConfirmDelete(false);
                   }
-                  setConfirmDelete(false);
                 }}
               >
                 Yes, delete everything

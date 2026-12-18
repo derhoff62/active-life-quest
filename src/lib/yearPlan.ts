@@ -1,19 +1,19 @@
-// The 52-week year: four 12-week cycles plus a Week 52 review. Every cycle
+// The 52-week year: four 12-week stretches plus a Week 52 review. Every stretch
 // is different: new goal, new land, new boss rounds, new companions, new
 // gear, and a harder training target. Nothing here names a brand. The
 // training tracks are Active Life tracks, built from the same moves and
 // structure the client already knows.
 //
 // Periodization, in plain words:
-// - Cycle 1 builds the base (Phases 1 to 3).
-// - Cycle 2 gets stronger (Phases 3 to 4, one more set on main lifts).
-// - Cycle 3 pushes further (Phases 4 to 5 where unlocked, heavier main
+// - Stretch 1 builds the base (Phases 1 to 3).
+// - Stretch 2 gets stronger (Phases 3 to 4, one more set on main lifts).
+// - Stretch 3 pushes further (Phases 4 to 5 where unlocked, heavier main
 //   lifts, 4 to 6 reps, longer rest).
-// - Cycle 4 peaks, then keeps going (heaviest main lifts of the year).
-// - Week 12 of every cycle is a retest AND a deload week: lighter loads,
-//   then the retest. The next cycle only opens after that cycle's retest,
+// - Stretch 4 peaks, then keeps going (heaviest main lifts of the year).
+// - Week 12 of every stretch is a retest AND a deload week: lighter loads,
+//   then the retest. The next stretch only opens after that stretch's retest,
 //   the same gate as Week 13.
-// - Retests happen at Week 4, 8, and 12 of EVERY cycle, plus a Week 52
+// - Retests happen at Week 4, 8, and 12 of EVERY stretch, plus a Week 52
 //   review. Rest stays per muscle group: 1 to 2 rest days between
 //   strength days for the same muscles.
 
@@ -26,7 +26,10 @@ export const BOSS_WEEKS = [4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52];
 export const DELOAD_WEEKS = [12, 24, 36, 48, 52];
 
 export interface YearCycle {
+  /** Internal stretch number. Never shown to the client as a cycle. */
   cycle: number;
+  /** Client-visible stretch label, e.g. "First stretch". */
+  stretchLabel: string;
   name: string;
   goal: string;
   weeks: [number, number];
@@ -44,6 +47,7 @@ export interface YearCycle {
 export const YEAR_CYCLES: YearCycle[] = [
   {
     cycle: 1,
+    stretchLabel: 'First stretch',
     name: 'Build the base',
     goal: 'Move well and build the base',
     weeks: [1, 12],
@@ -59,6 +63,7 @@ export const YEAR_CYCLES: YearCycle[] = [
   },
   {
     cycle: 2,
+    stretchLabel: 'Second stretch',
     name: 'Get stronger',
     goal: 'Get stronger',
     weeks: [13, 24],
@@ -74,6 +79,7 @@ export const YEAR_CYCLES: YearCycle[] = [
   },
   {
     cycle: 3,
+    stretchLabel: 'Third stretch',
     name: 'Push further',
     goal: 'Push further',
     weeks: [25, 36],
@@ -89,6 +95,7 @@ export const YEAR_CYCLES: YearCycle[] = [
   },
   {
     cycle: 4,
+    stretchLabel: 'Fourth stretch',
     name: 'Peak and keep going',
     goal: 'Peak, then keep going',
     weeks: [37, 48],
@@ -104,13 +111,32 @@ export const YEAR_CYCLES: YearCycle[] = [
   },
 ];
 
-export function cycleForWeek(week: number): { cycle: YearCycle; weekInCycle: number; isReview: boolean } {
+export function stretchForWeek(week: number): { stretch: YearCycle; weekInStretch: number; isReview: boolean } {
   const w = Math.min(YEAR_WEEKS, Math.max(1, week));
   const found = YEAR_CYCLES.find((c) => w >= c.weeks[0] && w <= c.weeks[1]);
-  if (found) return { cycle: found, weekInCycle: w - found.weeks[0] + 1, isReview: false };
-  // Weeks 49 to 52: the year review stretch, still part of Cycle 4.
+  if (found) return { stretch: found, weekInStretch: w - found.weeks[0] + 1, isReview: false };
+  // Weeks 49 to 52: the review stretch, still part of the fourth stretch.
   const c4 = YEAR_CYCLES[3];
-  return { cycle: c4, weekInCycle: w - c4.weeks[0] + 1, isReview: true };
+  return { stretch: c4, weekInStretch: w - c4.weeks[0] + 1, isReview: true };
+}
+
+/** Back-compat alias. New code should use stretchForWeek. */
+export function cycleForWeek(week: number): { cycle: YearCycle; weekInCycle: number; isReview: boolean } {
+  const r = stretchForWeek(week);
+  return { cycle: r.stretch, weekInCycle: r.weekInStretch, isReview: r.isReview };
+}
+
+/** Week inside the current 12-week stretch, 1 to 12 (13 to 16 in the
+ * review stretch). One numbering system client-side: the absolute
+ * week is the headline, this is only the stretch context. */
+export function weekInStretchFor(week: number): number {
+  return stretchForWeek(week).weekInStretch;
+}
+
+/** "Week 6 · Week 6 of this stretch", or just the review label. */
+export function weekStretchLabel(week: number): string {
+  if (week >= 52) return 'Review retest';
+  return `${weekLabel(week)} · Week ${weekInStretchFor(week)} of this stretch`;
 }
 
 export function isDeloadWeek(week: number): boolean {
@@ -157,8 +183,18 @@ export function nextBossLabel(week: number | null): string {
   return `Next boss round: Week ${week}.`;
 }
 
+/** Challenge month for an elapsed week count: one challenge per
+ * 4 weeks, rotating back to the first after the twelfth, so the
+ * monthly challenge never freezes. Week 1 to 4 is month 1. */
 export function monthForWeek(week: number): number {
-  return Math.min(12, Math.max(1, Math.ceil((week * 12) / YEAR_WEEKS)));
+  const m = Math.max(1, Math.ceil(Math.max(1, week) / 4));
+  return ((m - 1) % 12) + 1;
+}
+
+/** Elapsed challenge month, 1-based and uncapped, for an elapsed
+ * day count since the assessment was approved. */
+export function elapsedMonthForDays(days: number): number {
+  return Math.max(1, Math.floor(Math.max(0, days) / 28) + 1);
 }
 
 // One challenge per month, each tied to a real result: strength, cardio

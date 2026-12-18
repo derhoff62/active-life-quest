@@ -36,7 +36,7 @@ export default function Health({ ctx, section, onSection }: { ctx: Ctx; section:
       <div className="card gold-frame">
         <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={autoMood(doc)?.face} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
       </div>
-      <p className="small muted">Strength, balance, cardio, sleep, and nutrition, in one place. Pick one below.</p>
+      <p className="small muted">Strength, balance, cardio, sleep, and nutrition, in one place. Pick one below. XP means experience points, earned for showing up, and they raise your level.</p>
       <div className="row" role="tablist" aria-label="Daily habits">
         {SECTIONS.map((s) => (
           <button

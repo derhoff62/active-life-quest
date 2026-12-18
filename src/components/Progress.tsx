@@ -4,8 +4,8 @@ import * as api from '../lib/api';
 import Metrics, { metricSeries, TrendChart } from './Metrics';
 import Community from './Community';
 import { GOAL_TYPES, BADGES } from '../lib/data';
-import { cycleForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
-import { levelForXp, titleForLevel, daysInMonthSet, streakDaysForDoc, currentWeekForDoc, cardioCreditedSum, latestWorkout, assessmentPending, lastSleepLabel } from '../lib/store';
+import { stretchForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
+import { levelForXp, titleForLevel, daysInMonthSet, streakDaysForDoc, currentWeekForDoc, cardioCreditedSum, latestWorkout, assessmentPending, lastSleepLabel, weekLabelForDoc, truePrs } from '../lib/store';
 import { retestDue, weighInDue, mainGoalType } from '../lib/badges';
 import { autoMood } from '../lib/mood';
 import AttentionBadge from './AttentionBadge';
@@ -23,7 +23,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
   const cardioArr = doc.cardio || [];
   const checkins = doc.checkins || [];
   const sleepArr = doc.sleep || [];
-  const prs = doc.prs || [];
+  const prs = truePrs(doc);
   const measurements = doc.measurements || [];
   const badges = doc.badges || [];
   const goals = doc.goals || [];
@@ -45,9 +45,9 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
   // can never sit at 0 forever the way the stored field did.
   const streak = streakDaysForDoc(doc);
   const cardioTotal = cardioCreditedSum(cardioArr);
-  // Where you are: week in this stretch, and the stretch name. No totals.
+  // Where you are: the absolute week first, then the stretch context.
   const yearWeek = currentWeekForDoc(doc);
-  const { cycle: yearCycle, weekInCycle: yearWeekInCycle } = cycleForWeek(yearWeek);
+  const { stretch: yearStretch } = stretchForWeek(yearWeek);
   const yearDoneRetests = new Set(retests.map((r) => (r as { week?: number }).week || 0));
   const yearNextRetest = nextRetestWeek(yearWeek, yearDoneRetests);
   const yearBeatenBossWeeks = new Set(
@@ -146,7 +146,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
       <details className="card">
         <summary>Your progress so far {(assessmentPending(doc) || retestDue(doc)) && <AttentionBadge />}</summary>
         <p>Streak {streak} {streak === 1 ? 'day' : 'days'}</p>
-        <p>Week {yearWeekInCycle} · {yearCycle.name} · {yearCycle.goal}</p>
+        <p>{weekLabelForDoc(doc)} · {yearStretch.stretchLabel}: {yearStretch.name} · {yearStretch.goal}</p>
         <p className="small">{nextRetestLabel(yearNextRetest)} {nextBossLabel(yearNextBoss)}</p>
         <p>Workouts this week: {workoutsThisWeek} · Cardio logged: {cardioTotal} min · Check-ins: {checkins.length}</p>
         <p className="small"><strong>What changed since last week:</strong> {changedParts.join(' · ')}.</p>
@@ -196,7 +196,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
               {/* Live numbers for this goal. Progress is driven by the goal,
                   never by the class, so any class can make progress on any goal. */}
               {g.type === 'stronger' && (
-                <p>Your numbers: {prs.length} personal {prs.length === 1 ? 'record' : 'records'}. {latestPr ? `Latest: ${latestPr.exercise}, ${latestPr.weight} lb x ${latestPr.reps}.` : 'Log a heavier weight or more reps than last time and it shows here.'}</p>
+                <p>Your numbers: {prs.length} personal {prs.length === 1 ? 'record' : 'records'}. {latestPr ? `Latest: ${latestPr.exercise}, ${latestPr.weight} lb x ${latestPr.reps}.` : 'Your first log on a move is your starting point, not a record. Beat your best weight, or the same weight for more reps, and it shows here.'}</p>
               )}
               {g.type === 'move-better' && (
                 <p>Your numbers: {retests.length} {retests.length === 1 ? 'retest' : 'retests'} done. Balance baseline: {doc.balanceBaseline ? `${doc.balanceBaseline.left}s left, ${doc.balanceBaseline.right}s right.` : 'not set yet.'} Workouts finished: {workouts.length}.</p>
@@ -273,13 +273,14 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
 
       <details className="card">
         <summary>Progress photos (optional)</summary>
-        <p className="small muted">Private photos, only you and Derek see them. Same day and time each week works best. Only with your okay first, and only if you turned social permission on in the assessment.</p>
+        <p className="small muted">Derek viewing: a photo you upload here is for Derek to see in Coach, so he can check your progress with you. Social posting is separate: uploading a photo never gives permission to post it. Derek only posts a photo if you turned social permission on in the assessment and say okay first. Same day and time each week works best.</p>
+        <p className="small muted">Photo uploads are not open yet, so a photo may not upload. If it does not go through, nothing was saved, and you can ask Derek another way to share it.</p>
         {mainGoalType(doc) === 'weight-loss' && <p className="small">For your goal, a weekly photo can show change the scale misses.</p>}
         <label>
           <input
             type="file"
             accept="image/*"
-            style={{ display: 'none' }}
+            aria-label="Pick a progress photo"
             onChange={(e) => {
               const f = e.target.files?.[0];
               setPhotoMsg('');
@@ -359,7 +360,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
 
       <details className="card">
         <summary>Personal records</summary>
-        {prs.length === 0 && <p className="muted">No PRs yet. Log a heavier weight or more reps than last time and it counts here.</p>}
+        {prs.length === 0 && <p className="muted">No PRs yet. Your first log on a move is your starting point, not a record. Beat your best weight, or the same weight for more reps, and it counts here.</p>}
         {prs.length > 0 && latestPr && (
           <p>{latestPr.exercise}: {latestPr.weight} lb x {latestPr.reps} on {new Date(latestPr.date).toLocaleDateString()}</p>
         )}

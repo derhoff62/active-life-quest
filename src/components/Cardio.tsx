@@ -10,7 +10,7 @@
 import { useState } from 'react';
 import type { Ctx } from '../App';
 import { HIIT } from '../lib/data';
-import { metCompanionIds, dayKeyOf, cardioCreditMinutes, lastLoggedLabel, loggedToday, awardBadges, todayDayKey, clampWorkoutDate, workoutDateIso, workoutDateRange } from '../lib/store';
+import { metCompanionIds, dayKeyOf, cardioCreditMinutes, lastLoggedLabel, loggedToday, awardBadges, todayDayKey, clampWorkoutDate, workoutDateIso, workoutDateRange, validateMinutes } from '../lib/store';
 import { cardioThisWeek, cardioIsCoreForGoal } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
 import { metricSeries, TrendChart } from './Metrics';
@@ -40,9 +40,10 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
 
   function logCardio() {
     if (cardioBusy) return;
-    const mins = Number(cardioMin);
-    if (!cardioMin || Number.isNaN(mins) || mins <= 0 || mins > 600) {
-      setCardioMsg('Enter minutes from 1 to 600.');
+    const check = validateMinutes(cardioMin, 'cardioMinutes');
+    const mins = check.value;
+    if (!cardioMin || !check.ok || mins <= 0) {
+      setCardioMsg(mins <= 0 && check.ok ? 'Enter your cardio minutes, 1 or more.' : check.reason);
       return;
     }
     setCardioBusy(true);
@@ -58,6 +59,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
     const isToday = chosenDay === todayDayKey();
     const firstThatDay = !(doc.cardio || []).some((e) => dayKeyOf(e.date) === chosenDay);
     const earn = isToday && firstThatDay;
+    const manaGain = earn && doc.mana < 10;
     const credited = cardioZone === 'HIIT' ? mins * 2 : mins;
     update((d) => {
       d.cardio.push({ id: `k${Date.now()}`, date: workoutDateIso(chosenDay), minutes: mins, zone: cardioZone });
@@ -65,7 +67,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
       // First cardio log of the day also adds +1 mana, one attack in
       // Combat. Logging again today adds minutes, not mana, and a
       // past day adds minutes only.
-      if (earn) d.mana = Math.min(10, d.mana + 1);
+      if (manaGain) d.mana = Math.min(10, d.mana + 1);
       // Badges fire when the cardio happens, not on the next workout:
       // the 150-minute week badge is earned here.
       awardBadges(d);
@@ -74,8 +76,8 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
       setCardioMsg(`Cardio logged for ${chosenDay}: ${mins} actual ${mins === 1 ? 'minute' : 'minutes'} (${cardioZone}) = ${credited} ${credited === 1 ? 'minute' : 'minutes'} toward that week. No XP or mana for a past day.`);
       toast(`Cardio logged for ${chosenDay}: ${mins} ${mins === 1 ? 'minute' : 'minutes'}${cardioZone === 'HIIT' ? ' HIIT, counts double' : ''}. No XP for a past day.`);
     } else {
-      setCardioMsg(`Cardio logged: ${mins} actual ${mins === 1 ? 'minute' : 'minutes'} (${cardioZone}) = ${credited} ${credited === 1 ? 'minute' : 'minutes'} toward this week${earn ? ` (+10 XP${metCompanionIds(doc).has('sylva') ? ', +5 from Sylva' : ''}, +1 mana)` : ' (already earned cardio XP today)'}.`);
-      toast(`Cardio logged: ${mins} ${mins === 1 ? 'minute' : 'minutes'}${cardioZone === 'HIIT' ? ' HIIT, counts double' : ''}${earn ? ', +10 XP, +1 mana' : ''}.`);
+      setCardioMsg(`Cardio logged: ${mins} actual ${mins === 1 ? 'minute' : 'minutes'} (${cardioZone}) = ${credited} ${credited === 1 ? 'minute' : 'minutes'} toward this week${earn ? ` (+10 XP${metCompanionIds(doc).has('sylva') ? ', +5 from Sylva' : ''}${manaGain ? ', +1 mana' : ', mana already full'})` : ' (already earned cardio XP today)'}.`);
+      toast(`Cardio logged: ${mins} ${mins === 1 ? 'minute' : 'minutes'}${cardioZone === 'HIIT' ? ' HIIT, counts double' : ''}${earn ? `, +10 XP${manaGain ? ', +1 mana' : ''}` : ''}.`);
     }
     setCardioMin('');
   }
@@ -201,11 +203,12 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
           onChange={(e) => { setCardioDate(e.target.value); setCardioMsg(''); }}
           style={{ maxWidth: 170 }}
         />
-        <p className="small muted" style={{ margin: 0 }}>Pick today, or up to 7 days ago if you forgot to log it. Minutes from a past day count toward that week, but XP and mana are for today only.</p>
+        <p className="small muted" style={{ margin: 0 }}>Pick today, or up to 7 days ago if you forgot to log it. Minutes from a past day count toward that week, but XP and mana are for today only. XP means experience points, earned for showing up. Mana is the fuel for your spells in a boss round, and HP is the boss health bar those spells bring down.</p>
+        <p className="small muted" style={{ margin: 0 }}>New to training? Log Zone 2. HIIT counts double and is meant for later, once your easy base is built and Derek says you are ready.</p>
         <button className="primary" disabled={cardioBusy} onClick={logCardio}>
           {cardioBusy ? 'Saving…' : isPastDay ? 'Log cardio (no XP, past day)' : `Log cardio (+10 XP${metCompanionIds(doc).has('sylva') ? ', +5 from Sylva' : ''})`}
         </button>
-        {cardioMsg && <p className={cardioMsg.startsWith('Enter') ? 'error' : 'ok'}>{cardioMsg}</p>}
+        {cardioMsg && <p className={cardioMsg.startsWith('Cardio logged') ? 'ok' : 'error'}>{cardioMsg}</p>}
         {recent.length > 0 && (
           <div style={{ marginTop: 10 }}>
             {recent.map((c) => {

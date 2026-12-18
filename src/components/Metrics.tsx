@@ -7,9 +7,10 @@
 // Weight stays once a week, same day and time, and only the trend over
 // weeks matters. Measurements, photos, strength, and how clothes fit
 // come first; the scale is last. Steps are logged here in the Steps view.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import * as api from '../lib/api';
 import type { ProfileDoc } from '../lib/store';
-import { metCompanionIds, cardioCreditMinutes, loggedToday, lastLoggedLabel, awardBadges, DAILY_UNLOCK_LEVELS, dailyUnlocked } from '../lib/store';
+import { metCompanionIds, cardioCreditMinutes, loggedToday, lastLoggedLabel, awardBadges, DAILY_UNLOCK_LEVELS, dailyUnlocked, sanityCheck, validateWeightLb } from '../lib/store';
 import { goalMetricPlan, goalMetricsForDoc, mainGoalType } from '../lib/badges';
 
 type MetricKey =
@@ -186,6 +187,13 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
   const [measureMsg, setMeasureMsg] = useState('');
   const [measureBusy, setMeasureBusy] = useState(false);
   const [stepsToday, setStepsToday] = useState('');
+  const [stepsMsg, setStepsMsg] = useState('');
+  const [storageAvailable, setStorageAvailable] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.fetchUploadsAvailable().then((v) => { if (live) setStorageAvailable(v); }).catch(() => { if (live) setStorageAvailable(false); });
+    return () => { live = false; };
+  }, []);
   // History (Derek, Nov 25, 2026): latest 5 entries stay visible, the
   // older entries hide behind Show all history at the bottom of the
   // card, after the log forms, so expanding never buries the log form.
@@ -212,7 +220,13 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
     : null;
 
   function logSteps() {
-    if (!update || !toast || !stepsToday) return;
+    if (!update || !toast) return;
+    const check = sanityCheck('steps', stepsToday);
+    if (!stepsToday || !check.ok) {
+      setStepsMsg(stepsToday ? check.reason : 'Enter your steps for today.');
+      return;
+    }
+    const steps = Math.round(check.value);
     const wren = metCompanionIds(doc).has('wren');
     // First steps log of the day is the walk attack: +1 mana
     // in Combat. Logging steps again today adds to the count,
@@ -221,14 +235,18 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
     // Walk attacks unlock at Level 3: below that, steps
     // still log as a metric, they just earn no mana or attack.
     const walkOpen = dailyUnlocked(doc, 'walk');
+    const manaGain = firstWalkToday && walkOpen && doc.mana < 10;
     update((d) => {
-      d.steps.push({ id: `s${Date.now()}`, date: new Date().toISOString(), steps: Number(stepsToday) });
+      d.steps.push({ id: `s${Date.now()}`, date: new Date().toISOString(), steps });
       // Wren's +5 XP is once a day, on the first steps log: logging
       // steps again today still adds to the count, never to XP.
       if (wren && firstWalkToday) d.xp += 5;
-      if (firstWalkToday && walkOpen) d.mana = Math.min(10, d.mana + 1);
+      if (manaGain) d.mana = Math.min(10, d.mana + 1);
     });
-    toast(wren && firstWalkToday ? `Steps logged: ${stepsToday}. +5 XP from Wren.` : `Steps logged: ${stepsToday}.`);
+    const xpNote = wren && firstWalkToday ? ' +5 XP from Wren.' : '';
+    const manaNote = manaGain ? ' +1 mana.' : firstWalkToday && walkOpen ? ' Your mana is already full.' : '';
+    toast(`Steps logged: ${steps.toLocaleString()}.${xpNote}${manaNote}`);
+    setStepsMsg(`Steps logged: ${steps.toLocaleString()}.${xpNote}${manaNote}`);
     setStepsToday('');
   }
 
@@ -239,8 +257,8 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
       const raw = (measure[f.key] || '').trim();
       if (!raw) continue;
       const n = Number(raw);
-      if (Number.isNaN(n) || n <= 0) {
-        setMeasureMsg(`Enter ${f.label.toLowerCase()} in inches, as a number over 0.`);
+      if (Number.isNaN(n) || n <= 0 || n > 100) {
+        setMeasureMsg(`Enter ${f.label.toLowerCase()} in inches, as a number over 0 and no more than 100. A bigger number looks like a typo.`);
         return;
       }
       filled[f.key] = raw;
@@ -271,8 +289,9 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
 
   function logWeighIn() {
     if (!update || !toast) return;
-    if (!weigh || Number.isNaN(Number(weigh)) || Number(weigh) <= 0) {
-      setWeighMsg('Enter your weight in pounds.');
+    const weighCheck = validateWeightLb(weigh);
+    if (!weigh || !weighCheck.ok || weighCheck.value <= 0) {
+      setWeighMsg(weigh && !weighCheck.ok ? weighCheck.reason : 'Enter your weight in pounds.');
       return;
     }
     // Once a week, same day and time: a weigh-in in the last 6 days is
@@ -302,7 +321,10 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
     <div className="card">
       <p className="small muted">
         Do not live on the scale. Weight swings a few pounds day to day with water, food, and sleep, and muscle gain can hide fat loss.
-        Track measurements, photos, how clothes fit, and strength first. Pick one metric at a time.
+        Track measurements, how clothes fit, and strength first. Pick one metric at a time.
+      </p>
+      <p className="small muted">
+        Progress photos are private. Only you and Derek see a photo you send him, and posting one anywhere else takes your separate permission first. {storageAvailable === false ? 'Photo uploads in the app are not turned on yet, so there is no photo button here. Do not try to upload one in the app yet.' : 'If you send Derek a progress photo, it stays between you and Derek unless you separately say he may post it.'}
       </p>
       {doc.goals.length > 0 && (
         <p className="small muted">Shown for your goal: <strong>{doc.goals[0].label}</strong>. These are the metrics that matter for it. The rest are optional or not shown.</p>
@@ -398,7 +420,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
           <p className="muted">
             {effectiveMetric === 'weight' && 'No weigh-ins yet. Log one below, once a week, same day and time.'}
             {isBody && 'No measurements for this one yet. Log one below.'}
-            {effectiveMetric === 'strength' && 'No personal records yet. Log a heavier weight or more reps than last time in a workout and it shows here.'}
+            {effectiveMetric === 'strength' && 'No personal records yet. A personal record means beating your all-time best on a move. Your first log of a move is the baseline, not a record.'}
             {effectiveMetric === 'sleep' && 'No sleep logged yet. Log it in Health, under Sleep.'}
             {effectiveMetric === 'steps' && 'No steps logged yet. Log them below.'}
             {effectiveMetric === 'cardio' && 'No cardio logged yet. Log it in Health, under Cardio. Target 150 to 300 minutes a week, Zone 2.'}
@@ -459,12 +481,12 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
           })()}
           <input id="metric-weigh" inputMode="decimal" value={weigh} onChange={(e) => { setWeigh(e.target.value); setWeighMsg(''); }} placeholder="e.g. 188" />
           <button style={{ marginTop: 8 }} onClick={logWeighIn}>Log weigh-in</button>
-          {weighMsg && <p className={weighMsg.startsWith('You already') || weighMsg.startsWith('Enter') ? 'error' : 'ok'}>{weighMsg}</p>}
+          {weighMsg && <p className={weighMsg.startsWith('Weigh-in logged') ? 'ok' : 'error'}>{weighMsg}</p>}
         </div>
       )}
 
       {!readOnly && effectiveMetric === 'strength' && (
-        <p className="small muted" style={{ marginTop: 12 }}>Personal records are recorded when you finish a workout. Log a heavier weight or more reps than last time and it counts here.</p>
+        <p className="small muted" style={{ marginTop: 12 }}>Personal records are recorded when you finish a workout. Beat your all-time best on a move and it counts here. Your first log of a move is the baseline, not a record.</p>
       )}
       {!readOnly && effectiveMetric === 'sleep' && (
         <p className="small muted" style={{ marginTop: 12 }}>Sleep is logged in Health, under Sleep.</p>
@@ -472,14 +494,15 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
       {!readOnly && effectiveMetric === 'steps' && (
         <div style={{ marginTop: 12 }}>
           <h4 style={{ margin: '0 0 6px' }}>Steps (optional)</h4>
-          <p className="small muted">Steps are optional. Log today's count if you track them.{dailyUnlocked(doc, 'walk') ? '' : ` Walk attacks unlock at Level ${DAILY_UNLOCK_LEVELS.walk}.`}</p>
+          <p className="small muted">Steps are optional. Log today's count if you track them. XP means experience points, earned for showing up, and mana is the fuel for your spells in a boss round.{dailyUnlocked(doc, 'walk') ? '' : ` Walk attacks unlock at Level ${DAILY_UNLOCK_LEVELS.walk}.`}</p>
           {lastLoggedLabel(doc.steps || []) && <p className="small muted">{lastLoggedLabel(doc.steps || [])}.</p>}
           <div className="row">
-            <input inputMode="numeric" value={stepsToday} onChange={(e) => setStepsToday(e.target.value)} placeholder="Steps today" style={{ maxWidth: 140 }} aria-label="Steps today" />
+            <input inputMode="numeric" value={stepsToday} onChange={(e) => { setStepsToday(e.target.value); setStepsMsg(''); }} placeholder="Steps today" style={{ maxWidth: 140 }} aria-label="Steps today" />
             <button className="primary" onClick={logSteps}>
               Log steps
             </button>
           </div>
+          {stepsMsg && <p className={stepsMsg.startsWith('Steps logged') ? 'ok' : 'error'}>{stepsMsg}</p>}
         </div>
       )}
       {!readOnly && effectiveMetric === 'cardio' && (

@@ -1,8 +1,9 @@
 // Client profile document: the whole client state in one object.
 // It is saved to the server (Neon profiles.data) when the API is available,
 // and always to localStorage so the app works offline and before deploy.
-import type { AssessmentResult, FindingId, GoalType } from './types';
-import { ARMOR, CES_TEMPLATES, CREATURES, CUSTOM_WORKOUT_ID, GOAL_TYPES, customGroupsForLog, splitGroupForFilterGroup, resolveWorkoutId } from './data';
+import type { AssessmentResult, FindingId, GoalType, Spell } from './types';
+import { ALL_EXERCISES, ARMOR, BOSS_ROUNDS, CES_TEMPLATES, CREATURES, CUSTOM_WORKOUT_ID, GOAL_TYPES, SPELLS, customGroupsForLog, splitGroupForFilterGroup, resolveWorkoutId } from './data';
+import { DELOAD_WEEKS, MONTHLY_CHALLENGES, RETEST_WEEKS, elapsedMonthForDays, weekLabel, weekStretchLabel } from './yearPlan';
 import { armorKind } from './equip';
 import type { SplitDay, TrainingStyle } from './data';
 import { HAIR_OPTIONS, SKIN_TONES, WING_TO_SLOT, isBackItemChoice, isWingChoice } from './guardianOptions';
@@ -148,6 +149,17 @@ export interface ProfileDoc {
   // approved, so existing clients are never locked out.
   assessmentStatus?: 'pending' | 'approved' | 'not-yet';
   assessmentReviewedAt?: string;
+  // Week-by-time anchor (Dec 18, 2026): the week advances from the
+  // assessment-approved date. assessmentApprovedAt is when Derek
+  // approved the first assessment. weekAnchorAt / weekAnchorWeek pin
+  // the current 4-week block: on that date the client was in that
+  // week, and each 7 days after it is one more week, held at the
+  // next retest week until Derek reviews that retest. Approving (or
+  // marking not yet) a retest re-anchors at the next week, so time
+  // spent waiting for review never bursts the client forward.
+  assessmentApprovedAt?: string;
+  weekAnchorAt?: string;
+  weekAnchorWeek?: number;
   healthFlags: string[];
   contraindications: string[];
   body: { sex: string; heightIn: number | null; weightLb: number | null; goalWeightLb: number | null; age: number | null; activity: string };
@@ -162,6 +174,12 @@ export interface ProfileDoc {
   mana: number;
   badges: string[];
   armorEarned: string[];
+  // Gear ever earned (Dec 18, 2026): once earned, never lost. This
+  // stored set unions with the recomputed set on every read, after
+  // each stored piece is validated against evidence it could ever
+  // have been earned (see validatedStoredGear). armorEarned stays
+  // the display cache; this is the permanent record.
+  armorEarnedEver?: string[];
   rarityEarned: string[];
   prs: { exercise: string; weight: number; reps: number; date: string }[];
   workouts: LogEntry[];
@@ -174,6 +192,11 @@ export interface ProfileDoc {
   quests: LogEntry[];
   retests: LogEntry[];
   bossHp: Record<string, number>;
+  // Boss casts used on a day (Dec 18, 2026): casting is gated by
+  // attacks earned that day, so casts are counted per local day.
+  // The day key keeps yesterday's casts from blocking today.
+  bossCastsToday?: number;
+  bossCastsDay?: string;
   // Protein meals logged (see ProteinMealEntry above) and the Power
   // Strike charge meter: how many charged hits were used on a day, so
   // the meter can be worked out from today's daily things without
@@ -228,6 +251,9 @@ export interface ProfileDoc {
   communityOptIn: boolean;
   trialStartedAt: string | null;
   betaRedeemed: boolean;
+  betaRedeemedAt?: string | null;
+  betaExpiresAt?: string | null;
+  betaExpired?: boolean;
   joinedAt: string;
   lastActive: string;
   streakDays: number;
@@ -334,7 +360,7 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
   const out: ProfileDoc = { ...base, ...r };
   const arrFields = [
     'healthFlags', 'contraindications', 'equipment', 'goals', 'badges',
-    'armorEarned', 'rarityEarned', 'prs', 'workouts', 'cardio', 'checkins',
+    'armorEarned', 'armorEarnedEver', 'rarityEarned', 'prs', 'workouts', 'cardio', 'checkins',
     'sleep', 'measurements', 'photos', 'quests', 'retests', 'proteinMeals',
     'assessmentVideos', 'progressPhotos', 'messages', 'nudges',
     'dislikedExercises', 'hurtExercises', 'steps', 'exerciseFeedback', 'balanceTests',
@@ -495,18 +521,32 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
   if (typeof out.doctorCleared !== 'boolean') out.doctorCleared = false;
   if (typeof out.reducedMotion !== 'boolean') out.reducedMotion = false;
   if (out.trainingStyle !== 'full-body' && out.trainingStyle !== 'ppl' && out.trainingStyle !== 'short' && out.trainingStyle !== 'upper-lower') out.trainingStyle = 'full-body';
-  // Earned gear is always recomputed from current rules, never trusted
-  // from the stored copy (Dec 18, 2026): a rule fix (provisional phase
-  // no longer granting phase gear) left a stale stored armorEarned
-  // showing a Legendary chestplate earned on a fresh pending account
-  // until the next save. Normalize runs on every load, so recomputing
-  // here heals display immediately; armorEarned/rarityEarned are cache
-  // only. Equipped pieces that are no longer earned are unequipped so
-  // they never display or persist as worn.
+  // Week anchor migration (Dec 18, 2026): a profile approved before
+  // week-by-time existed, or approved on the server (which sets
+  // status and reviewedAt but not the anchor), gets its anchor
+  // derived here from the review dates. Idempotent once anchored.
+  syncWeekAnchor(out);
+  if (typeof out.bossCastsToday !== 'number') out.bossCastsToday = 0;
+  if (typeof out.bossCastsDay !== 'string') out.bossCastsDay = '';
+  // Earned gear (Dec 18, 2026): recomputed from current rules and
+  // unioned with the validated ever-earned set, so gear is never
+  // lost when a streak breaks, cardio drops, or the class switches,
+  // and a stale stored piece that was never legitimately earned
+  // (the Sunforged chestplate on a fresh pending account) never
+  // resurrects. While the assessment is provisional, nothing is
+  // earned or shown, but the ever-earned record is preserved so a
+  // retake under review does not wipe legitimately earned gear.
+  // Equipped pieces that are not earned are unequipped so they
+  // never display or persist as worn.
   const earnedNow = earnedArmorIds(out);
   out.armorEarned = earnedNow;
   out.rarityEarned = earnedNow;
-  if (out.armorSeenCount > earnedNow.length) out.armorSeenCount = earnedNow.length;
+  if (assessmentApproved(out)) {
+    out.armorEarnedEver = earnedNow;
+  } else if (!Array.isArray(out.armorEarnedEver)) {
+    out.armorEarnedEver = [];
+  }
+  if (assessmentApproved(out) && out.armorSeenCount > earnedNow.length) out.armorSeenCount = earnedNow.length;
   if (out.guardian) {
     const earnedSet = new Set(earnedNow);
     if (out.guardian.equippedWeaponId && !earnedSet.has(out.guardian.equippedWeaponId)) {
@@ -678,9 +718,24 @@ export function assessmentPending(doc: ProfileDoc): boolean {
  * Not yet keeps the phase provisional; the client re-submits. */
 export function applyAssessmentReview(doc: ProfileDoc, approved: boolean): boolean {
   if (!doc.assessmentDone || assessmentStatus(doc) !== 'pending') return false;
+  const now = new Date().toISOString();
   doc.assessmentStatus = approved ? 'approved' : 'not-yet';
-  doc.assessmentReviewedAt = new Date().toISOString();
+  doc.assessmentReviewedAt = now;
+  if (approved) {
+    // The clock starts at approval, never at sign-up or assessment:
+    // time spent waiting for Derek is not training time. The anchor
+    // week is the placement block's first week (Phase 1 = Week 1,
+    // Phase 2 = Week 5, Phase 3 = Week 9).
+    doc.assessmentApprovedAt = now;
+    doc.weekAnchorAt = now;
+    doc.weekAnchorWeek = baseWeekForPhase(doc.assessment?.startingPhase ?? 1);
+  }
   return true;
+}
+
+/** First week of a placement phase's block. */
+export function baseWeekForPhase(phase: number): number {
+  return phase >= 4 ? 13 : phase === 3 ? 9 : phase === 2 ? 5 : 1;
 }
 
 // ---------- Coach-reviewed retests (Derek, Nov 24, 2026) ----------
@@ -734,7 +789,10 @@ export function hasCleanApprovedRetestWeek(doc: ProfileDoc, week: number): boole
  * phase the client is in. */
 export function retestNextPhase(doc: ProfileDoc, week: number): number {
   if (week >= 12 && (doc.phase5Approved === true) && phaseForDoc(doc) === 4) return 5;
-  return week === 4 ? 2 : week === 8 ? 3 : week === 12 ? 4 : phaseForDoc(doc);
+  const mapped = week === 4 ? 2 : week === 8 ? 3 : week === 12 ? 4 : phaseForDoc(doc);
+  // A retest never demotes: a client placed in Phase 3 whose first
+  // retest lands on an early week keeps Phase 3.
+  return Math.max(phaseForDoc(doc), mapped);
 }
 
 /** Apply Derek's review of one pending retest. Returns false when there
@@ -748,8 +806,16 @@ export function applyRetestReview(doc: ProfileDoc, week: number, approved: boole
     (r) => Number((r as { week?: number }).week || 0) === week && retestStatus(r as never) === 'pending',
   );
   if (!entry) return false;
+  const now = new Date().toISOString();
   (entry as Record<string, unknown>).status = approved ? 'approved' : 'not-yet';
-  (entry as Record<string, unknown>).reviewedAt = new Date().toISOString();
+  (entry as Record<string, unknown>).reviewedAt = now;
+  // Either verdict resolves the block: the next block's clock starts
+  // at the review, so weeks spent held at the retest week waiting
+  // for Derek do not burst the client through the next block.
+  if (week + 1 > (doc.weekAnchorWeek || 0)) {
+    doc.weekAnchorWeek = Math.min(52, week + 1);
+    doc.weekAnchorAt = now;
+  }
   if (!approved) return true;
   const clean = (entry as { clean?: boolean }).clean === true;
   if (clean) {
@@ -798,7 +864,9 @@ export function loggedToday(entries: { date?: string }[] | undefined, kind?: str
 export function cardioCreditMinutes(entry: { minutes?: unknown; zone?: unknown }): number {
   const mins = Number(entry.minutes || 0);
   if (!Number.isFinite(mins) || mins <= 0) return 0;
-  return entry.zone === 'HIIT' ? mins * 2 : mins;
+  // Sanity cap: a typo entry cannot credit more than 600 minutes.
+  const capped = Math.min(mins, 600);
+  return entry.zone === 'HIIT' ? capped * 2 : capped;
 }
 
 /** Credited cardio minutes across entries, optionally only since a time. */
@@ -1203,7 +1271,8 @@ export function volumeSetsFor(sets: number, tier: VolumeTier): number {
 export function bestBalanceSec(doc: ProfileDoc): number {
   const base = Math.max(doc.balanceBaseline?.left || 0, doc.balanceBaseline?.right || 0);
   const tests = Math.max(0, ...(doc.balanceTests || []).map((t) => Math.max(t.leftSec || 0, t.rightSec || 0)));
-  return Math.max(base, tests);
+  // Sanity cap: a 999-second typo never becomes a balance best.
+  return Math.min(300, Math.max(base, tests));
 }
 
 /** Day numbers (1-31) of entries that fall in the given month and year.
@@ -1346,37 +1415,363 @@ export function lastTimeFor(doc: ProfileDoc, exerciseId: string): { w: string; r
   return best;
 }
 
+
+// ---------- Sanity caps (Dec 18, 2026) ----------
+// A typo must not become a record: 999 lb, a 999-second balance hold,
+// and uncapped minutes were all accepted. Components validate with
+// these before saving and show the plain reason when a value is out
+// of range, so the client can fix the typo instead of losing the log.
+export const SANITY_CAPS = {
+  weightLb: 700,
+  balanceSec: 300,
+  cardioMinutes: 600,
+  sessionMinutes: 480,
+  reps: 100,
+  sleepHours: 24,
+  steps: 100000,
+} as const;
+
+export type SanityKind = keyof typeof SANITY_CAPS;
+
+export interface SanityResult {
+  ok: boolean;
+  value: number;
+  cap: number;
+  /** Plain line to show the client when ok is false. */
+  reason: string;
+}
+
+const SANITY_LABELS: Record<SanityKind, string> = {
+  weightLb: 'weight in pounds',
+  balanceSec: 'balance hold in seconds',
+  cardioMinutes: 'cardio minutes',
+  sessionMinutes: 'session minutes',
+  reps: 'reps',
+  sleepHours: 'sleep hours',
+  steps: 'steps',
+};
+
+export function sanityCheck(kind: SanityKind, raw: unknown): SanityResult {
+  const cap = SANITY_CAPS[kind];
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) {
+    return { ok: false, value: 0, cap, reason: `Enter a ${SANITY_LABELS[kind]} number of 0 or more.` };
+  }
+  if (value > cap) {
+    return { ok: false, value, cap, reason: `That ${SANITY_LABELS[kind]} number looks like a typo. The most this app accepts is ${cap}. Check the number and try again.` };
+  }
+  return { ok: true, value, cap, reason: '' };
+}
+
+export function validateWeightLb(raw: unknown): SanityResult {
+  return sanityCheck('weightLb', raw);
+}
+
+export function validateBalanceSec(raw: unknown): SanityResult {
+  return sanityCheck('balanceSec', raw);
+}
+
+export function validateMinutes(raw: unknown, kind: 'cardioMinutes' | 'sessionMinutes' = 'cardioMinutes'): SanityResult {
+  return sanityCheck(kind, raw);
+}
+
+/** Clamp a value into its sanity range, for logs that save without a
+ * prompt. Prefer sanityCheck where the client can fix a typo. */
+export function clampSanity(kind: SanityKind, raw: unknown): number {
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) return 0;
+  return Math.min(SANITY_CAPS[kind], value);
+}
+
+// ---------- Personal records (Dec 18, 2026) ----------
+// A PR beats the all-time best on that move. The first log is the
+// baseline, never a PR, so workout 1 cannot dump PR badges and gear.
+// The all-time best is read from workout history and the stored PR
+// list together, so a baseline that was never stored as a PR still
+// counts as the number to beat, and a deload-then-return to an old
+// weight is not a new PR.
+
+export interface LiftBest {
+  weight: number;
+  repsAtBest: number;
+  /** True when any prior log or PR exists for this move. */
+  hasBaseline: boolean;
+}
+
+function exerciseNameForId(exerciseId: string | undefined): string {
+  if (!exerciseId) return '';
+  return ALL_EXERCISES.find((e) => e.id === exerciseId)?.name || '';
+}
+
+/** All-time best for one move, by exercise id and/or display name. */
+export function allTimeBestFor(doc: ProfileDoc, exerciseId?: string, exerciseName?: string): LiftBest {
+  const name = exerciseName || exerciseNameForId(exerciseId);
+  let weight = 0;
+  let repsAtBest = 0;
+  let hasBaseline = false;
+  const consider = (w: number, r: number) => {
+    if (!Number.isFinite(w) || w <= 0 || w > SANITY_CAPS.weightLb) return;
+    hasBaseline = true;
+    if (w > weight || (w === weight && r > repsAtBest)) {
+      weight = w;
+      repsAtBest = r;
+    }
+  };
+  for (const pr of doc.prs || []) {
+    if (name && pr.exercise === name) consider(Number(pr.weight), Number(pr.reps) || 0);
+  }
+  if (exerciseId) {
+    for (const workout of doc.workouts || []) {
+      const entry = (workout as { log?: Record<string, { w?: string; r?: string }> }).log?.[exerciseId];
+      if (entry && entry.w) consider(Number(entry.w), Number(entry.r) || 0);
+    }
+  }
+  return { weight, repsAtBest, hasBaseline };
+}
+
+export interface PrVerdict {
+  isPr: boolean;
+  /** First log on this move: a starting point, not a record. */
+  isBaseline: boolean;
+  /** False when the weight fails the sanity cap. */
+  sane: boolean;
+  best: LiftBest;
+  reason: string;
+}
+
+/** Judge one logged lift against the all-time best BEFORE this log
+ * is saved. Call before pushing the workout or any PR entry. */
+export function evaluatePr(
+  doc: ProfileDoc,
+  lift: { exerciseId?: string; exerciseName?: string; weight: unknown; reps?: unknown },
+): PrVerdict {
+  const best = allTimeBestFor(doc, lift.exerciseId, lift.exerciseName);
+  const check = validateWeightLb(lift.weight);
+  const weight = check.value;
+  const reps = Number(lift.reps) || 0;
+  if (!check.ok || weight <= 0) {
+    return { isPr: false, isBaseline: false, sane: false, best, reason: check.reason || 'Enter a weight above 0.' };
+  }
+  if (!best.hasBaseline) {
+    return { isPr: false, isBaseline: true, sane: true, best, reason: 'First log on this move. That is your starting point, not a record yet.' };
+  }
+  const isPr = weight > best.weight || (weight === best.weight && reps > best.repsAtBest);
+  return {
+    isPr,
+    isBaseline: false,
+    sane: true,
+    best,
+    reason: isPr
+      ? `New personal record. Your best before was ${best.weight} lb.`
+      : `Your best on this move is ${best.weight} lb. Beat that for a new personal record.`,
+  };
+}
+
+/** Stored PR entries that are true PRs, in date order: the first
+ * entry per move was a baseline under the old counting, and an entry
+ * that does not beat every earlier entry is not a record. Badges and
+ * gear count these, so old inflated lists stop dumping rewards. */
+export function truePrs(doc: ProfileDoc): { exercise: string; weight: number; reps: number; date: string }[] {
+  const sorted = [...(doc.prs || [])]
+    .filter((pr) => Number(pr.weight) > 0 && Number(pr.weight) <= SANITY_CAPS.weightLb)
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const best = new Map<string, LiftBest>();
+  const out: typeof sorted = [];
+  for (const pr of sorted) {
+    const prior = best.get(pr.exercise);
+    if (prior && (pr.weight > prior.weight || (pr.weight === prior.weight && pr.reps > prior.repsAtBest))) {
+      out.push(pr);
+    }
+    if (!prior || pr.weight > prior.weight || (pr.weight === prior.weight && pr.reps > prior.repsAtBest)) {
+      best.set(pr.exercise, { weight: pr.weight, repsAtBest: pr.reps, hasBaseline: true });
+    }
+  }
+  return out;
+}
+
+export function truePrCount(doc: ProfileDoc): number {
+  return truePrs(doc).length;
+}
+
+// ---------- Ever metrics, for gear that is never lost ----------
+/** Longest check-in streak ever, from the logged dates. A streak
+ * that broke still happened, so streak gear stays earned. */
+export function longestCheckinStreak(doc: ProfileDoc): number {
+  const days = [...new Set((doc.checkins || []).map((c) => localDayKeyOf(c.date)).filter(Boolean))].sort();
+  let best = 0;
+  let run = 0;
+  let prev = '';
+  for (const day of days) {
+    if (prev) {
+      const gap = Math.round((new Date(`${day}T12:00:00`).getTime() - new Date(`${prev}T12:00:00`).getTime()) / (24 * 60 * 60 * 1000));
+      run = gap === 1 ? run + 1 : 1;
+    } else {
+      run = 1;
+    }
+    best = Math.max(best, run);
+    prev = day;
+  }
+  // The live streak allows one grace day; never report less than it.
+  return Math.max(best, checkinStreakDays(doc));
+}
+
+/** Best rolling 7-day credited cardio total ever. A big cardio week
+ * that has rolled out of the current window still happened. */
+export function bestCardioWeekEver(doc: ProfileDoc): number {
+  const entries = (doc.cardio || [])
+    .map((c) => ({ t: new Date(String(c.date)).getTime(), mins: cardioCreditMinutes(c as { minutes?: unknown; zone?: unknown }) }))
+    .filter((c) => Number.isFinite(c.t) && c.mins > 0)
+    .sort((a, b) => a.t - b.t);
+  let best = 0;
+  let left = 0;
+  let sum = 0;
+  for (let right = 0; right < entries.length; right += 1) {
+    sum += entries[right].mins;
+    while (entries[right].t - entries[left].t >= 7 * 24 * 60 * 60 * 1000) {
+      sum -= entries[left].mins;
+      left += 1;
+    }
+    best = Math.max(best, sum);
+  }
+  return best;
+}
+
 /** Gear earned, worked out from what the client has actually done, so
  * armor is never stuck at zero. Level pieces by level, sets by phase
- * unlocks, workouts, PRs, cardio, badges, boss rounds, balance, check-ins. */
+ * unlocks, workouts, PRs, cardio, badges, boss rounds, balance, check-ins.
+ *
+ * Once earned, never lost (Dec 18, 2026): the recomputed set unions
+ * with the stored ever-earned set, after each stored piece passes
+ * validatedStoredGear. Streak and cardio-week pieces recompute from
+ * ever metrics, and class weapons survive a class switch through the
+ * union. Provisional placement earns nothing at all: until Derek
+ * approves the first assessment this returns empty, so a stale
+ * stored piece on a pending account can never show or resurrect. */
 export function earnedArmorIds(doc: ProfileDoc): string[] {
+  if (!assessmentApproved(doc)) return [];
+  const recomputed = recomputedArmorIds(doc);
+  const out = new Set(recomputed);
+  for (const id of storedGearIds(doc)) {
+    if (!out.has(id) && validatedStoredGear(doc, id)) out.add(id);
+  }
+  // Stable ARMOR order, so the new-gear count never shuffles.
+  return ARMOR.map((a) => a.id).filter((id) => out.has(id));
+}
+
+function storedGearIds(doc: ProfileDoc): string[] {
+  const ids = [...(doc.armorEarnedEver || []), ...(doc.armorEarned || []), ...(doc.rarityEarned || [])];
+  return [...new Set(ids.filter((id) => typeof id === 'string'))];
+}
+
+/** Could this stored piece ever have been legitimately earned on
+ * this profile? Monotonic totals (level, workouts, bosses, badges,
+ * sleep, cardio total, true PRs) and ever metrics (longest streak,
+ * best cardio week, best balance) are checked against history, so a
+ * piece granted by an old rule bug or a provisional placement, with
+ * no evidence behind it, is dropped instead of unioned forever.
+ * Phase pieces need evidence the phase was reached by finishing the
+ * one before it, never placement alone. Class weapons check the
+ * underlying feat, not the current class, so switching class keeps
+ * the weapon that was earned as the old class. */
+export function validatedStoredGear(doc: ProfileDoc, id: string): boolean {
+  if (!assessmentApproved(doc)) return false;
+  if (!ARMOR.some((a) => a.id === id)) return false;
   const level = levelForXp(doc.xp);
-  const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const workouts = doc.workouts || [];
+  const badges = doc.badges || [];
+  const prCount = truePrCount(doc);
+  const bossesBeaten = Object.values(doc.bossHp || {}).filter((hp) => hp <= 0).length;
+  const bossBeaten = (bossId: string) => (doc.bossHp || {})[bossId] !== undefined && (doc.bossHp || {})[bossId]! <= 0;
+  const hasRetest = (w: number) => hasCleanApprovedRetestWeek(doc, w);
+  const balanceBest = Math.min(300, Math.max(
+    doc.balanceBaseline?.left || 0,
+    doc.balanceBaseline?.right || 0,
+    ...(doc.balanceTests || []).map((t) => Math.max(Number(t.leftSec || 0), Number(t.rightSec || 0))),
+  ));
+  const streakEver = longestCheckinStreak(doc);
+  const reachedPhase4 = hasRetest(12) || (doc.phaseOverride ?? 0) >= 4 || workouts.some((w) => String(w.workoutId || '').startsWith('p4'));
+  const reachedPhase5 = doc.phase5Approved === true || (doc.phaseOverride ?? 0) >= 5 || workouts.some((w) => String(w.workoutId || '').startsWith('p5'));
+  const evidence: Record<string, boolean> = {
+    'travelers-boots': workouts.length >= 1,
+    'apprentice-gloves': level >= 2,
+    'sturdy-belt': level >= 3,
+    'trail-cloak': level >= 4,
+    'iron-bracers': level >= 5,
+    'wanderers-helm': level >= 6,
+    'sturdy-pauldrons': level >= 7,
+    'trail-leggings': level >= 8,
+    'guardians-tabard': level >= 9,
+    'veterans-chestplate': level >= 10,
+    'peakforged-helm': reachedPhase4,
+    'peakforged-chestplate': workouts.some((w) => Number((w as { phase?: number }).phase || 0) === 4 || String(w.workoutId || '').startsWith('p4')),
+    'peakforged-greaves': workouts.filter((w) => String(w.workoutId || '').startsWith('p4')).length >= 4,
+    'peakforged-gauntlets': prCount >= 1 && reachedPhase4,
+    'stormforged-helm': reachedPhase5,
+    'stormforged-chestplate': workouts.some((w) => String(w.workoutId || '').startsWith('p5')),
+    'stormforged-greaves': workouts.filter((w) => String(w.workoutId || '').startsWith('p5')).length >= 4,
+    'stormforged-gauntlets': prCount >= 1 && reachedPhase5,
+    'blade-long-game': prCount >= 3,
+    'bow-steady-steps': balanceBest >= 30,
+    'staff-deep-rest': streakEver >= 7,
+    'trailwarden-cloak': workouts.length >= 3,
+    'ember-shortblade': prCount >= 3,
+    'riverstep-boots': bestCardioWeekEver(doc) >= 150,
+    'sunforged-chestplate': hasRetest(8) || (doc.phaseOverride ?? 0) >= 3,
+    'stormcaller-longbow': bossesBeaten >= 1,
+    'gauntlets-many-wins': badges.length >= 8,
+    'voidforged-greatblade': bossesBeaten >= 3,
+    'mantle-long-road': workouts.length >= 25,
+    'circlet-full-journey': reachedPhase5,
+    'emberforged-helm': bossBeaten('boss-week-16'),
+    'emberforged-chestplate': hasRetest(24),
+    'emberforged-greaves': prCount >= 10,
+    'tideforged-helm': bossBeaten('boss-week-28'),
+    'tideforged-chestplate': hasRetest(36),
+    'tideforged-greaves': workouts.length >= 40,
+    'summitforged-helm': bossBeaten('boss-week-40'),
+    'summitforged-chestplate': hasRetest(48),
+    'summitforged-greaves': workouts.length >= 50,
+    'crown-year': hasRetest(52),
+    'cloak-year': badges.length >= 20,
+    'boots-year': cardioCreditedSum(doc.cardio || []) >= 2000,
+    'epic-excalibur': bossesBeaten >= 5,
+    'epic-stormhammer': prCount >= 5,
+    'epic-starforged-blade': workouts.length >= 15,
+    'epic-windrunner-bow': balanceBest >= 45,
+    'epic-starfall-staff': streakEver >= 14,
+    'epic-vanguard-shield': badges.length >= 12,
+    'epic-truthbound-lasso': (doc.sleep || []).length >= 30,
+    'epic-shadowstep-dagger': level >= 12,
+    'epic-feral-claws': bossesBeaten >= 3,
+    'epic-helm-mountain-king': bossesBeaten >= 6,
+    'epic-helm-horned-north': workouts.length >= 20,
+    'epic-helm-dragonlord': level >= 11,
+    'epic-helm-winged-swift': balanceBest >= 60,
+    'epic-helm-first-light': streakEver >= 30,
+  };
+  return evidence[id] === true;
+}
+
+function recomputedArmorIds(doc: ProfileDoc): string[] {
+  const level = levelForXp(doc.xp);
   const cardio = doc.cardio || [];
   const workouts = doc.workouts || [];
-  const prs = doc.prs || [];
   const badges = doc.badges || [];
-  const cardioWeek = cardioCreditedSum(cardio, weekAgo);
+  const prCount = truePrCount(doc);
   const bossesBeaten = Object.values(doc.bossHp || {}).filter((hp) => hp <= 0).length;
-  // Provisional placement earns nothing: until Derek approves the
-  // first assessment, the starting phase and assessment balance are
-  // unreviewed, so phase and balance gear stay locked. Activity the
-  // client actually logged (workouts, cardio, check-ins) still counts.
-  const approved = assessmentApproved(doc);
   const phase = phaseForDoc(doc);
-  const balanceBest = approved
-    ? Math.max(
-        doc.balanceBaseline?.left || 0,
-        doc.balanceBaseline?.right || 0,
-        ...(doc.balanceTests || []).map((t) => Math.max(Number(t.leftSec || 0), Number(t.rightSec || 0))),
-      )
-    : 0;
-  // Consecutive days, not total count: "Check in 7 days in a row"
-  // means a real streak. Total check-ins used to earn it.
-  const checkinStreak = checkinStreakDays(doc);
+  const balanceBest = Math.min(300, Math.max(
+    doc.balanceBaseline?.left || 0,
+    doc.balanceBaseline?.right || 0,
+    ...(doc.balanceTests || []).map((t) => Math.max(Number(t.leftSec || 0), Number(t.rightSec || 0))),
+  ));
+  // Ever metrics, not current state: a broken streak or a cardio
+  // week that rolled out of the window still earned its gear.
+  const checkinStreak = longestCheckinStreak(doc);
+  const cardioBestWeek = bestCardioWeekEver(doc);
   // Only Derek-approved CLEAN retests count for gear: a pending retest
   // has not been reviewed yet, and an approved retest the client did
-  // not call clean never finishes the cycle, so neither earns anything.
+  // not call clean never finishes the stretch, so neither earns anything.
   const hasRetest = (w: number) => hasCleanApprovedRetestWeek(doc, w);
   const bossBeaten = (id: string) => (doc.bossHp || {})[id] !== undefined && (doc.bossHp || {})[id]! <= 0;
   const cardioTotal = cardioCreditedSum(cardio);
@@ -1395,32 +1790,33 @@ export function earnedArmorIds(doc: ProfileDoc): string[] {
   // Phase gear: "Unlock Phase N" needs the approved phase, and
   // "Finish Phase 2" needs the phase actually finished (clean
   // approved Week 8 retest, which is also what sets phaseOverride
-  // to 3). Being placed in a phase at assessment, provisional or
-  // approved, never counts as finishing the one before it.
-  add('peakforged-helm', approved && phase >= 4);
+  // to 3). Being placed in a phase at assessment never counts as
+  // finishing the one before it.
+  add('peakforged-helm', phase >= 4);
   add('peakforged-chestplate', workouts.some((w) => Number((w as { phase?: number }).phase || 0) === 4 || String(w.workoutId || '').startsWith('p4')));
   add('peakforged-greaves', workouts.filter((w) => String(w.workoutId || '').startsWith('p4')).length >= 4);
-  add('peakforged-gauntlets', prs.length >= 1 && approved && phase >= 4);
-  add('stormforged-helm', approved && phase >= 5);
+  add('peakforged-gauntlets', prCount >= 1 && phase >= 4);
+  add('stormforged-helm', phase >= 5);
   add('stormforged-chestplate', workouts.some((w) => String(w.workoutId || '').startsWith('p5')));
   add('stormforged-greaves', workouts.filter((w) => String(w.workoutId || '').startsWith('p5')).length >= 4);
-  add('stormforged-gauntlets', prs.length >= 1 && approved && phase >= 5);
-  add('blade-long-game', doc.guardian?.classId === 'Guardian' && prs.length >= 3);
+  add('stormforged-gauntlets', prCount >= 1 && phase >= 5);
+  add('blade-long-game', doc.guardian?.classId === 'Guardian' && prCount >= 3);
   add('bow-steady-steps', doc.guardian?.classId === 'Ranger' && balanceBest >= 30);
   add('staff-deep-rest', doc.guardian?.classId === 'Spellweaver' && checkinStreak >= 7);
   add('trailwarden-cloak', workouts.length >= 3);
-  add('ember-shortblade', prs.length >= 3);
-  add('riverstep-boots', cardioWeek >= 150);
-  add('sunforged-chestplate', hasRetest(8) || (approved && (doc.phaseOverride ?? 0) >= 3));
+  add('ember-shortblade', prCount >= 3);
+  add('riverstep-boots', cardioBestWeek >= 150);
+  add('sunforged-chestplate', hasRetest(8) || (doc.phaseOverride ?? 0) >= 3);
   add('stormcaller-longbow', bossesBeaten >= 1);
   add('gauntlets-many-wins', badges.length >= 8);
   add('voidforged-greatblade', bossesBeaten >= 3);
   add('mantle-long-road', workouts.length >= 25);
-  add('circlet-full-journey', approved && phase >= 5);
-  // Year gear: one set per cycle after the first, plus three year pieces.
+  add('circlet-full-journey', phase >= 5);
+  // Stretch gear: one set per stretch after the first, plus three
+  // long-road pieces.
   add('emberforged-helm', bossBeaten('boss-week-16'));
   add('emberforged-chestplate', hasRetest(24));
-  add('emberforged-greaves', prs.length >= 10);
+  add('emberforged-greaves', prCount >= 10);
   add('tideforged-helm', bossBeaten('boss-week-28'));
   add('tideforged-chestplate', hasRetest(36));
   add('tideforged-greaves', workouts.length >= 40);
@@ -1432,7 +1828,7 @@ export function earnedArmorIds(doc: ProfileDoc): string[] {
   add('boots-year', cardioTotal >= 2000);
   // Epic weapons: famous-weapon-inspired, renamed, earned only.
   add('epic-excalibur', bossesBeaten >= 5);
-  add('epic-stormhammer', prs.length >= 5);
+  add('epic-stormhammer', prCount >= 5);
   add('epic-starforged-blade', workouts.length >= 15);
   add('epic-windrunner-bow', balanceBest >= 45);
   add('epic-starfall-staff', checkinStreak >= 14);
@@ -1457,6 +1853,7 @@ export function earnedArmorIds(doc: ProfileDoc): string[] {
  * counts only after Derek approves the assessment, finishing a
  * phase means a clean approved retest, never placement. */
 export function earnedBackItemSlots(doc: ProfileDoc): BackItemSlot[] {
+  if (!assessmentApproved(doc)) return [];
   const level = levelForXp(doc.xp);
   const approved = assessmentApproved(doc);
   const balanceBest = approved
@@ -1472,7 +1869,7 @@ export function earnedBackItemSlots(doc: ProfileDoc): BackItemSlot[] {
   if (balanceBest >= 45) out.push('balance');
   if (bossesBeaten >= 3) out.push('boss');
   if (hasCleanApprovedRetestWeek(doc, 12) || (approved && (doc.phaseOverride ?? 0) >= 4)) out.push('phase3');
-  if (checkinStreakDays(doc) >= 30) out.push('streak');
+  if (approved && longestCheckinStreak(doc) >= 30) out.push('streak');
   if (level >= 12) out.push('level12');
   return out;
 }
@@ -1489,21 +1886,20 @@ export function awardBadges(doc: ProfileDoc): string[] {
   const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
   const workouts = doc.workouts || [];
   const cardio = doc.cardio || [];
-  const prs = doc.prs || [];
+  const prCount = truePrCount(doc);
   if (!Array.isArray(doc.badges)) doc.badges = [];
   const workoutsWeek = workouts.filter((w) => new Date(String(w.date)).getTime() >= weekAgo).length;
   const cardioWeek = cardioCreditedSum(cardio, weekAgo);
   const add = (id: string, ok: boolean) => { if (ok && !doc.badges.includes(id)) doc.badges.push(id); };
   // Week 1 Finished means a full first week has passed with at least one
   // workout, not just the first workout logged.
-  const joinedMs = new Date(doc.joinedAt || Date.now()).getTime();
-  add('week-1-finished', workouts.length >= 1 && Date.now() - joinedMs >= 7 * 24 * 60 * 60 * 1000);
+  add('week-1-finished', workouts.length >= 1 && elapsedProgramDays(doc) >= 7);
   add('three-in-a-row', workoutsWeek >= 3);
   add('full-sequence-week', workoutsWeek >= 2 && workoutsWeek >= (doc.trainingDays || 3));
   add('two-to-three-strength', workoutsWeek >= 2 && workoutsWeek <= 3);
   add('150-club', cardioWeek >= 150);
-  add('first-pr', prs.length >= 1);
-  add('five-prs', prs.length >= 5);
+  add('first-pr', prCount >= 1);
+  add('five-prs', prCount >= 5);
   // Balance Breakthrough means an approved retest beat the assessment
   // baseline, not just starting out with a long hold.
   const baseBest = Math.max(doc.assessment?.balanceLeftSec || 0, doc.assessment?.balanceRightSec || 0);
@@ -1519,17 +1915,17 @@ export function awardBadges(doc: ProfileDoc): string[] {
   add('phase-1-finisher', hasCleanApprovedRetestWeek(doc, 4) || (assessmentApproved(doc) && (doc.phaseOverride ?? 0) >= 2));
   add('phase-2-finisher', hasCleanApprovedRetestWeek(doc, 8) || (assessmentApproved(doc) && (doc.phaseOverride ?? 0) >= 3));
   add('phase-3-finisher', hasCleanApprovedRetestWeek(doc, 12));
-  // Year badges: one per cycle milestone, plus monthly result badges.
-  // A cycle finisher needs a clean approved retest, the same as the
+  // Stretch badges: one per stretch milestone, plus monthly result badges.
+  // A stretch finisher needs a clean approved retest, the same as the
   // server awards: an approved retest the client did not call clean
-  // never finishes the cycle.
+  // never finishes the stretch.
   const hasRetest = (w: number) => hasCleanApprovedRetestWeek(doc, w);
   add('cycle-1-finisher', hasRetest(12));
   add('cycle-2-finisher', hasRetest(24));
   add('cycle-3-finisher', hasRetest(36));
   add('cycle-4-finisher', hasRetest(48));
   add('year-finisher', hasRetest(52));
-  add('ten-prs', prs.length >= 10);
+  add('ten-prs', prCount >= 10);
   add('twenty-five-workouts', workouts.length >= 25);
   add('fifty-workouts', workouts.length >= 50);
   add('two-week-checkin', checkinStreakDays(doc) >= 14);
@@ -1541,31 +1937,385 @@ export function awardBadges(doc: ProfileDoc): string[] {
   return doc.badges;
 }
 
-// Current journey week, from retests done, or from the phase if no retest yet.
-// Companions are met gradually by this week, and companion effects only
-// apply once the companion is met. One place, so every tab agrees.
-// A retest the client has SAVED but Derek has not reviewed yet means
-// the client is IN that week: approving a Week 12 retest moves the week
-// to 13, so without this the weeks run 1, 5, 9, 13 and a deload week
-// (12, 24, 36, 48, 52) never occurs. A pending retest pins the week
-// at its retest week, so the deload line and 30-minute cap show while
-// the client waits for Derek's review. A retest Derek marked not yet
-// does not pin the week: the client keeps training past it.
-export function currentWeekForDoc(doc: ProfileDoc): number {
-  const weeks = approvedRetests(doc).map((r) => (r as { week?: number }).week || 0);
-  const max = Math.max(0, ...weeks);
-  const phase = phaseForDoc(doc);
-  const base = max > 0 ? Math.min(52, max + 1) : phase >= 4 ? 13 : phase === 3 ? 9 : phase === 2 ? 5 : 1;
-  const pending = (doc.retests || [])
-    .filter((r) => retestStatus(r as never) === 'pending')
-    .map((r) => (r as { week?: number }).week || 0);
-  const maxPending = Math.max(0, ...pending);
-  return Math.max(base, Math.min(52, maxPending));
+// ---------- Week by time (Dec 18, 2026) ----------
+// The week advances with the calendar from the assessment-approved
+// date, inside the current 4-week block. Retests gate phases only:
+// the week can reach the block's retest week and holds there until
+// Derek reviews that retest, so a pending retest pins the phase
+// without stranding the client, and the held week is a deload week.
+// Approving, or marking not yet, re-anchors the clock at the next
+// week, so waiting time never bursts the client forward. A
+// provisional (pending) assessment has no progression at all: Week 1,
+// no companions, no gear, until Derek approves it.
+//
+// Legacy migration: a profile approved before this existed has no
+// anchor. syncWeekAnchor derives one from the latest review date
+// (assessment or resolved retest), falling back to joinedAt, which
+// for a pre-review profile is when placement happened. The retest
+// cap keeps a long-joined legacy profile from bursting past its
+// next retest week.
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function parseMs(value: string | undefined | null): number | null {
+  if (!value) return null;
+  const t = new Date(value).getTime();
+  return Number.isFinite(t) ? t : null;
 }
 
-export function metCompanionIds(doc: ProfileDoc): Set<string> {
-  const week = currentWeekForDoc(doc);
+/** Retests Derek has resolved, approved or not yet. Either verdict
+ * ends the block; only a clean approval moves the phase. */
+export function resolvedRetests(doc: ProfileDoc): LogEntry[] {
+  return (doc.retests || []).filter((r) => retestStatus(r as never) !== 'pending');
+}
+
+/** Earliest week this profile can be in: placement block, or the
+ * week after the latest resolved retest. */
+export function weekFloorForDoc(doc: ProfileDoc): number {
+  const resolved = resolvedRetests(doc).map((r) => Number((r as { week?: number }).week || 0));
+  const floor = Math.max(baseWeekForPhase(doc.assessment?.startingPhase ?? 1), ...resolved.map((w) => w + 1));
+  return Math.min(52, Math.max(1, floor));
+}
+
+/** When the program clock started: assessment approval. Legacy
+ * approved profiles fall back to the review date, then joinedAt. */
+export function programStartMs(doc: ProfileDoc): number | null {
+  if (!assessmentApproved(doc)) return null;
+  return (
+    parseMs(doc.assessmentApprovedAt) ??
+    parseMs(doc.assessmentReviewedAt) ??
+    parseMs(doc.joinedAt)
+  );
+}
+
+/** Derive and store the week anchor when it is missing or behind
+ * the resolved-retest floor (server-side approval sets status and
+ * reviewedAt but not the anchor). Idempotent. */
+export function syncWeekAnchor(doc: ProfileDoc): void {
+  if (!assessmentApproved(doc)) return;
+  const floor = weekFloorForDoc(doc);
+  const storedWeek = Number(doc.weekAnchorWeek || 0);
+  if (storedWeek >= floor && parseMs(doc.weekAnchorAt) !== null) {
+    if (!doc.assessmentApprovedAt) {
+      const start = programStartMs(doc);
+      if (start !== null) doc.assessmentApprovedAt = new Date(start).toISOString();
+    }
+    return;
+  }
+  const reviewTimes = [
+    parseMs(doc.assessmentReviewedAt),
+    ...resolvedRetests(doc).map((r) => parseMs((r as { reviewedAt?: string }).reviewedAt)),
+  ].filter((t): t is number => t !== null);
+  const anchorMs = reviewTimes.length
+    ? Math.max(...reviewTimes)
+    : (programStartMs(doc) ?? Date.now());
+  doc.weekAnchorWeek = floor;
+  doc.weekAnchorAt = new Date(anchorMs).toISOString();
+  if (!doc.assessmentApprovedAt) {
+    const start = programStartMs(doc);
+    doc.assessmentApprovedAt = new Date(start ?? anchorMs).toISOString();
+  }
+}
+
+function effectiveAnchor(doc: ProfileDoc): { week: number; atMs: number } {
+  const floor = weekFloorForDoc(doc);
+  const storedWeek = Number(doc.weekAnchorWeek || 0);
+  const storedAt = parseMs(doc.weekAnchorAt);
+  if (storedWeek >= floor && storedAt !== null) return { week: Math.min(52, storedWeek), atMs: storedAt };
+  const reviewTimes = [
+    parseMs(doc.assessmentReviewedAt),
+    ...resolvedRetests(doc).map((r) => parseMs((r as { reviewedAt?: string }).reviewedAt)),
+  ].filter((t): t is number => t !== null);
+  const atMs = reviewTimes.length ? Math.max(...reviewTimes) : (programStartMs(doc) ?? Date.now());
+  return { week: floor, atMs };
+}
+
+/** Next retest week that still gates progress, or null when every
+ * retest is resolved. The week holds here until Derek reviews it. */
+export function gatingRetestWeek(doc: ProfileDoc): number | null {
+  const resolved = new Set(resolvedRetests(doc).map((r) => Number((r as { week?: number }).week || 0)));
+  const floor = weekFloorForDoc(doc);
+  return RETEST_WEEKS.find((w) => w >= floor && !resolved.has(w)) ?? null;
+}
+
+/** Current journey week, by elapsed time. One place, so every tab
+ * agrees. Pass nowMs in tests to simulate approved dates. */
+export function currentWeekForDoc(doc: ProfileDoc, nowMs: number = Date.now()): number {
+  if (!assessmentApproved(doc)) return 1;
+  const anchor = effectiveAnchor(doc);
+  const elapsedWeeks = Math.max(0, Math.floor((nowMs - anchor.atMs) / WEEK_MS));
+  const raw = anchor.week + elapsedWeeks;
+  const cap = gatingRetestWeek(doc) ?? 52;
+  return Math.max(anchor.week, Math.min(52, cap, raw));
+}
+
+/** True while the client is held at a retest week waiting for
+ * Derek's review, plus the standing deload weeks. Held weeks train
+ * lighter: deload while pending, never stranded. */
+export function isDeloadForDoc(doc: ProfileDoc, nowMs: number = Date.now()): boolean {
+  if (!assessmentApproved(doc)) return false;
+  const week = currentWeekForDoc(doc, nowMs);
+  if (DELOAD_WEEKS.includes(week)) return true;
+  const pending = pendingRetests(doc).map((r) => Number((r as { week?: number }).week || 0));
+  return pending.some((w) => w > 0 && week >= w);
+}
+
+/** Whole days since the assessment was approved, 0 while pending. */
+export function elapsedProgramDays(doc: ProfileDoc, nowMs: number = Date.now()): number {
+  const start = programStartMs(doc);
+  if (start === null) return 0;
+  return Math.max(0, Math.floor((nowMs - start) / DAY_MS));
+}
+
+/** Elapsed week count since approval, 1-based, uncapped and not
+ * held by a pending retest. Companions and challenges pace by
+ * elapsed time, not by placement. */
+export function elapsedWeekForDoc(doc: ProfileDoc, nowMs: number = Date.now()): number {
+  if (!assessmentApproved(doc)) return 0;
+  return Math.floor(elapsedProgramDays(doc, nowMs) / 7) + 1;
+}
+
+/** Week count companions pace by: elapsed weeks, but never ahead
+ * of the held current week, and never a placement burst. A Phase 3
+ * placement meets companions from Week 1 of their own road. Legacy
+ * profiles that already saw companions keep them through
+ * journeySeenWeek. */
+export function companionWeekForDoc(doc: ProfileDoc, nowMs: number = Date.now()): number {
+  if (!assessmentApproved(doc)) return 0;
+  const base = baseWeekForPhase(doc.assessment?.startingPhase ?? 1);
+  const held = currentWeekForDoc(doc, nowMs) - (base - 1);
+  const seen = (doc.journeySeenWeek || 0) - (base - 1);
+  return Math.max(0, Math.min(elapsedWeekForDoc(doc, nowMs), Math.max(held, seen)));
+}
+
+export function metCompanionIds(doc: ProfileDoc, nowMs: number = Date.now()): Set<string> {
+  const week = companionWeekForDoc(doc, nowMs);
+  if (week <= 0) return new Set();
   return new Set(CREATURES.filter((c) => week >= c.meetWeek).map((c) => c.id));
+}
+
+/** Client week label: absolute week headline, stretch context. */
+export function weekLabelForDoc(doc: ProfileDoc, nowMs: number = Date.now()): string {
+  return weekStretchLabel(currentWeekForDoc(doc, nowMs));
+}
+
+export { weekLabel };
+
+// ---------- Monthly challenge, by elapsed month ----------
+export interface MonthlyChallengeProgress {
+  /** Elapsed month since approval, 1-based, uncapped. */
+  elapsedMonth: number;
+  challenge: (typeof MONTHLY_CHALLENGES)[number];
+  progress: number;
+  target: number;
+  done: boolean;
+  /** Plain progress line for Today and Journey. */
+  line: string;
+}
+
+const CHALLENGE_TARGETS: Record<number, number> = {
+  1: 12, 2: 600, 3: 7, 4: 1, 5: 2, 6: 2, 7: 1, 8: 25, 9: 14, 10: 1000, 11: 50, 12: 1,
+};
+
+/** This month's challenge, rotating by elapsed month since approval
+ * and wrapping after the twelfth, with real progress. Month-window
+ * challenges count only this elapsed month; total challenges count
+ * since the start. */
+export function monthlyChallengeForDoc(doc: ProfileDoc, nowMs: number = Date.now()): MonthlyChallengeProgress {
+  const days = elapsedProgramDays(doc, nowMs);
+  const elapsedMonth = elapsedMonthForDays(days);
+  const challenge = MONTHLY_CHALLENGES[(elapsedMonth - 1) % MONTHLY_CHALLENGES.length];
+  const target = CHALLENGE_TARGETS[challenge.month] || 1;
+  const start = programStartMs(doc) ?? nowMs;
+  const windowStart = start + (elapsedMonth - 1) * 28 * DAY_MS;
+  const inWindow = (entries: { date?: string }[] | undefined) =>
+    (entries || []).filter((e) => {
+      const t = new Date(String(e.date || '')).getTime();
+      return Number.isFinite(t) && t >= windowStart && t <= nowMs;
+    });
+  let progress = 0;
+  switch (challenge.month) {
+    case 1:
+      progress = new Set(inWindow(doc.checkins).map((c) => localDayKeyOf(c.date))).size;
+      break;
+    case 2:
+      progress = Math.round(cardioCreditedSum(inWindow(doc.cardio)));
+      break;
+    case 3:
+      progress = inWindow(doc.sleep).filter((s) => Number((s as { hours?: number }).hours || 0) >= 7).length;
+      break;
+    case 4:
+      progress = truePrs(doc).filter((pr) => new Date(pr.date).getTime() >= windowStart).length;
+      break;
+    case 5:
+      progress = inWindow(doc.measurements).length;
+      break;
+    case 6: {
+      const weeks = new Map<number, number>();
+      for (const c of doc.cardio || []) {
+        const t = new Date(String(c.date || '')).getTime();
+        if (!Number.isFinite(t) || t < windowStart || t > nowMs) continue;
+        const wk = Math.floor((t - windowStart) / WEEK_MS);
+        weeks.set(wk, (weeks.get(wk) || 0) + cardioCreditMinutes(c as { minutes?: unknown; zone?: unknown }));
+      }
+      progress = [...weeks.values()].filter((m) => m >= 150).length;
+      break;
+    }
+    case 7: {
+      const baseBest = Math.max(doc.assessment?.balanceLeftSec || 0, doc.assessment?.balanceRightSec || 0);
+      const bestNow = Math.max(0, ...(doc.balanceTests || []).map((t) => Math.max(t.leftSec || 0, t.rightSec || 0)));
+      progress = bestNow > baseBest ? 1 : 0;
+      break;
+    }
+    case 8:
+      progress = (doc.workouts || []).length;
+      break;
+    case 9:
+      progress = longestCheckinStreak(doc);
+      break;
+    case 10:
+      progress = Math.round(cardioCreditedSum(doc.cardio || []));
+      break;
+    case 11:
+      progress = (doc.workouts || []).length;
+      break;
+    case 12:
+      progress = hasCleanApprovedRetestWeek(doc, 52) ? 1 : 0;
+      break;
+    default:
+      progress = 0;
+  }
+  const done = progress >= target;
+  return {
+    elapsedMonth,
+    challenge,
+    progress: Math.min(progress, target),
+    target,
+    done,
+    line: done
+      ? `${challenge.title}: done. ${challenge.result}.`
+      : `${challenge.title}: ${Math.min(progress, target)} of ${target} so far this month.`,
+  };
+}
+
+// ---------- Boss pacing: cast gating, week gate, cast XP ----------
+// Boss HP in data.ts is sized for several days of earned daily
+// attacks. Casting spends one earned daily attack per cast, on top
+// of mana, so tapping spells cannot outrun the daily things that
+// earn attacks. Cast XP pays once a day, never per tap.
+
+/** Casts already used today, 0 on any other day. */
+export function bossCastsUsedToday(doc: ProfileDoc): number {
+  return doc.bossCastsDay === todayDayKey() ? doc.bossCastsToday || 0 : 0;
+}
+
+/** Casts left today: attacks earned today minus casts used. */
+export function castsLeftToday(doc: ProfileDoc): number {
+  return Math.max(0, dailyAttacks(doc).total - bossCastsUsedToday(doc));
+}
+
+export interface BossRoundLike {
+  id: string;
+  week: number;
+  unlockPhase: number;
+  maxHp: number;
+}
+
+/** A boss round opens in its week, in its phase, after approval.
+ * Phase alone never opens a future boss on day 1. */
+export function bossUnlockedForDoc(doc: ProfileDoc, boss: BossRoundLike, nowMs: number = Date.now()): boolean {
+  return (
+    assessmentApproved(doc) &&
+    phaseForDoc(doc) >= boss.unlockPhase &&
+    currentWeekForDoc(doc, nowMs) >= boss.week
+  );
+}
+
+export function bossById(id: string): (typeof BOSS_ROUNDS)[number] | undefined {
+  return BOSS_ROUNDS.find((b) => b.id === id);
+}
+
+export interface CastVerdict {
+  ok: boolean;
+  /** Plain line to show when ok is false. */
+  reason: string;
+  castsLeft: number;
+}
+
+/** Can this spell be cast right now? Checks boss week and phase
+ * gate, boss still standing, earned attacks left today, and mana.
+ * A charged Power Strike costs 0 mana: pass costOverride 0. */
+export function canCastSpell(
+  doc: ProfileDoc,
+  spell: Spell,
+  boss: BossRoundLike,
+  costOverride?: number,
+  nowMs: number = Date.now(),
+): CastVerdict {
+  const castsLeft = castsLeftToday(doc);
+  const cost = costOverride ?? spell.cost;
+  if (!assessmentApproved(doc)) {
+    return { ok: false, reason: 'Boss rounds unlock once Derek approves your assessment.', castsLeft };
+  }
+  if (!bossUnlockedForDoc(doc, boss, nowMs)) {
+    return { ok: false, reason: `This boss round opens in Week ${boss.week}, in Phase ${boss.unlockPhase}. Keep training and it will open.`, castsLeft };
+  }
+  const hp = (doc.bossHp || {})[boss.id] ?? boss.maxHp;
+  if (hp <= 0) return { ok: false, reason: 'Already beaten. You move on to the next land.', castsLeft };
+  if (castsLeft <= 0) {
+    return { ok: false, reason: 'No attacks left today. Earn attacks with daily things: a check-in, sleep, cardio, a balance hold, a daily quest, a rest day, or a workout.', castsLeft };
+  }
+  if (doc.mana < cost) {
+    return { ok: false, reason: `Not enough mana. ${spell.name} costs ${cost} mana and you have ${doc.mana}. Mana refills each day and daily things earn more.`, castsLeft };
+  }
+  return { ok: true, reason: '', castsLeft };
+}
+
+/** XP for a cast: +5 on the first cast of the day, nothing after.
+ * Ember's bonus is this same first-cast bonus, never per tap. */
+export function castXpFor(doc: ProfileDoc): number {
+  return bossCastsUsedToday(doc) === 0 ? 5 : 0;
+}
+
+export interface CastResult {
+  dealt: number;
+  newHp: number;
+  beaten: boolean;
+  xp: number;
+  castsLeft: number;
+}
+
+/** Apply one cast: spend one earned attack and the mana, roll
+ * damage, drop boss HP, pay first-cast XP. Returns null when the
+ * cast is not allowed, changing nothing. Components call this
+ * instead of hand-rolling mana, HP, and XP. */
+export function recordCast(
+  doc: ProfileDoc,
+  spell: Spell,
+  boss: BossRoundLike,
+  opts: { costOverride?: number; rand?: () => number; nowMs?: number } = {},
+): CastResult | null {
+  const verdict = canCastSpell(doc, spell, boss, opts.costOverride, opts.nowMs);
+  if (!verdict.ok) return null;
+  const cost = opts.costOverride ?? spell.cost;
+  const xp = castXpFor(doc);
+  const dealt = rollDamage(spell.damage, opts.rand);
+  const hp = (doc.bossHp || {})[boss.id] ?? boss.maxHp;
+  const newHp = Math.max(0, hp - dealt);
+  doc.mana = Math.max(0, doc.mana - cost);
+  doc.bossHp = { ...(doc.bossHp || {}), [boss.id]: newHp };
+  const today = todayDayKey();
+  doc.bossCastsToday = doc.bossCastsDay === today ? (doc.bossCastsToday || 0) + 1 : 1;
+  doc.bossCastsDay = today;
+  doc.xp += xp;
+  return { dealt, newHp, beaten: newHp === 0, xp, castsLeft: castsLeftToday(doc) };
+}
+
+/** Spells this profile can cast, by class and level. */
+export function spellsForDoc(doc: ProfileDoc): Spell[] {
+  const level = levelForXp(doc.xp);
+  return SPELLS.filter((s) => (s.id === 'second-wind' ? level >= 9 : s.classId === 'any' || s.classId === doc.guardian?.classId));
 }
 
 export function hasFullAccess(doc: ProfileDoc): boolean {

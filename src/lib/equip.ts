@@ -62,7 +62,7 @@ export function armorKind(piece: ArmorPiece): ArmorKind {
 
 // Tier accent colour for equipped gear: the trim / pauldrons / glow on
 // the SVG guardian. Common is steel-grey, Rare blue, Legendary gold,
-// Mythical purple — the same colours as the tier pills in the vault.
+// Mythical purple, the same colours as the tier pills in the vault.
 export function tierColor(tier: ArmorTier): string {
   if (tier === 'Mythical') return '#7b2fbe';
   if (tier === 'Legendary') return '#c9a227';

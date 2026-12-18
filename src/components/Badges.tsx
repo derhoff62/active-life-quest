@@ -10,7 +10,7 @@ export const BADGE_GROUPS: { title: string; ids: string[] }[] = [
   { title: 'Training & workouts', ids: ['three-in-a-row', 'week-1-finished', 'full-sequence-week', 'two-to-three-strength', 'twenty-five-workouts', 'fifty-workouts'] },
   { title: 'Check-ins & tracking', ids: ['three-day-checkin', 'two-week-checkin', 'sleep-30', 'measurement-tracker'] },
   { title: 'Cardio & balance', ids: ['150-club', 'cardio-1000', 'balance-breakthrough'] },
-  { title: 'Phases & cycles', ids: ['phase-1-finisher', 'phase-2-finisher', 'phase-3-finisher', 'cycle-1-finisher', 'cycle-2-finisher', 'cycle-3-finisher', 'cycle-4-finisher', 'year-finisher'] },
+  { title: 'Phases and stretches', ids: ['phase-1-finisher', 'phase-2-finisher', 'phase-3-finisher', 'cycle-1-finisher', 'cycle-2-finisher', 'cycle-3-finisher', 'cycle-4-finisher', 'year-finisher'] },
   { title: 'Personal records', ids: ['first-pr', 'five-prs', 'ten-prs'] },
 ];
 
@@ -39,7 +39,7 @@ export function BadgeMedallion({ group, size }: { group: string; size: number })
         {group === 'Cardio & balance' && (
           <polygon points="32,12 20,30 27,30 24,44 38,26 30,26" fill="#c9a227" stroke="none" />
         )}
-        {group === 'Phases & cycles' && (
+        {group === 'Phases and stretches' && (
           <polygon points="28,14 44,42 12,42" fill="none" strokeWidth="2.5" />
         )}
         {group === 'Personal records' && (
@@ -60,6 +60,9 @@ export function BadgeMedallion({ group, size }: { group: string; size: number })
 // otherwise the SVG medallion) plus their name and how.
 export function BadgeRow({ badge, group, earned }: { badge: Badge; group: string; earned: boolean }) {
   const img = GENERATED_BADGES[badge.id];
+  // Future stretch week numbers stay hidden: the how line names the
+  // stretch, not the week count, so the length of the road never shows.
+  const how = badge.how.replace(/the Week (?:1[3-9]|[2-4][0-9]|5[0-2]) (retest|boss round)/g, "that stretch's $1");
   return (
     <div className="row" style={{ gap: 10, alignItems: 'flex-start', margin: '8px 0' }}>
       {earned ? (
@@ -78,12 +81,12 @@ export function BadgeRow({ badge, group, earned }: { badge: Badge; group: string
       )}
       <div style={{ flex: 1, minWidth: 0 }}>
         {earned ? (
-          <p className="small" style={{ margin: 0 }}><strong>✓ {badge.name}</strong> · {badge.how}</p>
+          <p className="small" style={{ margin: 0 }}><strong>✓ {badge.name}</strong> · {how}</p>
         ) : (
           <p className="small" style={{ margin: 0 }}>
             <strong>???</strong>{' '}
             <span className="tier-pill">Hidden until earned</span>
-            <br />To unlock: {badge.how}
+            <br />To unlock: {how}
           </p>
         )}
       </div>
