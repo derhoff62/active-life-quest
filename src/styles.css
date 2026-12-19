@@ -274,6 +274,14 @@ html { scroll-padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
 .exercise { border-top: 1px solid var(--line); padding: 12px 0; }
 .exercise:first-child { border-top: none; }
 .timer { font-size: 2.2rem; font-weight: 800; color: var(--navy); text-align: center; }
+/* Log set (Dec 19, 2026): the one button a client taps after every
+   set. Full width, tall, large text, impossible to miss. */
+button.log-set-btn { width: 100%; min-height: 64px; font-size: 1.15rem; margin-top: 12px; }
+.set-list { margin: 10px 0 0; padding-left: 22px; }
+.set-list li { margin: 4px 0; font-weight: 600; }
+.rest-card { margin-top: 12px; }
+.rest-card.done { border: 2px solid var(--green); background: #eef8f0; }
+.rest-done-line { text-align: center; font-weight: 800; color: var(--green); font-size: 1.1rem; margin: 0; }
 .progress-bar { height: 10px; background: var(--blue-light); border-radius: 999px; overflow: hidden; }
 .progress-bar > div { height: 100%; background: linear-gradient(90deg, var(--blue), var(--gold)); }
 /* Summary rows are tap targets like buttons (Dec 18, 2026 audit

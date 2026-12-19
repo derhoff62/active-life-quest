@@ -183,7 +183,7 @@ export interface ProfileDoc {
   rarityEarned: string[];
   prs: { exercise: string; weight: number; reps: number; date: string }[];
   workouts: LogEntry[];
-  sessions: { workoutId: string; step: number; log: Record<string, unknown>; startedAt: string } | null;
+  sessions: { workoutId: string; step: number; log: Record<string, unknown>; startedAt: string; rest?: { endsAt: number | null; left: number; running: boolean; label: string } | null } | null;
   cardio: LogEntry[];
   checkins: LogEntry[];
   sleep: LogEntry[];

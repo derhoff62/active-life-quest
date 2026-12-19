@@ -56,15 +56,61 @@ function swapBecause(r: { missingEquipment: string | null }): string {
     : `because you do not have a ${r.missingEquipment}`;
 }
 
+// Per-set logging (Dec 19, 2026): Derek could not find a log set
+// button because there was none. One weight and reps pair sat under
+// the demo and saved only on Leave. Now every set is logged with one
+// big tap, the rest timer starts on its own, and each set saves to
+// the session right away. The saved log keeps the old w/s/r shape
+// (heaviest set, sets done, reps on that set) so PRs, Coach, and
+// Last time read it exactly as before, plus the full sets list.
+type SetEntry = { w: string; r: string };
+type LogEntry = { w: string; s: string; r: string; rest?: string; sets?: SetEntry[] };
+type RestState = { endsAt: number | null; left: number; running: boolean; label: string };
+
+function setsOf(entry: LogEntry | undefined): SetEntry[] {
+  if (!entry) return [];
+  if (entry.sets && entry.sets.length) return entry.sets;
+  // A session saved before per-set logging holds one w/r pair.
+  if (entry.w || entry.r) return [{ w: entry.w || '', r: entry.r || '' }];
+  return [];
+}
+
+function entryFromSets(sets: SetEntry[], restSec: number): LogEntry {
+  const best = sets.reduce<SetEntry | null>((acc, cur) => {
+    if (!acc) return cur;
+    const cw = Number(cur.w) || 0;
+    const aw = Number(acc.w) || 0;
+    if (cw > aw || (cw === aw && (Number(cur.r) || 0) > (Number(acc.r) || 0))) return cur;
+    return acc;
+  }, null);
+  return { w: best?.w || '', s: String(sets.length), r: best?.r || '', rest: String(restSec), sets };
+}
+
 export default function Workouts({ ctx }: { ctx: Ctx }) {
   const { doc, update, toast, go } = ctx;
   const [activeId, setActiveId] = useState<string | null>(doc.sessions?.workoutId || null);
   const [step, setStep] = useState(doc.sessions?.step || 0);
-  const [log, setLog] = useState<Record<string, { w: string; s: string; r: string }>>(
-    (doc.sessions?.log as Record<string, { w: string; s: string; r: string }>) || {},
+  const [log, setLog] = useState<Record<string, LogEntry>>(
+    (doc.sessions?.log as Record<string, LogEntry>) || {},
   );
-  const [restLeft, setRestLeft] = useState(0);
-  const [restRunning, setRestRunning] = useState(false);
+  // Draft weight and reps for the next set, per exercise. Prefilled
+  // in the player from the last set logged, last time, or the plan.
+  const [draft, setDraft] = useState<Record<string, SetEntry>>({});
+  // Editing a logged set: which exercise and which set number.
+  const [editingSet, setEditingSet] = useState<{ key: string; index: number } | null>(null);
+  // Rest timer, restored from the saved session so leaving and
+  // coming back keeps the countdown honest. endsAt is wall clock,
+  // so a locked phone or a tab switch does not stretch the rest.
+  const savedRest = doc.sessions?.rest || null;
+  const [restLeft, setRestLeft] = useState(() => {
+    if (!savedRest) return 0;
+    if (savedRest.running && savedRest.endsAt) return Math.max(0, Math.ceil((savedRest.endsAt - Date.now()) / 1000));
+    return savedRest.left || 0;
+  });
+  const [restRunning, setRestRunning] = useState(() => !!(savedRest?.running && savedRest.endsAt && savedRest.endsAt > Date.now()));
+  const [restEndsAt, setRestEndsAt] = useState<number | null>(() => (savedRest?.running && savedRest.endsAt && savedRest.endsAt > Date.now() ? savedRest.endsAt : null));
+  const [restDone, setRestDone] = useState(() => !!(savedRest && !savedRest.running && savedRest.left === 0 && savedRest.label));
+  const [restLabel, setRestLabel] = useState(savedRest?.label || '');
   const [showHow, setShowHow] = useState<string | null>(null);
   const [finishMinutes, setFinishMinutes] = useState('');
   // Backdating (Derek, Nov 25, 2026): the day the workout was done,
@@ -363,18 +409,66 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const startedAt = useRef(Date.now());
 
   useEffect(() => {
-    if (restRunning && restLeft > 0) {
-      timerRef.current = window.setTimeout(() => setRestLeft((v) => v - 1), 1000);
-      return () => {
-        if (timerRef.current) window.clearTimeout(timerRef.current);
-      };
-    }
-    if (restLeft === 0 && restRunning) {
-      setRestRunning(false);
-      if (navigator.vibrate) navigator.vibrate(250);
-    }
-    return undefined;
-  }, [restRunning, restLeft]);
+    if (!restRunning || !restEndsAt) return undefined;
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((restEndsAt - Date.now()) / 1000));
+      setRestLeft(left);
+      if (left === 0) {
+        setRestRunning(false);
+        setRestEndsAt(null);
+        setRestDone(true);
+        if (navigator.vibrate) navigator.vibrate(250);
+        update((d) => { if (d.sessions?.rest) { d.sessions.rest = { endsAt: null, left: 0, running: false, label: d.sessions.rest.label }; } });
+      }
+    };
+    tick();
+    timerRef.current = window.setInterval(tick, 250);
+    return () => { if (timerRef.current) window.clearInterval(timerRef.current); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restRunning, restEndsAt]);
+
+  // Save the session (step, logged sets, rest) in one write, so
+  // leaving, locking the phone, or switching tabs loses nothing.
+  function persistSession(nextLog: Record<string, LogEntry>, nextStep: number, rest: RestState | null) {
+    update((d) => {
+      if (!d.sessions) return;
+      d.sessions.step = nextStep;
+      d.sessions.log = nextLog as never;
+      d.sessions.rest = rest;
+    });
+  }
+
+  function startRest(seconds: number, label: string, nextLog: Record<string, LogEntry>, atStep: number) {
+    const endsAt = Date.now() + seconds * 1000;
+    setRestLeft(seconds);
+    setRestEndsAt(endsAt);
+    setRestRunning(true);
+    setRestDone(false);
+    setRestLabel(label);
+    persistSession(nextLog, atStep, { endsAt, left: seconds, running: true, label });
+  }
+
+  // Move to any exercise (Previous, Next, or the exercise list).
+  // Logged sets and a running rest timer are kept exactly as they
+  // are; only the step changes, and it saves right away.
+  function goToStep(ns: number) {
+    setStep(ns);
+    setEditingSet(null);
+    persistSession(log, ns, restRunning && restEndsAt
+      ? { endsAt: restEndsAt, left: restLeft, running: true, label: restLabel }
+      : restLeft > 0 || restDone
+        ? { endsAt: null, left: restLeft, running: false, label: restLabel }
+        : null);
+  }
+
+  function clearRest(nextLog: Record<string, LogEntry>, atStep: number) {
+    setRestLeft(0);
+    setRestEndsAt(null);
+    setRestRunning(false);
+    setRestDone(false);
+    setRestLabel('');
+    persistSession(nextLog, atStep, null);
+  }
 
   // Every planned workout, all styles: the player, resume, the split
   // display, and the "Workouts for Phase {phase}" list all look a
@@ -441,10 +535,25 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     setWorkoutDate(todayDayKey());
     setFinisherDone(false);
     setStep(saved ? saved.step : 0);
-    setLog((saved?.log as Record<string, { w: string; s: string; r: string }>) || {});
+    setLog((saved?.log as Record<string, LogEntry>) || {});
+    setDraft({});
+    const sr = saved?.rest || null;
+    if (sr?.running && sr.endsAt && sr.endsAt > Date.now()) {
+      setRestEndsAt(sr.endsAt);
+      setRestLeft(Math.ceil((sr.endsAt - Date.now()) / 1000));
+      setRestRunning(true);
+      setRestDone(false);
+      setRestLabel(sr.label);
+    } else {
+      setRestEndsAt(null);
+      setRestLeft(sr && !sr.running ? sr.left || 0 : 0);
+      setRestRunning(false);
+      setRestDone(!!(sr && !sr.running && sr.left === 0 && sr.label));
+      setRestLabel(sr?.label || '');
+    }
     startedAt.current = Date.now();
     update((d) => {
-      d.sessions = { workoutId: w.id, step: saved ? saved.step : 0, log: saved ? saved.log : {}, startedAt: new Date().toISOString() };
+      d.sessions = { workoutId: w.id, step: saved ? saved.step : 0, log: saved ? saved.log : {}, startedAt: new Date().toISOString(), rest: sr };
     });
   }
 
@@ -548,6 +657,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     setActiveId(null);
     setActiveShortened(false);
     setLog({});
+    setDraft({});
+    setRestLeft(0);
+    setRestRunning(false);
+    setRestEndsAt(null);
+    setRestDone(false);
+    setRestLabel('');
     setWorkoutDate(todayDayKey());
     const xpEarned = earnsXp ? 50 + bonus + prCount * 10 + finisherXp : 0;
     const minuteWord = minutes === 1 ? 'minute' : 'minutes';
@@ -861,6 +976,25 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             </p>
           )}
           <div className="progress-bar"><div style={{ width: `${((step + 1) / active.exercises.length) * 100}%` }} /></div>
+          <details style={{ marginTop: 8 }}>
+            <summary>All exercises in this workout</summary>
+            <p className="small muted">Tap any exercise to jump to it. Logged sets stay saved.</p>
+            <div className="row">
+              {active.exercises.map((e, i) => {
+                const n = setsOf(log[e.id]).length;
+                return (
+                  <button
+                    key={e.id}
+                    className={i === step ? 'primary' : ''}
+                    aria-current={i === step ? 'step' : undefined}
+                    onClick={() => goToStep(i)}
+                  >
+                    {i + 1}. {resolveForDoc(e, doc).exercise.name}{n > 0 ? ` (${n} set${n === 1 ? '' : 's'} logged)` : ''}
+                  </button>
+                );
+              })}
+            </div>
+          </details>
           {resolved.swappedFrom && (
             <p className="notice" style={{ marginTop: 10 }}>
               Swapped in: {ex.name} instead of {resolved.swappedFrom}, {swapBecause(resolved)}. Same sets and reps.
@@ -1062,39 +1196,172 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               </button>
             </div>
           )}
-          <div className="grid2" style={{ marginTop: 10 }}>
-            <div>
-              <label htmlFor={`w-${logKey}`}>Weight (lb)</label>
-              <input id={`w-${logKey}`} inputMode="decimal" value={log[logKey]?.w || ''} onChange={(e) => setLog((p) => ({ ...p, [logKey]: { ...(p[logKey] || { w: '', s: '', r: '' }), w: e.target.value } }))} placeholder={last?.w ? `Last: ${last.w} lb` : 'lb'} />
-            </div>
-            <div>
-              <label htmlFor={`r-${logKey}`}>Reps done</label>
-              <input id={`r-${logKey}`} inputMode="numeric" value={log[logKey]?.r || ''} onChange={(e) => setLog((p) => ({ ...p, [logKey]: { ...(p[logKey] || { w: '', s: '', r: '' }), r: e.target.value } }))} placeholder={ex.reps} />
-            </div>
-          </div>
-          <div className="card" style={{ marginTop: 12 }}>
-            <h3 style={{ textAlign: 'center' }}>Rest timer</h3>
-            <div className="timer">{Math.floor(restLeft / 60)}:{String(restLeft % 60).padStart(2, '0')}</div>
-            <div className="row" style={{ justifyContent: 'center' }}>
-              <button onClick={() => { setRestLeft(ex.restSec); setRestRunning(true); }}>Start ({ex.restSec}s)</button>
-              <button disabled={!restRunning && restLeft === 0} onClick={() => setRestRunning((v) => !v)}>{restRunning ? 'Pause' : 'Resume'}</button>
-              <button onClick={() => setRestLeft((v) => v + 30)}>+30s</button>
-              <button onClick={() => { setRestLeft(0); setRestRunning(false); }}>Skip</button>
-            </div>
-            <p className="small muted" style={{ textAlign: 'center' }}>The timer never blocks the next exercise.</p>
-          </div>
+          {(() => {
+            const doneSets = setsOf(log[logKey]);
+            const nextSet = doneSets.length + 1;
+            const allDone = doneSets.length >= ex.sets;
+            const lastSet = doneSets[doneSets.length - 1];
+            // Prefill: the set just logged, then last time, then the
+            // low end of the planned reps. Weight stays blank for
+            // bodyweight moves with no history.
+            const plannedReps = (String(ex.reps).match(/\d+/) || [''])[0];
+            const prefill: SetEntry = lastSet
+              ? { w: lastSet.w, r: lastSet.r }
+              : { w: last?.w || '', r: last?.r || plannedReps };
+            const cur = draft[logKey] || prefill;
+            const setCur = (patch: Partial<SetEntry>) => setDraft((d) => ({ ...d, [logKey]: { ...cur, ...patch } }));
+            const logSet = () => {
+              if (cur.w) {
+                const wCheck = sanityCheck('weightLb', cur.w);
+                if (!wCheck.ok) { setNotice(`${ex.name}: ${wCheck.reason}`); return; }
+              }
+              if (cur.r) {
+                const rCheck = sanityCheck('reps', cur.r);
+                if (!rCheck.ok) { setNotice(`${ex.name}: ${rCheck.reason}`); return; }
+              }
+              if (!cur.w && !cur.r) {
+                setNotice('Add the weight or the reps first, then tap Log set. Bodyweight moves only need reps.');
+                return;
+              }
+              if (editingSet && editingSet.key === logKey) {
+                const sets = doneSets.map((st, i) => (i === editingSet.index ? { w: cur.w.trim(), r: cur.r.trim() } : st));
+                const nextLog = { ...log, [logKey]: entryFromSets(sets, ex.restSec) };
+                setLog(nextLog);
+                setEditingSet(null);
+                setNotice('');
+                persistSession(nextLog, step, restRunning && restEndsAt
+                  ? { endsAt: restEndsAt, left: restLeft, running: true, label: restLabel }
+                  : restLeft > 0 || restDone
+                    ? { endsAt: null, left: restLeft, running: false, label: restLabel }
+                    : null);
+                toast(`Set ${editingSet.index + 1} updated.`);
+                return;
+              }
+              const sets = [...doneSets, { w: cur.w.trim(), r: cur.r.trim() }];
+              const nextLog = { ...log, [logKey]: entryFromSets(sets, ex.restSec) };
+              setLog(nextLog);
+              setNotice('');
+              if (sets.length < ex.sets) {
+                // Rest starts on its own, right after the set.
+                startRest(ex.restSec, `${ex.name}: set ${sets.length} of ${ex.sets} logged. Rest, then set ${sets.length + 1}.`, nextLog, step);
+                toast(`Set ${sets.length} logged. Rest ${ex.restSec} seconds.`);
+              } else {
+                clearRest(nextLog, step);
+                toast(allDone ? 'Extra set logged.' : `All ${ex.sets} sets logged.`);
+              }
+            };
+            const undoSet = () => {
+              const sets = doneSets.slice(0, -1);
+              const nextLog = { ...log };
+              if (sets.length) nextLog[logKey] = entryFromSets(sets, ex.restSec);
+              else delete nextLog[logKey];
+              setLog(nextLog);
+              clearRest(nextLog, step);
+              toast('Last set removed.');
+            };
+            const restVisible = restRunning || restLeft > 0 || restDone;
+            return (
+              <div style={{ marginTop: 10 }}>
+                <p style={{ margin: '0 0 4px' }}>
+                  <strong>Set {Math.min(nextSet, ex.sets)} of {ex.sets}</strong>
+                  {doneSets.length > 0 && !allDone ? ` · ${doneSets.length} logged` : ''}
+                  {allDone ? ' · All sets logged' : ''}
+                </p>
+                {doneSets.length > 0 && (
+                  <ol className="set-list">
+                    {doneSets.map((st, i) => (
+                      <li key={i}>
+                        Set {i + 1}: {st.w ? `${st.w} lb` : 'Bodyweight'}{st.r ? ` x ${st.r} rep${Number(st.r) === 1 ? '' : 's'}` : ''}{' '}
+                        <button
+                          onClick={() => {
+                            setDraft((d) => ({ ...d, [logKey]: { w: st.w, r: st.r } }));
+                            setEditingSet({ key: logKey, index: i });
+                          }}
+                        >
+                          Edit set {i + 1}
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+                <div className="grid2" style={{ marginTop: 10 }}>
+                  <div>
+                    <label htmlFor={`w-${logKey}`}>Weight (lb)</label>
+                    <input id={`w-${logKey}`} inputMode="decimal" value={cur.w} onChange={(e) => setCur({ w: e.target.value })} placeholder={last?.w ? `Last: ${last.w} lb` : 'lb, blank if bodyweight'} />
+                  </div>
+                  <div>
+                    <label htmlFor={`r-${logKey}`}>Reps done</label>
+                    <input id={`r-${logKey}`} inputMode="numeric" value={cur.r} onChange={(e) => setCur({ r: e.target.value })} placeholder={ex.reps} />
+                  </div>
+                </div>
+                <button className="primary log-set-btn" onClick={logSet}>
+                  {editingSet && editingSet.key === logKey
+                    ? `Save set ${editingSet.index + 1}`
+                    : allDone ? 'Log extra set' : `Log set ${nextSet}`}
+                </button>
+                {editingSet && editingSet.key === logKey && (
+                  <button style={{ marginTop: 8 }} onClick={() => setEditingSet(null)}>Cancel editing</button>
+                )}
+                {doneSets.length > 0 && (
+                  <button style={{ marginTop: 8 }} onClick={undoSet}>Undo last set</button>
+                )}
+                {restVisible && (
+                  <div className={`card rest-card${restDone ? ' done' : ''}`} style={{ marginTop: 12 }}>
+                    <h3 style={{ textAlign: 'center' }}>Rest timer</h3>
+                    {restLabel && <p className="small" style={{ textAlign: 'center', margin: 0 }}>{restLabel}</p>}
+                    {restDone ? (
+                      <p className="rest-done-line" role="status">Rest done. Next set when you are ready.</p>
+                    ) : (
+                      <div className="timer" role="timer" aria-label={`Rest, ${Math.floor(restLeft / 60)} minutes ${restLeft % 60} seconds left`}>{Math.floor(restLeft / 60)}:{String(restLeft % 60).padStart(2, '0')}</div>
+                    )}
+                    <div className="row" style={{ justifyContent: 'center', marginTop: 8 }}>
+                      {!restDone && (
+                        <button onClick={() => {
+                          if (restRunning) {
+                            setRestRunning(false);
+                            setRestEndsAt(null);
+                            persistSession(log, step, { endsAt: null, left: restLeft, running: false, label: restLabel });
+                          } else if (restLeft > 0) {
+                            startRest(restLeft, restLabel, log, step);
+                          }
+                        }}>{restRunning ? 'Pause' : 'Resume'}</button>
+                      )}
+                      <button onClick={() => {
+                        if (restRunning && restEndsAt) {
+                          const endsAt = restEndsAt + 30000;
+                          setRestEndsAt(endsAt);
+                          setRestLeft((v) => v + 30);
+                          persistSession(log, step, { endsAt, left: restLeft + 30, running: true, label: restLabel });
+                        } else {
+                          setRestDone(false);
+                          startRest(restLeft + 30, restLabel || 'Rest a little longer.', log, step);
+                        }
+                      }}>Add 30 seconds</button>
+                      {!restDone && (
+                        <button onClick={() => {
+                          setRestLeft(0);
+                          setRestRunning(false);
+                          setRestEndsAt(null);
+                          setRestDone(true);
+                          persistSession(log, step, { endsAt: null, left: 0, running: false, label: restLabel });
+                        }}>Skip rest</button>
+                      )}
+                    </div>
+                    <p className="small muted" style={{ textAlign: 'center' }}>The timer never blocks the next set or exercise.</p>
+                  </div>
+                )}
+                {!restVisible && !allDone && (
+                  <p className="small muted" style={{ marginTop: 8 }}>Tap Log set after each set. Your {ex.restSec} second rest timer starts on its own.</p>
+                )}
+              </div>
+            );
+          })()}
           <div className="row" style={{ marginTop: 12 }}>
+            <button disabled={step === 0} onClick={() => goToStep(step - 1)}>
+              Previous exercise
+            </button>
             {!isLast && (
-              <button
-                className="primary"
-                onClick={() => {
-                  const ns = step + 1;
-                  setStep(ns);
-                  setRestLeft(0);
-                  setRestRunning(false);
-                  update((d) => { if (d.sessions) d.sessions.step = ns; });
-                }}
-              >
+              <button className="primary" onClick={() => goToStep(step + 1)}>
                 Next exercise
               </button>
             )}
@@ -1148,7 +1415,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             )}
             <button
               onClick={() => {
-                update((d) => { if (d.sessions) { d.sessions.step = step; d.sessions.log = log as never; } });
+                persistSession(log, step, restRunning && restEndsAt
+                  ? { endsAt: restEndsAt, left: restLeft, running: true, label: restLabel }
+                  : restLeft > 0 || restDone
+                    ? { endsAt: null, left: restLeft, running: false, label: restLabel }
+                    : null);
                 setActiveId(null);
                 setActiveShortened(false);
               }}
