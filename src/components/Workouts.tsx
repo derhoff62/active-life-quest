@@ -929,8 +929,36 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const warmupFirst = active.exercises.find((e) => MAIN_LIFT_IDS.includes(e.id)) || active.exercises[0];
     const warmupFirstName = resolveForDoc(warmupFirst, doc).exercise.name;
     const isLast = step >= active.exercises.length - 1;
+    // Sticky session header (Derek, Dec 19, 2026): the exercise title
+    // moved out of the exercise card into a bar that stays at the top
+    // while scrolling and logging, with the set count and the rest
+    // countdown beside it, so none of the three is ever off screen
+    // mid-workout. The card below keeps sets and reps first, then the
+    // demo, as before.
+    const headerDoneSets = setsOf(log[logKey]).length;
+    const headerAllDone = headerDoneSets >= ex.sets;
+    const headerSetLine = editingSet && editingSet.key === logKey
+      ? `Editing set ${editingSet.index + 1} of ${ex.sets}`
+      : headerAllDone
+        ? `All ${ex.sets} sets logged`
+        : `Set ${headerDoneSets + 1} of ${ex.sets}${headerDoneSets > 0 ? ` · ${headerDoneSets} logged` : ''}`;
+    const headerRestLine = restDone
+      ? 'Rest done'
+      : restRunning || restLeft > 0
+        ? `Rest ${Math.floor(restLeft / 60)}:${String(restLeft % 60).padStart(2, '0')}${restRunning ? '' : ' paused'}`
+        : null;
     return (
       <div>
+        <div className="session-sticky-header">
+          <p className="session-sticky-eyebrow">Exercise {step + 1} of {active.exercises.length}</p>
+          <h2 className="session-sticky-title">{ex.name}</h2>
+          <div className="session-sticky-meta">
+            <span className="session-sticky-set">{headerSetLine}</span>
+            {headerRestLine && (
+              <span className={`session-sticky-rest${restDone ? ' done' : ''}`} aria-hidden="true">{headerRestLine}</span>
+            )}
+          </div>
+        </div>
         <div className="card">
           <h2>{active.title}</h2>
           <p className="muted small">
@@ -1050,9 +1078,8 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             )}
           </div>
         )}
-        <div className="card">
-          <h3>{ex.name}</h3>
-          <p>{activeIsTrack ? trackRepRangeLabel(ex, active.phase) : repRangeLabel(ex, active.phase)}{ex.tempo ? ` · Tempo ${ex.tempo}` : ''} · Rest {ex.restSec}s</p>
+        <div className="card exercise-card">
+          <p className="exercise-prescription">{activeIsTrack ? trackRepRangeLabel(ex, active.phase) : repRangeLabel(ex, active.phase)}{ex.tempo ? ` · Tempo ${ex.tempo}` : ''} · Rest {ex.restSec}s</p>
           {ex.tempo && step === active.exercises.findIndex((e) => e.tempo) && (
             <p className="small muted">{JARGON_GLOSSES.tempo}</p>
           )}

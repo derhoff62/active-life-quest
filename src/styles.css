@@ -282,6 +282,54 @@ button.log-set-btn { width: 100%; min-height: 64px; font-size: 1.15rem; margin-t
 .rest-card { margin-top: 12px; }
 .rest-card.done { border: 2px solid var(--green); background: #eef8f0; }
 .rest-done-line { text-align: center; font-weight: 800; color: var(--green); font-size: 1.1rem; margin: 0; }
+/* Sticky session header (Derek, Dec 19, 2026): the exercise title
+   moved here from the exercise card, large white on navy so it reads
+   at arm's length mid-set, and the bar sticks to the top of the
+   session view while scrolling and logging. Set count and rest
+   countdown ride in the same bar. It sits below the toast (60) and
+   the bottom nav (20) in stacking, and the app column's bottom
+   padding already clears the nav, so the two never overlap. Sizes
+   are rem-based, so Large text grows the whole bar. No animation,
+   so reduced motion needs nothing extra. */
+.session-sticky-header {
+  position: sticky; top: calc(env(safe-area-inset-top)); z-index: 15;
+  background: linear-gradient(135deg, var(--navy), var(--blue));
+  color: #fff; border-radius: var(--radius);
+  border: 2px solid var(--gold);
+  box-shadow: 0 6px 20px rgba(18, 69, 113, 0.35);
+  padding: 10px 14px 12px; margin: 12px 0;
+}
+.session-sticky-eyebrow {
+  margin: 0; font-size: 0.8rem; font-weight: 700;
+  letter-spacing: 0.06em; text-transform: uppercase; color: var(--gold-soft);
+}
+.session-sticky-title {
+  margin: 2px 0 8px; color: #fff; font-size: 1.5rem; line-height: 1.15;
+  overflow-wrap: break-word;
+}
+.session-sticky-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.session-sticky-set {
+  background: var(--gold); color: #231a00; font-weight: 800;
+  border-radius: 999px; padding: 3px 12px; font-size: 1rem; line-height: 1.4;
+}
+.session-sticky-rest {
+  border: 2px solid #fff; color: #fff; font-weight: 800;
+  border-radius: 999px; padding: 2px 12px; font-size: 1.05rem; line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+.session-sticky-rest.done { background: var(--green); border-color: var(--green); }
+/* Sets and reps line at the top of the exercise card, where the title
+   used to be: bigger and navy, demo still first under it. */
+.exercise-prescription { font-size: 1.1rem; font-weight: 700; color: var(--navy); }
+/* Keep focused logging controls clear of the sticky header when the
+   browser scrolls them into view. */
+.exercise-card input, .exercise-card button, .exercise-card summary {
+  scroll-margin-top: calc(150px + env(safe-area-inset-top));
+}
+html.large-text .exercise-card input, html.large-text .exercise-card button,
+html.large-text .exercise-card summary {
+  scroll-margin-top: calc(170px + env(safe-area-inset-top));
+}
 .progress-bar { height: 10px; background: var(--blue-light); border-radius: 999px; overflow: hidden; }
 .progress-bar > div { height: 100%; background: linear-gradient(90deg, var(--blue), var(--gold)); }
 /* Summary rows are tap targets like buttons (Dec 18, 2026 audit
