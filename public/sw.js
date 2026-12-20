@@ -16,7 +16,7 @@
 //   stale-while-revalidate. Hashed file names mean a cached asset
 //   can never be the wrong version of a new deploy's asset.
 // - Everything else, and anything under /api/: straight to network.
-const CACHE = 'al-quest-shell-v1';
+const CACHE = 'al-quest-shell-v2';
 const SHELL = ['/', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (event) => {
