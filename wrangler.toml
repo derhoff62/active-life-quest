@@ -69,3 +69,18 @@ run_worker_first = true
 #   BETA_CODE          Beta code, e.g. ACTIVEBETA
 #   BETA_USES          Beta code max uses, e.g. 25
 #   BETA_EXPIRES       Beta code expiry date, e.g. 2027-02-19
+#   VAPID_PUBLIC_KEY   Web Push public key (plain variable, safe to show)
+#   VAPID_PRIVATE_KEY  Web Push private key (SECRET, never in source)
+#   VAPID_SUBJECT      mailto: address for push services
+#                      Generate the pair once with:
+#                      node scripts/generate-vapid.mjs
+#                      Full steps in NOTIFICATIONS.md. Until these
+#                      are set, notifications stay off plainly and
+#                      in-app reminder cards keep working.
+
+# Timed phone reminders (workout, check-in, streak) check every
+# 15 minutes and send at most one of each per client per day.
+# Cron triggers are included on the Cloudflare free plan. This
+# Worker-only feature does not run on the Pages fallback.
+[triggers]
+crons = ["*/15 * * * *"]

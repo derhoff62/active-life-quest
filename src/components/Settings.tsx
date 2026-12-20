@@ -3,6 +3,16 @@ import type { Ctx } from '../App';
 import Faq from './Faq';
 import Switch from './Switch';
 import * as api from '../lib/api';
+import {
+  deviceTimeZone,
+  isInstalledApp,
+  isIosDevice,
+  pushDeviceState,
+  sendTestPush,
+  turnOffPushOnThisDevice,
+  turnOnPushOnThisDevice,
+  type PushDeviceState,
+} from '../lib/push';
 
 const DEREK_EMAIL = 'activelifepersonal@gmail.com';
 
@@ -116,6 +126,47 @@ export default function Settings(props: SettingsProps) {
   const [pwBusy, setPwBusy] = useState(false);
   const [pwMsg, setPwMsg] = useState('');
   const [pwError, setPwError] = useState('');
+  // Phone notifications (Dec 20, 2026). State is per device: this
+  // phone can be on while a tablet is off. The per-kind toggles
+  // and quiet hours below save to the account and apply to every
+  // subscribed device. No spam defaults: at most one workout, one
+  // check-in, and one streak reminder a day, only at the times
+  // picked above, never in quiet hours.
+  const [pushState, setPushState] = useState<PushDeviceState | 'checking'>('checking');
+  const [pushConfigured, setPushConfigured] = useState<boolean | null>(null);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushMsg, setPushMsg] = useState('');
+  const [pushError, setPushError] = useState('');
+  useEffect(() => {
+    let alive = true;
+    void pushDeviceState().then((s) => { if (alive) setPushState(s); });
+    void api.fetchPushConfig()
+      .then((cfg) => { if (alive) setPushConfigured(cfg.configured); })
+      .catch(() => { if (alive) setPushConfigured(null); });
+    return () => { alive = false; };
+  }, []);
+  const runPushAction = async (action: () => Promise<{ ok: boolean; message: string; state: PushDeviceState }>) => {
+    if (pushBusy) return;
+    setPushBusy(true);
+    setPushMsg('');
+    setPushError('');
+    try {
+      const result = await action();
+      setPushState(result.state);
+      if (result.ok) {
+        setPushMsg(result.message);
+        // Save this device's timezone with the account so timed
+        // reminders and quiet hours follow the client's clock.
+        const tz = deviceTimeZone();
+        if (tz && tz !== doc.timeZone) update((d) => { d.timeZone = tz; });
+      } else {
+        setPushError(result.message);
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
   const changePassword = async () => {
     if (pwBusy) return;
     setPwMsg('');
@@ -230,7 +281,7 @@ export default function Settings(props: SettingsProps) {
       <div className="card">
         <h3>Reminders</h3>
         <h4>Reminder times in the app</h4>
-        <p className="small muted">Pick when you want a reminder card on Today, or turn a reminder off. Times save as you pick them. In-app reminders only, no phone notifications yet, so the card shows when you open the app after that time.</p>
+        <p className="small muted">Pick when you want a reminder card on Today, or turn a reminder off. Times save as you pick them. The card shows when you open the app after that time. If you turn phone notifications on below, these same times are when your phone buzzes.</p>
         <div className="grid2">
           {([
             ['workout', 'Workout reminder', '07:30'],
@@ -290,6 +341,150 @@ export default function Settings(props: SettingsProps) {
         {!emailLooksValid && doc.reminderEmailOk !== true && <p className="small muted">Add a complete email above to turn email reminders on.</p>}
         {!phoneLooksValid && doc.reminderTextOk !== true && <p className="small muted">{reminderPhone.trim() ? 'That phone number does not look complete yet. It should look like 360-555-0123. Finish it above to turn text reminders on.' : 'Add a phone number above to turn text reminders on.'}</p>}
         <p className="small muted">No email or text reminders are sent yet, so nothing will arrive by email or text for now. Derek will turn them on later. The reminder times above still put a card on Today. Your email and phone here are only for reminders, never shared.</p>
+      </div>
+
+      <div className="card">
+        <h3>Phone notifications</h3>
+        <p className="small muted">
+          Optional. At most one workout, one check-in, and one streak reminder a day, at the times you picked above, never during quiet hours. Derek replies and assessment approvals can also buzz you. Turn any kind off below, or turn this device off with one tap. Reminder cards on Today work either way.
+        </p>
+        {pushConfigured === false && (
+          <p className="small">Phone notifications are not set up yet, so there is nothing to turn on right now. Derek will say when this is ready. Reminder cards on Today still work.</p>
+        )}
+        {pushState === 'checking' && <p className="small muted">Checking this device...</p>}
+        {pushState === 'ios-not-installed' && (
+          <>
+            <p><strong>On iPhone and iPad, notifications only work in the installed app.</strong> In a Safari tab they cannot work at all. To install:</p>
+            <ol className="small" style={{ margin: '4px 0 8px', paddingLeft: 22 }}>
+              <li>Tap the Share button at the bottom of Safari.</li>
+              <li>Tap <strong>Add to Home Screen</strong>, then Add.</li>
+              <li>Open Quest from the new Home Screen icon.</li>
+              <li>Come back here in Settings and tap Turn on notifications.</li>
+            </ol>
+            <p className="small muted">You need iOS 16.4 or newer. Check under your phone Settings, General, Software Update.</p>
+          </>
+        )}
+        {pushState === 'unsupported' && (
+          <p className="small">This browser cannot do phone notifications. Reminder cards on Today still work. Try the installed app, or Chrome, Edge, or Firefox.</p>
+        )}
+        {pushState === 'denied' && (
+          <>
+            <p><strong>Notifications are blocked for Quest on this device.</strong> The browser will not ask again, so the Turn on button cannot fix it. To unblock:</p>
+            {isIosDevice() ? (
+              <ol className="small" style={{ margin: '4px 0 8px', paddingLeft: 22 }}>
+                <li>Open your phone <strong>Settings</strong> app.</li>
+                <li>Tap <strong>Notifications</strong>, then <strong>Quest</strong>.</li>
+                <li>Turn on <strong>Allow Notifications</strong>.</li>
+                <li>Come back here and tap Turn on notifications.</li>
+              </ol>
+            ) : (
+              <ol className="small" style={{ margin: '4px 0 8px', paddingLeft: 22 }}>
+                <li>Tap the lock or tune icon next to the web address.</li>
+                <li>Find <strong>Notifications</strong> and set it to <strong>Allow</strong>.</li>
+                <li>Reload Quest, come back here, and tap Turn on notifications.</li>
+              </ol>
+            )}
+          </>
+        )}
+        {pushState === 'subscribed' && (
+          <p className="ok" role="status">Notifications are on for this device{isInstalledApp() ? ' (installed app)' : ''}. Other devices have their own switch.</p>
+        )}
+        <div className="row" style={{ marginTop: 8 }}>
+          {pushState !== 'subscribed' && pushState !== 'checking' && (
+            <button
+              type="button"
+              className="primary"
+              style={{ minHeight: 48 }}
+              disabled={pushBusy || pushConfigured === false}
+              onClick={() => void runPushAction(turnOnPushOnThisDevice)}
+            >
+              {pushBusy ? 'Working...' : 'Turn on notifications'}
+            </button>
+          )}
+          {pushState === 'subscribed' && (
+            <>
+              <button
+                type="button"
+                className="primary"
+                style={{ minHeight: 48 }}
+                disabled={pushBusy}
+                onClick={() => void runPushAction(sendTestPush)}
+              >
+                {pushBusy ? 'Sending...' : 'Send a test notification'}
+              </button>
+              <button
+                type="button"
+                style={{ minHeight: 48 }}
+                disabled={pushBusy}
+                onClick={() => void runPushAction(turnOffPushOnThisDevice)}
+              >
+                Turn off on this device
+              </button>
+            </>
+          )}
+        </div>
+        {pushMsg && <p className="ok" role="status">{pushMsg}</p>}
+        {pushError && <p className="error" role="alert">{pushError}</p>}
+
+        <h4>What may buzz you</h4>
+        <p className="small muted">These save to your account and apply to every device you turned on. Off means off everywhere.</p>
+        {([
+          ['workout', 'Workout reminder', 'At your workout time above, only on a training day you have not trained yet.'],
+          ['checkin', 'Check-in reminder', 'At your check-in time above, only if you have not checked in.'],
+          ['streak', 'Streak reminder', 'At your streak time above, only if nothing is logged yet that day.'],
+          ['message', 'Derek replies', 'When Derek sends you a message in the thread.'],
+          ['assessment', 'Assessment reviewed', 'When Derek approves or reviews your assessment.'],
+        ] as const).map(([key, label, helper]) => (
+          <div className="switch-row" key={key}>
+            <span>
+              <strong>{label}</strong>
+              <span className="switch-helper">{helper}</span>
+            </span>
+            <Switch
+              checked={doc.notificationPrefs[key]}
+              onChange={() => {
+                const turningOn = !doc.notificationPrefs[key];
+                const tz = deviceTimeZone();
+                update((d) => {
+                  d.notificationPrefs[key] = turningOn;
+                  if (tz) d.timeZone = tz;
+                });
+                toast(turningOn ? `${label} notifications on.` : `${label} notifications off.`);
+              }}
+              label={`${label} notifications on or off`}
+              hint={`Tap to turn ${label.toLowerCase()} notifications on or off`}
+            />
+          </div>
+        ))}
+
+        <h4>Quiet hours</h4>
+        <p className="small muted">
+          Timed reminders never buzz during quiet hours{doc.timeZone ? ` (${doc.timeZone} time)` : ' (your phone time, saved when you change a switch above)'}. A direct reply from Derek or an assessment approval can still come through, because those are answers you are waiting for. Set both times the same to clear quiet hours.
+        </p>
+        <div className="grid2">
+          {([
+            ['start', 'Quiet from'],
+            ['end', 'Quiet until'],
+          ] as const).map(([key, label]) => (
+            <div key={key}>
+              <label htmlFor={`quiet-${key}`}>{label}</label>
+              <input
+                id={`quiet-${key}`}
+                type="time"
+                value={doc.quietHours[key]}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (!/^\d{2}:\d{2}$/.test(v)) return;
+                  const tz = deviceTimeZone();
+                  update((d) => {
+                    d.quietHours[key] = v;
+                    if (tz) d.timeZone = tz;
+                  });
+                }}
+              />
+            </div>
+          ))}
+        </div>
       </div>
 
       <div className="card">

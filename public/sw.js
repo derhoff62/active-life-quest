@@ -1,4 +1,5 @@
-// Minimal offline shell (dummy-proof round 4; v3 Dec 20, 2026).
+// Minimal offline shell (dummy-proof round 4; v4 Dec 20, 2026,
+// with phone notification handlers at the bottom).
 //
 // Honest scope: after the app has loaded once with a connection,
 // reopening it offline shows the app shell and the last loaded
@@ -30,7 +31,7 @@
 //   stale-while-revalidate. Hashed file names mean a cached asset
 //   can never be the wrong version of a new deploy's asset.
 // - Everything else, and anything under /api/: straight to network.
-const CACHE = 'al-quest-shell-v3';
+const CACHE = 'al-quest-shell-v4';
 const SHELL = ['/', '/manifest.webmanifest', '/icon.svg'];
 
 async function precache() {
@@ -113,5 +114,91 @@ self.addEventListener('fetch', (event) => {
         .catch(() => cached);
       return cached || network;
     }),
+  );
+});
+
+// ---------- phone notifications (Web Push, Dec 20, 2026) ----------
+// The server sends a small JSON payload: title, body, url (hash
+// route), tag. Anything unreadable still shows a plain Quest
+// notification, because a silent push can get the subscription
+// revoked by the browser. Tapping opens the right screen,
+// focusing the app if it is already open.
+
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = {};
+  }
+  const title = typeof data.title === 'string' && data.title
+    ? data.title
+    : 'Active Life Quest';
+  const options = {
+    body: typeof data.body === 'string' && data.body
+      ? data.body
+      : 'Open Quest to see your next step.',
+    icon: '/icon.svg',
+    badge: '/icon.svg',
+    tag: typeof data.tag === 'string' && data.tag ? data.tag : 'alq',
+    data: {
+      url: typeof data.url === 'string' && data.url.startsWith('/#/')
+        ? data.url
+        : '/#/today',
+    },
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || '/#/today';
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((clients) => {
+        for (const client of clients) {
+          if ('focus' in client) {
+            if ('navigate' in client) client.navigate(url).catch(() => {});
+            return client.focus();
+          }
+        }
+        return self.clients.openWindow(url);
+      }),
+  );
+});
+
+// Browsers can rotate a subscription. Re-subscribe with the same
+// server key and save the new endpoint to the account, so
+// notifications keep working without the client doing anything.
+// Best effort: if the client is signed out, the next visit to
+// Settings shows the device as ready to turn on again.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const res = await fetch('/api/push/config', { credentials: 'same-origin' });
+        if (!res.ok) return;
+        const config = await res.json();
+        if (!config.configured || !config.publicKey) return;
+        const clean = config.publicKey.replace(/-/g, '+').replace(/_/g, '/');
+        const padded = clean + '='.repeat((4 - (clean.length % 4)) % 4);
+        const binary = atob(padded);
+        const key = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) key[i] = binary.charCodeAt(i);
+        const sub = await self.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: key,
+        });
+        await fetch('/api/push/subscribe', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ subscription: sub.toJSON() }),
+        });
+      } catch {
+        /* Settings will offer Turn on again */
+      }
+    })(),
   );
 });

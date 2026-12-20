@@ -126,6 +126,23 @@ export default function AvatarBars({ doc }: { doc: ProfileDoc }) {
         fill="linear-gradient(90deg, #2f6fd0, #c9a227)"
         ariaLabel={`Level ${b.level}. ${b.xpIntoLevel} of ${b.xpForNext} XP to Level ${b.level + 1}. XP means experience points, earned for showing up.`}
       />
+      {/* Plain explainer in the same card as the bars (Derek,
+          Dec 20, 2026): what HP and mana do, and how mana comes
+          back. Collapsed so the card stays short on every tab. */}
+      <details style={{ marginTop: 10 }}>
+        <summary style={{ cursor: 'pointer', minHeight: 48, display: 'flex', alignItems: 'center', fontWeight: 600 }}>
+          What health and mana mean
+        </summary>
+        <p className="small" style={{ margin: '4px 0 6px', overflowWrap: 'anywhere' }}>
+          <strong>Health (HP)</strong> is how recovered you are. It comes from your last check-in: sleep, energy, and soreness. It sets how hard today&apos;s workout should be. Low HP means a lighter day or rest. It never takes XP, mana, gear, or progress away. Sleep, rest, and an easy walk are how it comes back. Check in each day so the bar stays current.
+        </p>
+        <p className="small" style={{ margin: '0 0 6px', overflowWrap: 'anywhere' }}>
+          <strong>Mana</strong> casts your equipped spells in boss combat, on the Journey tab. Each cast spends mana and 1 earned attack. Bigger spells cost more mana, and the biggest ones rest 1 or 2 full days after you cast them. Small spells need no rest, so a low-mana day still has a cast.
+        </p>
+        <p className="small" style={{ margin: 0, overflowWrap: 'anywhere' }}>
+          Mana refills to {b.manaCap} each day, and {b.manaCap} is the most you can hold. To earn more the same day, do the daily things: check in, finish a workout, log cardio, log sleep, log steps, hold a balance, do the daily quest, drink water, stretch, log a rest day, or log protein at a meal. Each one adds mana once a day, up to the cap. Equip spells in Gear, under Customize guardian.
+        </p>
+      </details>
     </div>
   );
 }

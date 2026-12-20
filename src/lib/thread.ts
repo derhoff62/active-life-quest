@@ -162,10 +162,11 @@ export const COACH_QUICK_REPLIES = [
 
 /** Guardrail copy, one wording everywhere the thread appears.
  * Messaging is for the weekly check-in, not unlimited live chat,
- * and there are no push alerts on the free path: the thread only
+ * Phone notifications are optional and off until the client
+ * turns them on in Settings; without them the thread only
  * updates when the app is opened. */
 export const THREAD_GUARDRAIL_CLIENT =
-  'This works like a text thread, but it is not live chat. Send questions here for your weekly check-in. Derek replies within one business day. There are no push alerts, so check back here for his reply.';
+  'This works like a text thread, but it is not live chat. Send questions here for your weekly check-in. Derek replies within one business day. If you turned phone notifications on in Settings, your phone can buzz when Derek replies. If not, check back here for his reply.';
 
 export const THREAD_GUARDRAIL_COACH =
-  'One thread per client. Clients are told this is for their weekly check-in, you reply within one business day, and there are no push alerts either way. Opening a client marks their messages seen.';
+  'One thread per client. Clients are told this is for their weekly check-in, you reply within one business day, and phone notifications only buzz clients who turned them on in Settings. Opening a client marks their messages seen.';

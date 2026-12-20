@@ -662,3 +662,28 @@ export async function coachResetToken(userId: string) {
     body: JSON.stringify({ userId }),
   });
 }
+
+// Phone notifications (Web Push, Dec 20, 2026). Config is safe to
+// read signed out: it only says whether Derek finished setup and
+// carries the public key browsers need to subscribe.
+export async function fetchPushConfig() {
+  return req<{ configured: boolean; publicKey: string }>('/api/push/config');
+}
+export async function pushSubscribe(subscription: PushSubscriptionJSON) {
+  return req<{ ok: boolean }>('/api/push/subscribe', {
+    method: 'POST',
+    body: JSON.stringify({ subscription }),
+  });
+}
+export async function pushUnsubscribe(endpoint: string) {
+  return req<{ ok: boolean }>('/api/push/unsubscribe', {
+    method: 'POST',
+    body: JSON.stringify({ endpoint }),
+  });
+}
+export async function pushTest() {
+  return req<{ ok: boolean; sent: number }>('/api/push/test', {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}

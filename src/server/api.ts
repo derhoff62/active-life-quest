@@ -3,6 +3,16 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { neon } from "@neondatabase/serverless";
+import {
+  deleteSubscription,
+  pushConfigured,
+  saveSubscription,
+  sendPushToUser,
+  validSubscription,
+  vapidPublicKey,
+  type PushKind,
+  type PushPayload,
+} from "./push";
 
 // Shared Hono API for Active Life Quest.
 // Used by BOTH entry points, so auth / profile / beta / coach logic lives
@@ -46,6 +56,16 @@ export type Env = {
   // To re-enable videos, create the bucket first, then uncomment the
   // [[r2_buckets]] block in wrangler.toml and redeploy.
   VIDEOS?: R2Bucket;
+  // Web Push (Dec 20, 2026), free only. Generate once with
+  // scripts/generate-vapid.mjs (see NOTIFICATIONS.md), then set:
+  //   VAPID_PUBLIC_KEY   plain variable (safe to show clients)
+  //   VAPID_PRIVATE_KEY  secret, never in source or client code
+  //   VAPID_SUBJECT      mailto: address for push services
+  // Until all are set, notifications report "not set up yet" and
+  // the app keeps working with in-app reminder cards only.
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
 };
 
 type Sql = ReturnType<typeof neon>;
@@ -1364,6 +1384,94 @@ app.get("/api/health", async (c) => {
 // Upload availability, so the client can hide upload invites instead
 // of offering a picker that will fail. Boolean only, no secrets.
 app.get("/api/uploads/status", (c) => c.json({ available: !!c.env.VIDEOS }));
+
+// ---------- phone notifications (Web Push, free) ----------
+// Logic lives in src/server/push.ts. These routes only handle
+// sign-in, validation, and plain answers. When Derek has not set
+// the VAPID keys yet, config says so and subscribe/test refuse
+// plainly instead of pretending a notification will arrive.
+
+/** Fire-and-forget push after a Coach action. A push failure must
+ * never fail the reply or approval itself, so this never throws. */
+function notifyClient(
+  c: AppContext,
+  db: Sql,
+  userId: string,
+  kind: PushKind,
+  payload: PushPayload,
+): void {
+  const job = sendPushToUser(db, c.env, userId, kind, payload).catch((e) =>
+    console.error("notifyClient failed", e),
+  );
+  try {
+    c.executionCtx.waitUntil(job);
+  } catch {
+    void job;
+  }
+}
+
+app.get("/api/push/config", (c) =>
+  c.json({
+    configured: pushConfigured(c.env),
+    publicKey: vapidPublicKey(c.env),
+  }),
+);
+
+app.post("/api/push/subscribe", async (c) => {
+  const db = getDb(c);
+  if (!db) return dbMissing(c);
+  const user = await requireSession(c, db);
+  if (!user) return sessionExpired(c);
+  if (!pushConfigured(c.env)) {
+    return apiError(c, 503, "PUSH_NOT_CONFIGURED", "Phone notifications are not set up yet, so nothing was turned on. Reminder cards on Today still work.");
+  }
+  const body = await readJson(c);
+  const sub = validSubscription(body?.subscription);
+  if (!sub) {
+    return apiError(c, 400, "PUSH_BAD_SUBSCRIPTION", "That notification sign-up did not look right, so nothing was turned on. Try again from Settings.");
+  }
+  await saveSubscription(db, user.id, sub);
+  return c.json({ ok: true });
+});
+
+app.post("/api/push/unsubscribe", async (c) => {
+  const db = getDb(c);
+  if (!db) return dbMissing(c);
+  const user = await requireSession(c, db);
+  if (!user) return sessionExpired(c);
+  const body = await readJson(c);
+  const endpoint = typeof body?.endpoint === "string" ? body.endpoint.trim() : "";
+  if (!endpoint) {
+    return apiError(c, 400, "PUSH_NO_ENDPOINT", "No device was named, so nothing changed.");
+  }
+  await deleteSubscription(db, user.id, endpoint);
+  return c.json({ ok: true });
+});
+
+app.post("/api/push/test", async (c) => {
+  const db = getDb(c);
+  if (!db) return dbMissing(c);
+  const user = await requireSession(c, db);
+  if (!user) return sessionExpired(c);
+  if (!pushConfigured(c.env)) {
+    return apiError(c, 503, "PUSH_NOT_CONFIGURED", "Phone notifications are not set up yet, so no test was sent.");
+  }
+  // Test sends are capped so the button cannot become a buzzer.
+  const key = await rateKey("push-test", user.id);
+  const locked = await rateLockRemaining(db, key);
+  if (locked > 0) return rateLimited(c, locked, "the test notification");
+  await recordRateFailure(db, key, { limit: 3, windowSeconds: 3600, lockSeconds: 3600 });
+  const result = await sendPushToUser(db, c.env, user.id, "test", {
+    title: "Active Life Quest",
+    body: "Test notification. Phone notifications are working on this device.",
+    url: "/#/today",
+    tag: "alq-test",
+  });
+  if (result.sent === 0) {
+    return apiError(c, 503, "PUSH_NO_DEVICE", "No device is signed up for notifications on this account yet, so no test was sent. Turn notifications on first, then test again.");
+  }
+  return c.json({ ok: true, sent: result.sent });
+});
 
 // ---------- auth ----------
 
@@ -3594,6 +3702,19 @@ app.post("/api/coach/assessment", async (c) => {
     doc.weekAnchorWeek = startingPhase >= 4 ? 13 : startingPhase === 3 ? 9 : startingPhase === 2 ? 5 : 1;
   }
   await saveProfileDoc(db, userId, doc);
+  notifyClient(c, db, userId, "assessment", approved
+    ? {
+        title: "Active Life Quest",
+        body: "Derek approved your assessment. Your plan is ready on Train.",
+        url: "/#/train",
+        tag: "alq-assessment",
+      }
+    : {
+        title: "Active Life Quest",
+        body: "Derek reviewed your assessment. Open the app to see the next step.",
+        url: "/#/train",
+        tag: "alq-assessment",
+      });
   return c.json({ ok: true, approved });
 });
 
@@ -3722,6 +3843,12 @@ app.post("/api/coach/reply", async (c) => {
   messages[index] = message;
   doc.messages = messages;
   await saveProfileDoc(db, userId, doc);
+  notifyClient(c, db, userId, "message", {
+    title: "Active Life Quest",
+    body: "Derek replied to your message.",
+    url: "/#/today",
+    tag: "alq-message",
+  });
   return c.json({ ok: true });
 });
 
@@ -3754,6 +3881,12 @@ app.post("/api/coach/nudge", async (c) => {
   });
   doc.nudges = nudges;
   await saveProfileDoc(db, userId, doc);
+  notifyClient(c, db, userId, "message", {
+    title: "Active Life Quest",
+    body: "Derek sent you a message.",
+    url: "/#/today",
+    tag: "alq-message",
+  });
   return c.json({ ok: true });
 });
 
@@ -3799,6 +3932,12 @@ app.post("/api/coach/message", async (c) => {
   });
   doc.messages = messages;
   await saveProfileDoc(db, userId, doc);
+  notifyClient(c, db, userId, "message", {
+    title: "Active Life Quest",
+    body: "Derek sent you a message.",
+    url: "/#/today",
+    tag: "alq-message",
+  });
   return c.json({ ok: true });
 });
 

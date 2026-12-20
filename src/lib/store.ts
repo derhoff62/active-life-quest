@@ -330,6 +330,23 @@ export interface ProfileDoc {
   // reminder is off (dummy-proof round 4: times could be changed
   // but never turned off, so a card always showed).
   reminderTimes: { workout: string; checkin: string; streak: string };
+  // Phone notifications (Dec 20, 2026): which kinds may buzz this
+  // client. Only matters after they turn notifications on in
+  // Settings and subscribe a device; an explicit off always wins.
+  // Quiet hours hold back timed reminders (workout, check-in,
+  // streak). A direct reply from Derek or an assessment approval
+  // still sends. timeZone is the client's own zone, saved when
+  // they touch notification settings, so timed reminders and
+  // quiet hours follow their clock, not the server's.
+  notificationPrefs: {
+    workout: boolean;
+    checkin: boolean;
+    streak: boolean;
+    message: boolean;
+    assessment: boolean;
+  };
+  quietHours: { start: string; end: string };
+  timeZone: string;
   reminderPhone: string;
   reminderEmail: string;
   reminderEmailOk: boolean;
@@ -467,6 +484,9 @@ export function defaultProfile(email = '', displayName = ''): ProfileDoc {
     calorieCalcEnabled: false,
     largeText: false,
     reminderTimes: { workout: '07:30', checkin: '20:00', streak: '18:00' },
+    notificationPrefs: { workout: true, checkin: true, streak: true, message: true, assessment: true },
+    quietHours: { start: '21:00', end: '07:00' },
+    timeZone: '',
     reminderPhone: '',
     reminderEmail: '',
     reminderEmailOk: false,
@@ -613,6 +633,33 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
   // client turned them on. Old profiles have neither flag.
   if (typeof out.reminderEmailOk !== 'boolean') out.reminderEmailOk = false;
   if (typeof out.reminderTextOk !== 'boolean') out.reminderTextOk = false;
+  // Phone notification prefs: only an explicit false turns a kind
+  // off, so old profiles and corrupt values cannot silently mute
+  // or unmute anything. Quiet hours must be real HH:MM times or
+  // they fall back to 9pm to 7am. Timezone must be a string the
+  // server can hand to Intl; anything else clears to the fallback.
+  const rawPrefs = (r.notificationPrefs && typeof r.notificationPrefs === 'object'
+    ? r.notificationPrefs
+    : {}) as Record<string, unknown>;
+  out.notificationPrefs = {
+    workout: rawPrefs.workout !== false,
+    checkin: rawPrefs.checkin !== false,
+    streak: rawPrefs.streak !== false,
+    message: rawPrefs.message !== false,
+    assessment: rawPrefs.assessment !== false,
+  };
+  const rawQuiet = (r.quietHours && typeof r.quietHours === 'object'
+    ? r.quietHours
+    : {}) as Record<string, unknown>;
+  const validTime = (v: unknown, fallback: string) =>
+    typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : fallback;
+  out.quietHours = {
+    start: validTime(rawQuiet.start, base.quietHours.start),
+    end: validTime(rawQuiet.end, base.quietHours.end),
+  };
+  out.timeZone = typeof r.timeZone === 'string' && /^[A-Za-z_]+\/[A-Za-z_+-]+$/.test(r.timeZone)
+    ? r.timeZone
+    : '';
   if (!out.bossHp || typeof out.bossHp !== 'object') out.bossHp = {};
   if (!out.focus || typeof out.focus !== 'object') out.focus = {};
   if (!out.cesStep || typeof out.cesStep !== 'object') out.cesStep = {};

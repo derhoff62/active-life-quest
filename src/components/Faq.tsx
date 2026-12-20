@@ -51,7 +51,11 @@ const LOCAL_FAQS = [
   },
   {
     q: 'Where are my messages with Derek?',
-    a: 'On Today, under Message Derek, or tap Need help? Message Derek at the bottom of any screen. It works like a text thread: your messages and Derek replies in order, with the day and time on each. Sent means it went, Seen means Derek opened it. It is not live chat and there are no push alerts, so check back here for his reply. Derek replies within one business day. Quick replies and guardian emotes are in the same card, under the thread.',
+    a: 'On Today, under Message Derek, or tap Need help? Message Derek at the bottom of any screen. It works like a text thread: your messages and Derek replies in order, with the day and time on each. Sent means it went, Seen means Derek opened it. It is not live chat. If you turn phone notifications on in Settings, your phone can buzz when Derek replies. If not, check back here for his reply. Derek replies within one business day. Quick replies and guardian emotes are in the same card, under the thread.',
+  },
+  {
+    q: 'How do phone notifications work?',
+    a: 'They are optional and off until you turn them on in Settings, under Phone notifications. At most one workout, one check-in, and one streak reminder a day, at the reminder times you picked, never during quiet hours. Derek replies and assessment approvals can also buzz you. Each kind has its own switch, and turning a device off takes one tap. On iPhone and iPad, notifications only work in the installed app: tap Share in Safari, tap Add to Home Screen, open Quest from the new icon, then turn them on in Settings. If notifications are blocked, Settings shows the exact taps to unblock them. Reminder cards on Today work either way.',
   },
   {
     q: 'Where do I watch how a move looks?',
@@ -78,7 +82,7 @@ const ANSWER_FIXES: Record<string, string> = {
   'Do I have to count calories?':
     'No. The app does not count calories by default. Eat whole foods, stop when you feel satisfied at about 80 percent full, and hit your protein target. A rough calorie estimate is available only if Derek turns it on for you, and it is a starting guess Derek adjusts as your weight changes.',
   'What do XP, mana, and HP mean?':
-    'All three bars sit under your guardian at the top of every tab. XP means experience points, earned for showing up, and they raise your guardian level. Mana is the fuel for your spells (your game moves): it refills each day up to 10, daily things earn more, and you spend it to cast in Combat on Journey. Health (HP) shows recovery from sleep, energy, and soreness, and low HP just points at rest or a lighter day. Nothing is taken away. If it says Check in to see, do the daily check-in on Today. The boss has its own HP bar in Combat, and that one drops when your spells land.',
+    'All three bars sit under your guardian at the top of every tab. XP means experience points, earned for showing up, and they raise your guardian level. Mana is the fuel for your spells (your game moves): you spend it to cast in Combat on Journey, and each cast also uses 1 earned attack. It refills to 10 each day, and 10 is the most you can hold. Daily things earn more the same day: check in, finish a workout, log cardio, sleep, steps, a balance hold, the daily quest, water, a stretch, a rest day, or protein at a meal. Big spells cost more mana and rest 1 or 2 full days after a cast. Small spells need no rest. Example: a 3-mana spell cast at 10 mana leaves 7, and tomorrow morning it is back to 10. Tap What health and mana mean under the bars for the same explainer in place. Health (HP) shows recovery from sleep, energy, and soreness, and low HP just points at rest or a lighter day. Nothing is taken away. If it says Check in to see, do the daily check-in on Today. The boss has its own HP bar in Combat, and that one drops when your spells land.',
   'How much protein should I eat?':
     'A general starting point is 0.7 to 1 gram of protein per pound of goal body weight each day, spread across your meals. That is general coaching education, not a prescription for you. If you have a health condition or take medication, check with your doctor, and tell Derek so he can adjust the target with you. The day-to-day version is simpler: protein at every meal, in Health under Nutrition.',
 };
@@ -116,6 +120,7 @@ const GROUPED_QS = new Set([
   'What do badges do for my guardian look?',
   'Where is my gear, and why are the groups closed?',
   'Where are my messages with Derek?',
+  'How do phone notifications work?',
   'Where do I watch how a move looks?',
 ]);
 const FAQ_GROUPS = [
@@ -164,6 +169,7 @@ const FAQ_GROUPS = [
     title: 'Messages and videos',
     questions: pickFaqs([
       'Where are my messages with Derek?',
+      'How do phone notifications work?',
       'Where do I watch how a move looks?',
     ]),
   },

@@ -1,5 +1,7 @@
 /// <reference types="@cloudflare/workers-types" />
+import { neon } from "@neondatabase/serverless";
 import { app, type Env } from "./server/api";
+import { runPushReminders } from "./server/push";
 
 // Cloudflare Worker entry point for Active Life Quest.
 // Serves the built React app from dist/ (Workers Static Assets) AND the
@@ -69,5 +71,26 @@ export default {
       new Request(new URL("/index.html", url), request),
     );
     return withStaticHeaders(shell, "/index.html");
+  },
+
+  // Timed phone reminders (workout, check-in, streak) run here on
+  // the cron trigger in wrangler.toml, every 15 minutes. Free plan
+  // includes cron triggers; 96 short runs a day is well inside it.
+  // Without DATABASE_URL or the VAPID keys this is a quiet no-op,
+  // so deploys before Derek finishes notification setup are safe.
+  // The Pages fallback has no cron: timed reminders need this
+  // Worker deploy, which is the deploy Derek already uses.
+  async scheduled(
+    _event: ScheduledEvent,
+    env: WorkerEnv,
+    ctx: ExecutionContext,
+  ): Promise<void> {
+    if (!env.DATABASE_URL) return;
+    const db: ReturnType<typeof neon> = neon(env.DATABASE_URL);
+    ctx.waitUntil(
+      runPushReminders(db, env).catch((e) =>
+        console.error("push reminder cron failed", e),
+      ),
+    );
   },
 };
