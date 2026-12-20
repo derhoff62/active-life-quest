@@ -53,6 +53,10 @@ export interface Exercise {
   reps: string;
   restSec: number;
   tempo?: string;
+  /** Superset group inside one workout (Dec 19, 2026 time fit):
+   * moves sharing a group alternate one set each, then rest after
+   * the round. The time model counts that shared rest once. */
+  superset?: string;
   howTo: string[];
   regression: string;
   /** Id of the easier move the "Use the easier version" button switches
@@ -205,4 +209,33 @@ export interface GoalTypeInfo {
   label: string;
   measures: string;
   nextMilestone: string;
+}
+
+/** One retest entry (Dec 19, 2026 re-screen): an approved retest may
+ * carry the findings Derek re-screened, so cleared templates leave
+ * the corrective plan instead of the first assessment ruling forever.
+ * previousFindingsCount is stamped when the retest is approved, so a
+ * findings drop stays provable after assessment.findings is updated. */
+export interface RetestEntry {
+  id?: string;
+  date: string;
+  week?: number;
+  clean?: boolean;
+  findings?: FindingId[];
+  previousFindingsCount?: number;
+  balanceLeftSec?: number;
+  balanceRightSec?: number;
+  status?: 'pending' | 'approved' | 'not-yet';
+  reviewedAt?: string;
+  note?: string;
+}
+
+/** One recorded pain report, from a hurts swap, a check-in note, or
+ * Coach. It stays active until Derek clears it (painClearedAt on the
+ * profile), never just because a day passed. */
+export interface PainReport {
+  date: string;
+  move?: string;
+  context?: string;
+  note?: string;
 }

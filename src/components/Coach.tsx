@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { Ctx } from '../App';
 import * as api from '../lib/api';
-import { CES_TEMPLATES } from '../lib/data';
+import { CES_TEMPLATES, CONTRAINDICATIONS, contraindicationRulesFor } from '../lib/data';
 import Metrics, { latestMetric, TrendChart, metricSeries } from './Metrics';
 import type { ProfileDoc } from '../lib/store';
-import { checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, normalizeProfile, phaseForDoc, recoveryScoreForDoc, cardioCreditedSum, pendingRetests, applyRetestReview, hasCleanApprovedRetest, retestNextPhase, applyAssessmentReview, assessmentPending, assessmentStatus, volumeTierForDoc, proteinToday, severeImbalanceForDoc, correctivePlanForDoc, correctiveBlockActive } from '../lib/store';
+import { checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, normalizeProfile, phaseForDoc, recoveryScoreForDoc, cardioCreditedSum, pendingRetests, applyRetestReview, hasCleanApprovedRetest, retestNextPhase, applyAssessmentReview, assessmentPending, assessmentStatus, volumeTierForDoc, proteinToday, severeImbalanceForDoc, correctivePlanForDoc, correctiveBlockActive, painFlagForDoc, hiitGateForDoc } from '../lib/store';
 import { weekLabel } from '../lib/yearPlan';
 import { coachReminders, coachRemindersForClient, retestWeeksDue } from '../lib/coachReminders';
 import { checkinHistory, clientOverview, volumeAdjustments, volumeByWeek, workoutExerciseRows, shortDate } from '../lib/coachStats';
@@ -17,6 +17,59 @@ interface ClientRow {
   displayName: string;
   data: ProfileDoc;
   updatedAt: string;
+}
+
+interface ContraRule { flag: string; appliesTo?: string; action: string }
+
+// Contraindication actions for a client, from
+// contraindicationRulesFor in lib/data, with the table as fallback.
+function contraRulesFor(flags: string[]): ContraRule[] {
+  const actions = contraindicationRulesFor(flags).actions;
+  if (actions.length > 0) return actions;
+  const alias: Record<string, string> = { 'Heart condition': 'Coronary or heart condition' };
+  const wanted = flags.map((f) => alias[f] || f);
+  return CONTRAINDICATIONS.filter((c) => wanted.includes(c.flag));
+}
+
+interface PainReportRow { id: string; date: string; move: string; note: string; context: string }
+
+function painReportsFor(doc: ProfileDoc): PainReportRow[] {
+  const raw = (doc as unknown as Record<string, unknown>).painReports;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+    .map((x, i) => ({
+      id: String(x.id || `pain-${i}`),
+      date: typeof x.date === 'string' ? x.date : '',
+      move: String(x.exerciseName || x.exercise || x.move || x.name || x.exerciseId || 'Move not named'),
+      note: String(x.note || x.text || x.detail || x.reason || ''),
+      context: String(x.context || ''),
+    }))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+}
+
+function painFlagLine(doc: ProfileDoc): string {
+  return painFlagForDoc(doc).line;
+}
+
+function painFlagActive(doc: ProfileDoc): boolean {
+  return painFlagForDoc(doc).active;
+}
+
+function hiitGateLine(doc: ProfileDoc): string {
+  return hiitGateForDoc(doc).line;
+}
+
+// Coach-only server writes that have no lib/api helper yet. Same
+// shape as the other Coach endpoints: JSON body, same-origin cookie.
+async function coachPost(path: string, body: Record<string, unknown>): Promise<void> {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`Coach save failed (${res.status})`);
 }
 
 export default function Coach({ ctx }: { ctx: Ctx }) {
@@ -42,6 +95,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
   const [cesNotes, setCesNotes] = useState('');
   const [phase5Msg, setPhase5Msg] = useState('');
   const [correctiveMsg, setCorrectiveMsg] = useState('');
+  const [safetyMsg, setSafetyMsg] = useState('');
   const [retestMsg, setRetestMsg] = useState('');
   const [assessmentMsg, setAssessmentMsg] = useState('');
   const [cesSaved, setCesSaved] = useState('');
@@ -377,6 +431,109 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                       </p>
                     ))
                   )}
+                </div>
+              );
+            })()}
+          </div>
+
+          <div className="card">
+            <h4 style={{ margin: '0 0 4px' }}>Safety flags, pain, and HIIT clearance</h4>
+            {(() => {
+              const d = selected.data as unknown as Record<string, unknown>;
+              const rules = contraRulesFor(selected.data.contraindications || []);
+              const covered = new Set(rules.map((r) => r.flag));
+              const alias: Record<string, string> = { 'Heart condition': 'Coronary or heart condition' };
+              const otherFlags = (selected.data.healthFlags || []).filter((f) => !covered.has(alias[f] || f));
+              const reports = painReportsFor(selected.data);
+              const painClearedAt = typeof d.painClearedAt === 'string' ? d.painClearedAt : '';
+              const openReports = reports.filter((r) => !painClearedAt || String(r.date) > painClearedAt);
+              const painActive = painFlagActive(selected.data);
+              const hiitCleared = d.hiitClearedByCoach === true;
+              const hiitClearedAt = typeof d.hiitClearedReviewedAt === 'string' ? d.hiitClearedReviewedAt : '';
+              const age = selected.data.body?.age;
+              const patchDoc = (patch: (doc: ProfileDoc) => ProfileDoc) => {
+                setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
+                setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
+              };
+              return (
+                <div>
+                  <p className="small" style={{ margin: '2px 0' }}>
+                    Age: {age ? `${age}` : 'not given'} · Doctor cleared: {selected.data.doctorCleared ? 'yes' : 'no'} · Health flags: {(selected.data.healthFlags || []).length > 0 ? selected.data.healthFlags.join(', ') : 'none'}
+                  </p>
+                  {rules.length === 0 && otherFlags.length === 0 && (
+                    <p className="small" style={{ margin: '2px 0' }}>No contraindications on file.</p>
+                  )}
+                  {rules.map((r) => (
+                    <p key={r.flag} className="small" style={{ margin: '4px 0' }}>
+                      <strong>{r.flag}</strong>{r.appliesTo ? ` (${r.appliesTo})` : ''}: {r.action} The app swaps flagged moves for this.
+                    </p>
+                  ))}
+                  {otherFlags.length > 0 && (
+                    <p className="small" style={{ margin: '4px 0' }}>Other health flags to review: {otherFlags.join(', ')}.</p>
+                  )}
+                  <h5 style={{ margin: '10px 0 2px' }}>Pain reports</h5>
+                  <p className="small" style={{ margin: '2px 0' }}>{painFlagLine(selected.data)}{painClearedAt ? ` Last cleared ${new Date(painClearedAt).toLocaleDateString()}.` : ''}</p>
+                  {reports.length === 0 && <p className="small muted" style={{ margin: '2px 0' }}>No pain reports from this client.</p>}
+                  {reports.slice(0, 10).map((r) => (
+                    <p key={r.id} className="small" style={{ margin: '2px 0' }}>
+                      {r.date ? new Date(r.date).toLocaleDateString() : 'No date'} · {r.move}{r.context ? ` (${r.context})` : ''}{r.note ? `: ${r.note}` : ''}{painClearedAt && String(r.date) <= painClearedAt ? ' (cleared)' : ' (open)'}
+                    </p>
+                  ))}
+                  <p className="small muted" style={{ margin: '2px 0' }}>Clearing the pain flag stamps today as cleared. The reports stay on file. It does not clear a move back into the plan, use the move flag controls for that. Sharp, new, or worsening pain goes to a doctor or physical therapist.</p>
+                  <div className="row">
+                    <button
+                      disabled={busy === 'pain-clear' || (openReports.length === 0 && !painActive)}
+                      onClick={() => withBusy('pain-clear', async () => {
+                        try {
+                          const now = new Date().toISOString();
+                          if (api.getMode() === 'server') await coachPost('/api/coach/pain-clear', { userId: selected.id });
+                          if (api.getMode() === 'local') update((doc) => { (doc as unknown as Record<string, unknown>).painClearedAt = now; });
+                          patchDoc((doc) => ({ ...doc, painClearedAt: now } as ProfileDoc));
+                          setSafetyMsg('Pain flag cleared. The reports stay on file.');
+                          toast('Pain flag cleared.');
+                        } catch { setSafetyMsg('That could not be saved. Try again.'); }
+                      })}
+                    >
+                      {busy === 'pain-clear' ? 'Saving…' : openReports.length === 0 && !painActive ? 'No pain flag to clear' : 'Clear pain flag'}
+                    </button>
+                  </div>
+                  <h5 style={{ margin: '10px 0 2px' }}>HIIT clearance</h5>
+                  <p className="small" style={{ margin: '2px 0' }}>{hiitGateLine(selected.data)}</p>
+                  <p className="small" style={{ margin: '2px 0' }}><strong>{hiitCleared ? 'You cleared this client for HIIT.' : 'Not cleared by you for HIIT.'}</strong>{hiitClearedAt ? ` Last changed ${new Date(hiitClearedAt).toLocaleDateString()}.` : ''} A retake clears this, so you grant it again after reviewing the new assessment.</p>
+                  <div className="row">
+                    <button
+                      className="primary"
+                      disabled={busy === 'hiit-clear'}
+                      onClick={() => withBusy('hiit-clear', async () => {
+                        try {
+                          const now = new Date().toISOString();
+                          if (api.getMode() === 'server') await coachPost('/api/coach/hiit-clear', { userId: selected.id, cleared: true });
+                          if (api.getMode() === 'local') update((doc) => { const dd = doc as unknown as Record<string, unknown>; dd.hiitClearedByCoach = true; dd.hiitClearedReviewedAt = now; });
+                          patchDoc((doc) => ({ ...doc, hiitClearedByCoach: true, hiitClearedReviewedAt: now } as ProfileDoc));
+                          setSafetyMsg('HIIT cleared for this client.');
+                          toast('HIIT cleared.');
+                        } catch { setSafetyMsg('That could not be saved. Try again.'); }
+                      })}
+                    >
+                      {busy === 'hiit-clear' ? 'Saving…' : 'Clear for HIIT'}
+                    </button>
+                    <button
+                      disabled={busy === 'hiit-clear'}
+                      onClick={() => withBusy('hiit-clear', async () => {
+                        try {
+                          const now = new Date().toISOString();
+                          if (api.getMode() === 'server') await coachPost('/api/coach/hiit-clear', { userId: selected.id, cleared: false });
+                          if (api.getMode() === 'local') update((doc) => { const dd = doc as unknown as Record<string, unknown>; dd.hiitClearedByCoach = false; dd.hiitClearedReviewedAt = now; });
+                          patchDoc((doc) => ({ ...doc, hiitClearedByCoach: false, hiitClearedReviewedAt: now } as ProfileDoc));
+                          setSafetyMsg('HIIT clearance removed. HIIT locks again unless the gate opens it another way.');
+                          toast('HIIT clearance removed.');
+                        } catch { setSafetyMsg('That could not be saved. Try again.'); }
+                      })}
+                    >
+                      {busy === 'hiit-clear' ? 'Saving…' : 'Remove HIIT clearance'}
+                    </button>
+                  </div>
+                  {safetyMsg && <p className="ok">{safetyMsg}</p>}
                 </div>
               );
             })()}
@@ -775,8 +932,17 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
               return (
                 <div key={`${w}-${String(r.date)}`} style={{ borderTop: '1px solid #d7e3ee', padding: '8px 0' }}>
                   <p className="small" style={{ margin: '2px 0' }}><strong>{weekLabel(w)} retest</strong> · {new Date(String(r.date)).toLocaleDateString()}</p>
-                  <p className="small" style={{ margin: '2px 0' }}>Balance: {balL}s left, {balR}s right{base && ((Number(base.balanceLeftSec || 0) > 0) || (Number(base.balanceRightSec || 0) > 0)) ? ` (was ${base.balanceLeftSec}s left, ${base.balanceRightSec}s right)` : ''}.</p>
+                  <p className="small" style={{ margin: '2px 0' }}>Balance: {balL > 0 ? `${balL}s left` : 'left not measured'}, {balR > 0 ? `${balR}s right` : 'right not measured'}{base && ((Number(base.balanceLeftSec || 0) > 0) || (Number(base.balanceRightSec || 0) > 0)) ? ` (was ${base.balanceLeftSec}s left, ${base.balanceRightSec}s right)` : ''}. Blank means not measured, not zero.</p>
                   <p className="small" style={{ margin: '2px 0' }}>Client said: {(r as { clean?: boolean }).clean ? 'I think my movement looks clean.' : 'I did not say my movement looks clean.'}</p>
+                  {(() => {
+                    const rf = (r as { findings?: unknown }).findings;
+                    if (!Array.isArray(rf)) return <p className="small muted" style={{ margin: '2px 0' }}>No re-screen findings saved with this retest. Approving it does not clear corrective work by pattern.</p>;
+                    const labels = rf.map((f) => CES_TEMPLATES.find((t) => t.id === f)?.plainName || String(f));
+                    return <p className="small" style={{ margin: '2px 0' }}>Re-screen still flags: {labels.length > 0 ? labels.join(', ') : 'none, clean re-screen'}. Approving updates the findings on file, so correctives for patterns no longer flagged clear, and still-flagged patterns move one step forward.</p>;
+                  })()}
+                  {typeof (r as { coachOverrideNote?: unknown }).coachOverrideNote === 'string' && (r as { coachOverrideNote?: string }).coachOverrideNote ? (
+                    <p className="small" style={{ margin: '2px 0' }}><strong>Early retest note from the client:</strong> {(r as { coachOverrideNote?: string }).coachOverrideNote}</p>
+                  ) : null}
                   <p className="small muted" style={{ margin: '2px 0' }}>Approving a clean one moves them to Phase {retestNextPhase(selected.data, w)}.</p>
                   <div className="row">
                     <button
@@ -842,7 +1008,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                   <p className="small"><strong>{blocked ? 'Strength workouts locked. Fix the imbalance first.' : severe.severe ? 'Severe threshold met, but the block is open by retest improvement or your override.' : 'Severe threshold not met.'}</strong></p>
                   {severe.reasons.length > 0 && <p className="small">Why: {severe.reasons.join('; ')}.</p>}
                   <p className="small">{plan.line} {plan.separateDayLine}</p>
-                  <p className="small"><strong>{selected.data.correctiveOverrideApproved ? 'You approved moving forward.' : 'No override approved.'}</strong></p>
+                  <p className="small"><strong>{selected.data.correctiveOverrideApproved ? 'You approved moving forward.' : 'No override approved.'}</strong>{(selected.data as unknown as Record<string, unknown>).correctiveOverrideAt || selected.data.correctiveOverrideReviewedAt ? ` Last changed ${new Date(String((selected.data as unknown as Record<string, unknown>).correctiveOverrideAt || selected.data.correctiveOverrideReviewedAt)).toLocaleDateString()}.` : ''} A retake clears the override, so you grant it again after reviewing the new assessment.</p>
                   <div className="row">
                     <button
                       className="primary"
@@ -850,8 +1016,8 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                       onClick={() => withBusy('corrective-override', async () => {
                         try {
                           if (api.getMode() === 'server') await api.coachSetCorrectiveOverride(selected.id, true);
-                          if (api.getMode() === 'local') update((d) => { d.correctiveOverrideApproved = true; d.correctiveOverrideReviewedAt = new Date().toISOString(); });
-                          const patch = (d: ProfileDoc) => ({ ...d, correctiveOverrideApproved: true, correctiveOverrideReviewedAt: new Date().toISOString() });
+                          if (api.getMode() === 'local') update((d) => { const now = new Date().toISOString(); d.correctiveOverrideApproved = true; d.correctiveOverrideReviewedAt = now; (d as unknown as Record<string, unknown>).correctiveOverrideAt = now; });
+                          const patch = (d: ProfileDoc) => { const now = new Date().toISOString(); return { ...d, correctiveOverrideApproved: true, correctiveOverrideReviewedAt: now, correctiveOverrideAt: now } as ProfileDoc; };
                           setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
                           setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
                           setCorrectiveMsg('Approved to move forward. Strength workouts open.');
@@ -866,8 +1032,8 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                       onClick={() => withBusy('corrective-override', async () => {
                         try {
                           if (api.getMode() === 'server') await api.coachSetCorrectiveOverride(selected.id, false);
-                          if (api.getMode() === 'local') update((d) => { d.correctiveOverrideApproved = false; d.correctiveOverrideReviewedAt = new Date().toISOString(); });
-                          const patch = (d: ProfileDoc) => ({ ...d, correctiveOverrideApproved: false, correctiveOverrideReviewedAt: new Date().toISOString() });
+                          if (api.getMode() === 'local') update((d) => { const now = new Date().toISOString(); d.correctiveOverrideApproved = false; d.correctiveOverrideReviewedAt = now; (d as unknown as Record<string, unknown>).correctiveOverrideAt = now; });
+                          const patch = (d: ProfileDoc) => { const now = new Date().toISOString(); return { ...d, correctiveOverrideApproved: false, correctiveOverrideReviewedAt: now, correctiveOverrideAt: now } as ProfileDoc; };
                           setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
                           setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
                           setCorrectiveMsg('Override removed. The corrective-first block applies again if the threshold is still met.');

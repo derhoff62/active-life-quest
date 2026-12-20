@@ -1,8 +1,9 @@
 // Client profile document: the whole client state in one object.
 // It is saved to the server (Neon profiles.data) when the API is available,
 // and always to localStorage so the app works offline and before deploy.
-import type { AssessmentResult, FindingId, GoalType, Spell } from './types';
-import { ALL_EXERCISES, ARMOR, BOSS_ROUNDS, CES_TEMPLATES, CREATURES, CUSTOM_WORKOUT_ID, GOAL_TYPES, SPELLS, customGroupsForLog, splitGroupForFilterGroup, resolveWorkoutId } from './data';
+import type { AssessmentResult, FindingId, GoalType, PainReport, RetestEntry, Spell, Workout } from './types';
+import { ALL_EXERCISES, ARMOR, BOSS_ROUNDS, CES_TEMPLATES, CREATURES, CUSTOM_WORKOUT_ID, GOAL_TYPES, SPELLS, contraindicationRulesFor, customGroupsForLog, estimatedWorkoutMinutes as dataEstimatedWorkoutMinutes, exerciseContraindicationReason, fitExercisesToMinutes, splitGroupForFilterGroup, resolveWorkoutId } from './data';
+export { estimatedWorkoutMinutes } from './data';
 import { DELOAD_WEEKS, MONTHLY_CHALLENGES, RETEST_WEEKS, elapsedMonthForDays, weekLabel, weekStretchLabel } from './yearPlan';
 import { armorKind } from './equip';
 import type { SplitDay, TrainingStyle } from './data';
@@ -239,6 +240,26 @@ export interface ProfileDoc {
   // block. Server-pinned like phase5Approved; the client never sets it.
   correctiveOverrideApproved?: boolean;
   correctiveOverrideReviewedAt?: string;
+  // When the override was granted. An override older than the latest
+  // assessment submission does not carry over a retake (Dec 19, 2026).
+  correctiveOverrideAt?: string;
+  // When the latest assessment was submitted, so a retake can retire
+  // an older corrective override. Optional on old profiles.
+  assessmentSubmittedAt?: string;
+  // HIIT safety gate (Dec 19, 2026): heart, blood pressure, or
+  // pregnancy flags keep HIIT locked until Derek clears it in Coach.
+  // Server-pinned like phase5Approved; the client never sets it.
+  hiitClearedByCoach?: boolean;
+  // Pain reports stay active until Derek clears them in Coach.
+  // painClearedAt is that clear time; reports and check-in pain notes
+  // at or before it no longer block training.
+  painReports?: PainReport[];
+  painClearedAt?: string;
+  // Coach rest-rule override for one occurrence: honored only when
+  // restOverrideApprovedAt is today or yesterday, so it never becomes
+  // a permanent pass to train the same muscles daily.
+  restOverrideApproved?: boolean;
+  restOverrideApprovedAt?: string;
   cesSheet?: { marks: string[]; sides?: Record<string, 'right' | 'left' | 'both'>; davies?: { right: number | null; left: number | null }; notes: string; date: string };
   manaLastRefill: string;
   week13Goal: string | null;
@@ -328,6 +349,7 @@ export function defaultProfile(email = '', displayName = ''): ProfileDoc {
     hurtExercises: [],
     exerciseFeedback: [],
     balanceTests: [],
+    painReports: [],
     doctorCleared: false,
     reducedMotion: false,
     focus: {},
@@ -367,7 +389,7 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
     'armorEarned', 'armorEarnedEver', 'rarityEarned', 'prs', 'workouts', 'cardio', 'checkins',
     'sleep', 'measurements', 'photos', 'quests', 'retests', 'proteinMeals',
     'assessmentVideos', 'progressPhotos', 'messages', 'nudges',
-    'dislikedExercises', 'hurtExercises', 'steps', 'exerciseFeedback', 'balanceTests',
+    'dislikedExercises', 'hurtExercises', 'steps', 'exerciseFeedback', 'balanceTests', 'painReports',
   ] as const;
   for (const f of arrFields) {
     if (!Array.isArray((r as Record<string, unknown>)[f])) (out as unknown as Record<string, unknown>)[f] = [];
@@ -509,6 +531,15 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
   // Text check-in is daily only, and video calls are 30 minutes, at most
   // once a week, 1 to 4 times a month, so an invalid pick is reset here,
   // on every load.
+  // A corrective override granted before the latest assessment was
+  // submitted does not survive that retake: the new assessment gets
+  // its own review. Only when both dates are known.
+  if (out.correctiveOverrideApproved === true) {
+    const overrideAt = out.correctiveOverrideAt || out.correctiveOverrideReviewedAt || '';
+    const submittedAt = out.assessmentSubmittedAt || '';
+    if (overrideAt && submittedAt && overrideAt < submittedAt) out.correctiveOverrideApproved = false;
+  }
+  if (typeof out.hiitClearedByCoach !== 'boolean') out.hiitClearedByCoach = false;
   out.checkinMode = normalizeCheckinMode(out.checkinMode);
   out.checkinFrequency = normalizeCheckinFrequency(out.checkinMode, out.checkinFrequency);
   if (typeof out.xp !== 'number') out.xp = 0;
@@ -803,9 +834,12 @@ export function retestNextPhase(doc: ProfileDoc, week: number): number {
 
 /** Apply Derek's review of one pending retest. Returns false when there
  * is no pending retest for that week (already reviewed, or never saved).
- * Approve, clean: phase moves, every corrective step moves one step
- * forward, +20 XP, badges are re-checked. Approve, not clean: the retest
- * is recorded, but the phase, corrective steps and XP stay put. Not yet:
+ * Approve, clean: phase moves, corrective steps for templates still
+ * flagged move one step forward, +20 XP, badges are re-checked. An
+ * approved retest that carries re-screened findings replaces the
+ * assessment findings, so cleared templates leave the corrective
+ * plan. Approve, not clean, no findings: the retest is recorded, but
+ * the phase, corrective steps and XP stay put. Not yet:
  * nothing moves; the client stays in their phase until the next retest. */
 export function applyRetestReview(doc: ProfileDoc, week: number, approved: boolean): boolean {
   const entry = (doc.retests || []).find(
@@ -824,13 +858,38 @@ export function applyRetestReview(doc: ProfileDoc, week: number, approved: boole
   }
   if (!approved) return true;
   const clean = (entry as { clean?: boolean }).clean === true;
-  if (clean) {
-    doc.phaseOverride = retestNextPhase(doc, week);
+  // Phase is worked out before findings change, so clearing findings
+  // in this same review cannot change the phase math mid-step.
+  const nextPhase = clean ? retestNextPhase(doc, week) : null;
+  // Re-screen (Dec 19, 2026): an approved retest may carry the
+  // findings Derek re-checked. Those become the current findings, so
+  // a cleared template leaves the corrective plan on its own and a
+  // newly flagged one joins it. Unknown ids are dropped, never stored.
+  const retest = entry as unknown as RetestEntry;
+  const providedFindings = Array.isArray(retest.findings);
+  if (providedFindings && doc.assessment) {
+    const valid = new Set(CES_TEMPLATES.map((t) => t.id));
+    const next = [...new Set((retest.findings || []).filter((f) => valid.has(f)))];
+    retest.previousFindingsCount = doc.assessment.findings.length;
+    retest.findings = next;
+    doc.assessment = { ...doc.assessment, findings: next };
+  }
+  if (clean && nextPhase !== null) {
+    doc.phaseOverride = nextPhase;
+    doc.xp += 20;
+  }
+  // Corrective steps advance only for templates still flagged, never
+  // all 17: a template that cleared has nothing to progress, and one
+  // that was never flagged was never being worked. A clean retest
+  // advances the still-flagged steps; so does an approved re-screen,
+  // because the weeks of corrective work behind it were real.
+  if (clean || providedFindings) {
+    const flagged = new Set(doc.assessment?.findings || []);
     for (const t of CES_TEMPLATES) {
+      if (!flagged.has(t.id)) continue;
       const cur = doc.cesStep?.[t.id] || 0;
       doc.cesStep = { ...(doc.cesStep || {}), [t.id]: Math.min(cur + 1, t.progression.length - 1) };
     }
-    doc.xp += 20;
   }
   // The balance baseline only moves once Derek has reviewed the
   // retest: unreviewed numbers must never earn gear. A pending save
@@ -844,26 +903,57 @@ export function applyRetestReview(doc: ProfileDoc, week: number, approved: boole
 
 
 // ---------- Corrective time budget + severe imbalance gate ----------
-// Derek, Dec 19, 2026: corrective work must not eat the workout.
-// Each flagged template is estimated at 5 minutes in full: Inhibit 1,
-// Lengthen 1, Activation 2, Integration 1. Inside a strength session
-// corrective work is capped so the compounds and accessories still
-// fit: 6 minutes in a 30-minute session, 9 in 45, 10 in 60. Priority
-// steps (Inhibit, then Activation) go in first for as many templates
-// as fit. Lengthen and Integration, and any template that does not
-// fit, move to a separate corrective day. That day is corrective
-// work, not a strength workout: it does not count as training the
-// muscles, so it sits well on a day between strength days and never
-// replaces the rest rule.
-export const CORRECTIVE_STEP_MINUTES = { inhibit: 1, lengthen: 1, activation: 2, integration: 1 } as const;
+// Derek, Dec 19, 2026: corrective work must not eat the workout, and
+// it must stay in CES order. One whole template is about 10 minutes:
+// Inhibit 2, Lengthen 2, Activation 4, Integration 2 (each step is
+// dosed for both sides, so the old 5-minute estimate understated it).
+// Inside a strength session corrective work is capped so the
+// compounds and accessories still fit: 6 minutes in a 30-minute
+// session, 9 in 45, 10 in 60. Whole templates go in first, in the
+// order the assessment flagged them. Templates that do not fit whole
+// move whole to a separate corrective day. Only when no whole
+// template fits the cap does the first template split, and then only
+// as a prefix in Inhibit, Lengthen, Activation, Integration order:
+// activation never comes before lengthening, and the rest of that
+// template continues on the separate day in the same order. That day
+// is corrective work, not a strength workout: it does not count as
+// training the muscles, so it sits well on a day between strength
+// days and never replaces the rest rule.
+export const CORRECTIVE_STEP_MINUTES = { inhibit: 2, lengthen: 2, activation: 4, integration: 2 } as const;
 export type CorrectiveStepId = keyof typeof CORRECTIVE_STEP_MINUTES;
-export const CORRECTIVE_TEMPLATE_MINUTES = 5;
+export const CORRECTIVE_STEP_ORDER: CorrectiveStepId[] = ['inhibit', 'lengthen', 'activation', 'integration'];
+export const CORRECTIVE_TEMPLATE_MINUTES = 10;
 
 export function correctiveCapMinutes(sessionMinutes: number): number {
   if (sessionMinutes >= 60) return 10;
   if (sessionMinutes >= 45) return 9;
   if (sessionMinutes >= 30) return 6;
-  return Math.max(3, Math.round(sessionMinutes / 3));
+  return Math.max(4, Math.round(sessionMinutes / 3));
+}
+
+/** Every health flag and contraindication on the doc, deduped. This
+ * is the list contraindication rules are read from, so a flag recorded
+ * in either place changes the plan the same way. */
+export function docHealthFlags(doc: ProfileDoc): string[] {
+  return [...new Set([...(doc.healthFlags || []), ...(doc.contraindications || [])].map((f) => String(f).trim()).filter(Boolean))];
+}
+
+interface ContraRulesLike {
+  noFoamRoll?: boolean;
+  noSupine?: boolean;
+  avoidSupine?: boolean;
+  noTwist?: boolean;
+  avoidTwist?: boolean;
+  noLoadedTwist?: boolean;
+  avoidLoadedTwist?: boolean;
+  noProne?: boolean;
+  noFloorTransfer?: boolean;
+  reasons?: string[];
+  notes?: string[];
+}
+
+function contraRulesForDoc(doc: ProfileDoc): ContraRulesLike {
+  return (contraindicationRulesFor(docHealthFlags(doc)) || {}) as ContraRulesLike;
 }
 
 export interface CorrectiveTemplatePlan {
@@ -872,6 +962,16 @@ export interface CorrectiveTemplatePlan {
   separateDaySteps: CorrectiveStepId[];
   inWorkoutMinutes: number;
   separateDayMinutes: number;
+  /** Replacement text for a step, when a contraindication or missing
+   * equipment changes how that step is done. Render this instead of
+   * the template text for that step. */
+  stepText: Partial<Record<CorrectiveStepId, string>>;
+  /** Steps to skip outright, with the plain reason. Their minutes are
+   * already left out of the minute counts. */
+  skippedSteps: { step: CorrectiveStepId; reason: string }[];
+  /** Plain notes about swaps for this template, for example a seated
+   * or standing alternative to a lying-on-your-back activation. */
+  notes: string[];
 }
 
 export interface CorrectivePlan {
@@ -883,43 +983,129 @@ export interface CorrectivePlan {
   needsSeparateDay: boolean;
   line: string;
   separateDayLine: string;
+  /** Contraindication notes that shaped this plan, in plain words. */
+  contraindicationNotes: string[];
 }
 
+const SUPINE_STEP = /lying on your back|on your back|supine|dead bug|glute bridge|floor press|lying face up/i;
+const TWIST_STEP = /russian twist|twist|trunk rotation|standing rotation/i;
+
 export function correctivePlanForDoc(doc: ProfileDoc, sessionMinutes: number): CorrectivePlan {
-  const templates = CES_TEMPLATES.filter((t) => doc.assessment?.findings.includes(t.id));
+  // Priority order is the order the assessment flagged them, so the
+  // first flagged template is the first one worked in the workout.
+  const byId = new Map(CES_TEMPLATES.map((t) => [t.id, t]));
+  const templates = (doc.assessment?.findings || [])
+    .map((id) => byId.get(id))
+    .filter((t): t is (typeof CES_TEMPLATES)[number] => Boolean(t));
   const capMinutes = correctiveCapMinutes(sessionMinutes);
+  const flags = docHealthFlags(doc);
+  const rules = contraRulesForDoc(doc);
+  const noFoamRoll = rules.noFoamRoll === true;
+  const noSupine = rules.noSupine === true || rules.avoidSupine === true;
+  const noTwist = rules.noTwist === true || rules.avoidTwist === true || rules.noLoadedTwist === true || rules.avoidLoadedTwist === true;
+  const noProne = rules.noProne === true;
+  const noFloorTransfer = rules.noFloorTransfer === true;
+  const hasFoamRoller = (doc.equipment || []).includes('Foam roller') || (doc.equipment || []).includes('Gym full access');
+  const contraindicationNotes: string[] = [];
+  if (noFoamRoll) contraindicationNotes.push('No foam rolling with your health flags. The Inhibit step uses gentle hand pressure instead, or you skip it.');
+  else if (!hasFoamRoller && templates.length > 0) contraindicationNotes.push('No foam roller in your equipment. The Inhibit step uses gentle hand pressure instead, or you skip it.');
+  if (noSupine) contraindicationNotes.push('No lying on your back with your health flags. Lying-down activation steps swap to a seated or standing version.');
+  if (noTwist) contraindicationNotes.push('No twisting under load with your health flags. Twist steps swap to a no-twist version.');
+  if (noProne) contraindicationNotes.push('No lying face down with your health flags. Face-down steps swap to a seated or standing version.');
+  if (noFloorTransfer) contraindicationNotes.push('No getting down to the floor and back up with your health flags. Use the standing or seated version of any floor step, or skip it and ask Derek.');
+  for (const note of [...(rules.reasons || []), ...(rules.notes || [])]) {
+    const text = String(note).trim();
+    if (text && !contraindicationNotes.includes(text)) contraindicationNotes.push(text);
+  }
+
   const plans: CorrectiveTemplatePlan[] = templates.map((template) => ({
     template,
     inWorkoutSteps: [],
     separateDaySteps: [],
     inWorkoutMinutes: 0,
     separateDayMinutes: 0,
+    stepText: {},
+    skippedSteps: [],
+    notes: [],
   }));
+
+  // Contraindication and equipment swaps, decided per step before
+  // minutes are counted, so a skipped step never inflates the plan.
+  for (const plan of plans) {
+    const t = plan.template;
+    if (noFoamRoll || !hasFoamRoller) {
+      plan.stepText.inhibit = noFoamRoll
+        ? 'No foam rolling with your health flags. Use gentle pressure with your hands on the same area for 30 to 60 seconds, or skip this step. Skip it if Derek or your doctor told you no pressure there. Then go to Lengthen.'
+        : 'No foam roller needed. Use gentle pressure with your hands on the same area for 30 to 60 seconds, or skip this step and go to Lengthen.';
+      plan.notes.push(noFoamRoll ? 'Inhibit swapped: no foam rolling, gentle hand pressure or skip.' : 'Inhibit swapped: no foam roller, gentle hand pressure or skip.');
+    }
+    for (const step of CORRECTIVE_STEP_ORDER) {
+      const text = t[step];
+      if (step === 'activation' && noSupine && SUPINE_STEP.test(text)) {
+        plan.stepText.activation = 'Do this activation seated or standing instead of lying on your back, same muscles, same slow tempo. If you are not sure of the seated or standing version, skip it and ask Derek. Do not lie flat on your back for it.';
+        plan.notes.push('Activation swapped: seated or standing instead of lying on your back.');
+        continue;
+      }
+      if (noProne && /lying face down|face down|prone|bird dog/i.test(text)) {
+        plan.stepText[step] = 'Do this step seated or standing instead of lying face down, same muscles, same slow tempo. If you are not sure of the seated or standing version, skip it and ask Derek.';
+        plan.notes.push('Step swapped: seated or standing instead of lying face down.');
+        continue;
+      }
+      if (noTwist && TWIST_STEP.test(text)) {
+        plan.stepText[step] = 'Skip the twist version. Do the same step with no twisting and no load through a twist, ribs and hips facing the same way. If there is no no-twist version you know, skip this step and ask Derek.';
+        plan.notes.push(`${step === 'activation' ? 'Activation' : 'Step'} swapped: no twisting under load.`);
+        continue;
+      }
+      if (plan.stepText[step]) continue;
+      const reason = exerciseContraindicationReason(text, flags);
+      if (reason) {
+        plan.stepText[step] = `Skip this step for now, because ${reason}. Ask Derek for your version.`;
+        plan.skippedSteps.push({ step, reason: String(reason) });
+      }
+    }
+  }
+
+  const stepMinutes = (plan: CorrectiveTemplatePlan, step: CorrectiveStepId): number =>
+    plan.skippedSteps.some((x) => x.step === step) ? 0 : CORRECTIVE_STEP_MINUTES[step];
+  const templateMinutes = (plan: CorrectiveTemplatePlan): number =>
+    CORRECTIVE_STEP_ORDER.reduce((sum, step) => sum + stepMinutes(plan, step), 0);
+
+  // Whole templates first, in findings order. A template is never
+  // split just to fill leftover cap minutes.
   let used = 0;
-  const addStep = (plan: CorrectiveTemplatePlan, step: CorrectiveStepId): boolean => {
-    const mins = CORRECTIVE_STEP_MINUTES[step];
-    if (used + mins > capMinutes) return false;
-    plan.inWorkoutSteps.push(step);
-    plan.inWorkoutMinutes += mins;
+  let wholeInWorkout = 0;
+  for (const plan of plans) {
+    const mins = templateMinutes(plan);
+    if (used + mins > capMinutes) break;
+    plan.inWorkoutSteps = [...CORRECTIVE_STEP_ORDER];
     used += mins;
-    return true;
-  };
-  // Priority first, across templates: calm it down, wake the right
-  // muscles up. Only then lengthen and integrate with leftover time.
-  for (const step of ['inhibit', 'activation', 'lengthen', 'integration'] as CorrectiveStepId[]) {
-    for (const plan of plans) addStep(plan, step);
+    wholeInWorkout += 1;
+  }
+  // No whole template fits: the first template splits as a prefix in
+  // CES order, only when the cap can hold at least Inhibit and
+  // Lengthen. Activation is never pulled ahead of Lengthen to fill
+  // time, and Integration never jumps Activation.
+  let partial: CorrectiveTemplatePlan | null = null;
+  if (wholeInWorkout === 0 && plans.length > 0 && capMinutes >= CORRECTIVE_STEP_MINUTES.inhibit + CORRECTIVE_STEP_MINUTES.lengthen) {
+    partial = plans[0];
+    for (const step of CORRECTIVE_STEP_ORDER) {
+      const mins = stepMinutes(partial, step);
+      if (used + mins > capMinutes) break;
+      partial.inWorkoutSteps.push(step);
+      used += mins;
+    }
+    if (partial.inWorkoutSteps.length === 0) partial = null;
   }
   for (const plan of plans) {
-    plan.separateDaySteps = (Object.keys(CORRECTIVE_STEP_MINUTES) as CorrectiveStepId[])
-      .filter((step) => !plan.inWorkoutSteps.includes(step));
-    plan.separateDayMinutes = plan.separateDaySteps.reduce((sum, step) => sum + CORRECTIVE_STEP_MINUTES[step], 0);
-    // Keep steps in template order for display, not allocation order.
-    const order = Object.keys(CORRECTIVE_STEP_MINUTES) as CorrectiveStepId[];
-    plan.inWorkoutSteps.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    plan.separateDaySteps = CORRECTIVE_STEP_ORDER.filter((step) => !plan.inWorkoutSteps.includes(step));
+    plan.inWorkoutMinutes = plan.inWorkoutSteps.reduce((sum, step) => sum + stepMinutes(plan, step), 0);
+    plan.separateDayMinutes = plan.separateDaySteps.reduce((sum, step) => sum + stepMinutes(plan, step), 0);
   }
-  const fullMinutes = templates.length * CORRECTIVE_TEMPLATE_MINUTES;
+  const fullMinutes = plans.reduce((sum, plan) => sum + templateMinutes(plan), 0);
   const separateDayMinutes = fullMinutes - used;
   const needsSeparateDay = separateDayMinutes > 0;
+  const separateCount = plans.filter((plan) => plan.separateDayMinutes > 0).length;
+  const orderLine = 'Each template runs Inhibit, Lengthen, Activation, Integration, in that order.';
   return {
     templates: plans,
     fullMinutes,
@@ -927,13 +1113,16 @@ export function correctivePlanForDoc(doc: ProfileDoc, sessionMinutes: number): C
     inWorkoutMinutes: used,
     separateDayMinutes,
     needsSeparateDay,
+    contraindicationNotes,
     line: templates.length === 0
       ? 'No corrective warm-up flagged from your assessment.'
-      : needsSeparateDay
-        ? `Corrective warm-up is time-boxed to about ${used} minutes in this ${sessionMinutes}-minute workout, so you still have time to finish. The full corrective work is about ${fullMinutes} minutes. The other ${separateDayMinutes} minutes go on a separate corrective day.`
-        : `Corrective warm-up: about ${used} minutes, inside this ${sessionMinutes}-minute workout.`,
+      : !needsSeparateDay
+        ? `Corrective warm-up: ${templates.length === 1 ? '1 whole template' : `${templates.length} whole templates`}, about ${used} minutes, inside this ${sessionMinutes}-minute workout. ${orderLine}`
+        : partial
+          ? `Corrective warm-up is time-boxed in this ${sessionMinutes}-minute workout: the first steps of your first template, about ${used} minutes, in Inhibit, Lengthen, Activation, Integration order. The full corrective work is about ${fullMinutes} minutes. The other ${separateDayMinutes} minutes go on a separate corrective day, continuing in the same order.`
+          : `Corrective warm-up: ${wholeInWorkout === 1 ? '1 whole template' : `${wholeInWorkout} whole templates`}, about ${used} minutes, inside this ${sessionMinutes}-minute workout, so you still have time to finish. The full corrective work is about ${fullMinutes} minutes. The other ${separateCount === 1 ? 'template' : `${separateCount} templates`}, about ${separateDayMinutes} minutes, go on a separate corrective day. ${orderLine}`,
     separateDayLine: needsSeparateDay
-      ? `Separate corrective day: about ${separateDayMinutes} minutes of the steps that did not fit, plus any step you want to repeat. Do it on a day between strength days. It is corrective work, not a strength workout, so your muscles still get their rest.`
+      ? `Separate corrective day: about ${separateDayMinutes} minutes, whole templates in Inhibit, Lengthen, Activation, Integration order${partial ? ', starting where the workout left off' : ''}. Do it on a day between strength days. It is corrective work, not a strength workout, so your muscles still get their rest.`
       : 'No separate corrective day needed. It all fits in the workout.',
   };
 }
@@ -954,12 +1143,18 @@ export function severeImbalanceForDoc(doc: ProfileDoc): SevereImbalance {
   const a = doc.assessment;
   const findings = a?.findings.length ?? 0;
   const poorForms = a ? [a.squatForm, a.hingeForm, a.benchForm].filter((f) => f === 'poor').length : 0;
-  const balanceMinSec = a ? Math.min(Number(a.balanceLeftSec || 0), Number(a.balanceRightSec || 0)) : 0;
+  // A blank balance (0, 0, or missing) is unmeasured, not a failed
+  // test: it never triggers the balance reason. Only a measured side
+  // over 0 and under 10 seconds counts.
+  const measuredSides = a
+    ? [Number(a.balanceLeftSec || 0), Number(a.balanceRightSec || 0)].filter((n) => Number.isFinite(n) && n > 0)
+    : [];
+  const balanceMinSec = measuredSides.length > 0 ? Math.min(...measuredSides) : 0;
   const healthCount = (doc.healthFlags?.length ?? 0) + (doc.contraindications?.length ?? 0);
   const reasons: string[] = [];
   if (findings >= 5) reasons.push(`${findings} movement patterns flagged`);
   if (findings >= 3 && poorForms >= 2) reasons.push(`${findings} movement patterns flagged and ${poorForms} poor form ratings`);
-  if (findings >= 3 && balanceMinSec < 10) reasons.push(`${findings} movement patterns flagged and balance under 10 seconds on one side`);
+  if (findings >= 3 && balanceMinSec > 0 && balanceMinSec < 10) reasons.push(`${findings} movement patterns flagged and balance under 10 seconds on one side`);
   if (findings >= 4 && healthCount > 0) reasons.push(`${findings} movement patterns flagged with health flags to work around`);
   return { severe: reasons.length > 0, reasons, findings, poorForms, balanceMinSec };
 }
@@ -968,14 +1163,30 @@ function correctiveRetestImproved(doc: ProfileDoc): boolean {
   const a = doc.assessment;
   if (!a) return false;
   const since = doc.assessmentApprovedAt || doc.assessmentReviewedAt || '';
-  const baseMin = Math.min(Number(a.balanceLeftSec || 0), Number(a.balanceRightSec || 0));
   return approvedRetests(doc).some((r) => {
     if (since && String(r.date || '') < since) return false;
     if ((r as { clean?: boolean }).clean === true) return true;
-    const left = Number((r as { balanceLeftSec?: number }).balanceLeftSec || 0);
-    const right = Number((r as { balanceRightSec?: number }).balanceRightSec || 0);
-    return left >= 20 && right >= 20 && Math.min(left, right) >= baseMin + 5;
+    // A not-clean retest releases the block only when its re-screen
+    // shows fewer findings than before. Better balance alone no
+    // longer releases it: balance was never the whole picture.
+    const retest = r as unknown as RetestEntry;
+    if (!Array.isArray(retest.findings)) return false;
+    if (typeof retest.previousFindingsCount === 'number') {
+      return retest.findings.length < retest.previousFindingsCount;
+    }
+    return retest.findings.length < a.findings.length;
   });
+}
+
+/** True when Derek's corrective override is in force for the current
+ * assessment. An override older than the latest assessment submission
+ * was granted for the old assessment and does not carry over. */
+export function correctiveOverrideActive(doc: ProfileDoc): boolean {
+  if (doc.correctiveOverrideApproved !== true) return false;
+  const overrideAt = doc.correctiveOverrideAt || doc.correctiveOverrideReviewedAt || '';
+  const submittedAt = doc.assessmentSubmittedAt || '';
+  if (overrideAt && submittedAt && overrideAt < submittedAt) return false;
+  return true;
 }
 
 /** Corrective-first block: severe imbalance holds the phase at Phase 1
@@ -987,7 +1198,7 @@ function correctiveRetestImproved(doc: ProfileDoc): boolean {
 export function correctiveBlockActive(doc: ProfileDoc): boolean {
   if (!doc.assessmentDone || assessmentStatus(doc) !== 'approved') return false;
   if (!severeImbalanceForDoc(doc).severe) return false;
-  if (doc.correctiveOverrideApproved === true) return false;
+  if (correctiveOverrideActive(doc)) return false;
   return !correctiveRetestImproved(doc);
 }
 
@@ -1015,23 +1226,114 @@ export function loggedToday(entries: { date?: string }[] | undefined, kind?: str
   });
 }
 
-/** Credited cardio minutes for one log entry. Clients log ACTUAL minutes
- * plus the intensity; high-intensity (HIIT) minutes count double in the
- * weekly total, so 20 hard minutes count as 40. Zone 2 counts as logged.
- * Old entries with no zone count as logged. */
-export function cardioCreditMinutes(entry: { minutes?: unknown; zone?: unknown }): number {
+/** Credited cardio minutes for one log entry. Clients log ACTUAL
+ * minutes plus the intensity. Only the hard interval portion of a
+ * HIIT session counts double, never the whole session: credit is
+ * minutes plus the interval minutes, capped at the session length.
+ * With no interval minutes logged, about a third of the session is
+ * taken as hard intervals, so a 30-minute HIIT session credits about
+ * 40, not 60. Zone 2 counts as logged. Old entries with no zone
+ * count as logged. */
+export function cardioCreditMinutes(entry: { minutes?: unknown; zone?: unknown; intervalMinutes?: unknown }): number {
   const mins = Number(entry.minutes || 0);
   if (!Number.isFinite(mins) || mins <= 0) return 0;
   // Sanity cap: a typo entry cannot credit more than 600 minutes.
   const capped = Math.min(mins, 600);
-  return entry.zone === 'HIIT' ? capped * 2 : capped;
+  if (entry.zone !== 'HIIT') return capped;
+  const rawInterval = Number(entry.intervalMinutes);
+  const interval = Number.isFinite(rawInterval) && rawInterval >= 0 ? rawInterval : capped / 3;
+  return Math.min(600, capped + Math.min(interval, capped));
 }
 
 /** Credited cardio minutes across entries, optionally only since a time. */
-export function cardioCreditedSum(entries: { date?: string; minutes?: unknown; zone?: unknown }[] | undefined, sinceMs?: number): number {
+export function cardioCreditedSum(entries: { date?: string; minutes?: unknown; zone?: unknown; intervalMinutes?: unknown }[] | undefined, sinceMs?: number): number {
   return (entries || [])
     .filter((c) => sinceMs === undefined || new Date(String(c.date)).getTime() >= sinceMs)
     .reduce((s, c) => s + cardioCreditMinutes(c), 0);
+}
+
+/** Credited Zone 2 minutes in total: every non-HIIT entry. Old
+ * entries with no zone count here, the same as they count as logged. */
+export function zone2BaseMinutes(doc: ProfileDoc): number {
+  return (doc.cardio || [])
+    .filter((c) => (c as { zone?: unknown }).zone !== 'HIIT')
+    .reduce((sum, c) => sum + cardioCreditMinutes(c as { minutes?: unknown; zone?: unknown; intervalMinutes?: unknown }), 0);
+}
+
+function weeksSinceApproval(doc: ProfileDoc): number {
+  const start = programStartMs(doc);
+  if (start === null) return 0;
+  return Math.max(0, Math.floor((Date.now() - start) / (7 * 24 * 60 * 60 * 1000)));
+}
+
+export interface Zone2Target {
+  minutes: number;
+  line: string;
+}
+
+/** Weekly Zone 2 target, ramped instead of presenting 150 to 300 on
+ * day one: 60, then 90, 120, then 150 minutes a week as the weeks
+ * since approval and the logged base grow. At 150 the range opens to
+ * 150 to 300. Talk test: full sentences the whole time. */
+export function zone2TargetForDoc(doc: ProfileDoc): Zone2Target {
+  const weeks = weeksSinceApproval(doc);
+  const base = zone2BaseMinutes(doc);
+  const byWeeks = weeks >= 6 ? 150 : weeks >= 4 ? 120 : weeks >= 2 ? 90 : 60;
+  const byBase = base >= 600 ? 150 : base >= 300 ? 120 : base >= 150 ? 90 : 60;
+  const minutes = Math.max(byWeeks, byBase);
+  if (minutes >= 150) {
+    return { minutes, line: 'Zone 2 target: 150 to 300 minutes a week, easy enough to talk in full sentences the whole time. Build toward the top of that range only as it stays easy.' };
+  }
+  return { minutes, line: `Zone 2 target for now: about ${minutes} minutes a week, easy enough to talk in full sentences the whole time. It builds toward 150 to 300 minutes a week over the first weeks. Start where you are and add a little at a time.` };
+}
+
+export interface HiitGate {
+  unlocked: boolean;
+  line: string;
+}
+
+const HIIT_FLAG = /heart|coronary|blood pressure|hypertension|pregnan/i;
+
+/** HIIT gate (Dec 19, 2026): HIIT is not a day-one option. It unlocks
+ * once the assessment is approved and either the client is in Phase 2
+ * or later, or they have at least 4 weeks of approved training with
+ * at least 300 credited Zone 2 minutes of base. Heart, blood
+ * pressure, or pregnancy flags keep it locked until Derek clears it
+ * in Coach, whatever the phase. */
+export function hiitGateForDoc(doc: ProfileDoc): HiitGate {
+  if (!assessmentApproved(doc)) {
+    return { unlocked: false, line: 'HIIT unlocks after Derek approves your assessment and your easy cardio base is built. For now, Zone 2 walking is the work.' };
+  }
+  const flagged = docHealthFlags(doc).filter((f) => HIIT_FLAG.test(f));
+  if (flagged.length > 0 && doc.hiitClearedByCoach !== true) {
+    return { unlocked: false, line: 'HIIT stays locked with your health flags until Derek clears it in Coach and your doctor is fine with hard efforts. Zone 2 counts toward the same weekly total.' };
+  }
+  const phase = phaseForDoc(doc);
+  const weeks = weeksSinceApproval(doc);
+  const base = Math.round(zone2BaseMinutes(doc));
+  if (phase >= 2 || (weeks >= 4 && base >= 300)) {
+    return { unlocked: true, line: 'HIIT is open: 1 to 2 short sessions a week at most, hard efforts with easy recovery between. Only the hard interval minutes count double. If you take a beta blocker, go by effort and the talk test, not heart rate numbers.' };
+  }
+  return { unlocked: false, line: `HIIT unlocks in Phase 2, or after 4 weeks of approved training with 300 credited Zone 2 minutes of base. You have about ${base} Zone 2 minutes so far. Zone 2 counts toward the same weekly total.` };
+}
+
+/** Honest session length line for one workout, from the data layer
+ * estimate (tempo, rest, sets, transitions), with the corrective
+ * warm-up that sits inside it named. With no workout, it names the
+ * session length the client picked. */
+export function sessionMinutesLineForDoc(doc: ProfileDoc, workout?: Workout): string {
+  if (!workout) {
+    return `You picked ${doc.sessionMinutes || 30}-minute sessions. Each workout fits that pick, corrective warm-up counted inside it.`;
+  }
+  const cap = doc.sessionMinutes || workout.minutes || 30;
+  const corrective = correctivePlanForDoc(doc, cap);
+  const fitted = fitExercisesToMinutes(workout.exercises, workout.phase, cap, corrective.inWorkoutMinutes);
+  const estimated = dataEstimatedWorkoutMinutes({ ...workout, exercises: fitted }, { correctiveMinutes: corrective.inWorkoutMinutes, sessionMinutes: cap });
+  const minutes = Number.isFinite(estimated) && estimated > 0 ? Math.round(estimated) : workout.minutes;
+  const correctivePart = corrective.inWorkoutMinutes > 0
+    ? ` That includes about ${corrective.inWorkoutMinutes} minutes of corrective warm-up.`
+    : '';
+  return `Plan on about ${minutes} minutes for this workout.${correctivePart}`;
 }
 
 /** "Last logged 12 Nov" for a log list, or null when nothing is logged.
@@ -1350,6 +1652,105 @@ export function lastSplitIndex(doc: ProfileDoc, days: SplitDay[], style: Trainin
   return days.findIndex((d) => d.workoutId === wid);
 }
 
+// ---------- Rest rule gate (Dec 19, 2026) ----------
+// The copy always said muscles rest 1 to 2 days, but any workout
+// could start any day. This gate is the plain version: a strength
+// workout is blocked when the same muscle group was trained today or
+// yesterday (under 24 hours by day), unless Derek overrode it in
+// Coach for this occurrence. A different muscle group, Zone 2,
+// corrective work, and balance practice stay open.
+export interface RestGate {
+  blocked: boolean;
+  line: string;
+  /** Muscle groups that overlap with the last workout: push, pull, legs. */
+  groups: string[];
+}
+
+const GROUP_MUSCLES: Record<string, string[]> = {
+  full: ['push', 'pull', 'legs'],
+  upper: ['push', 'pull'],
+  lower: ['legs'],
+  push: ['push'],
+  pull: ['pull'],
+  legs: ['legs'],
+  short: [],
+};
+
+/** Split group for a workout id or title, or null when it cannot be
+ * told. Short, core, balance, and cardio sessions are not strength
+ * days and never block or get blocked. */
+export function workoutGroupFor(workout: { id?: string; title?: string; day?: string } | string): string | null {
+  const id = typeof workout === 'string' ? workout : String(workout.id || '');
+  const text = `${id} ${typeof workout === 'string' ? '' : `${workout.title || ''} ${workout.day || ''}`}`.toLowerCase();
+  // Short daily blocks are strength sessions, not rest days.
+  if (/track-block|short session/.test(text)) return 'full';
+  if (/core|balance|mobility|cardio|zone|corrective/.test(text)) return 'short';
+  if (/push/.test(text)) return 'push';
+  if (/pull/.test(text)) return 'pull';
+  if (/legs|lower/.test(text)) return 'legs';
+  if (/upper/.test(text)) return 'upper';
+  if (/full|day1|p[1-5][ab]\b|p[1-5]-(30|45|60)\b|p[1-5]a|p[1-5]b/.test(text)) return 'full';
+  return null;
+}
+
+function latestWorkoutGroups(doc: ProfileDoc): string[] {
+  const latest = latestWorkout(doc);
+  if (!latest) return [];
+  const wid = resolveWorkoutId(String(latest.workoutId || ''));
+  if (wid === CUSTOM_WORKOUT_ID) {
+    const log = (latest as { log?: Record<string, { s?: string }> }).log;
+    return customGroupsForLog(log).filter((g) => g !== 'core');
+  }
+  const group = workoutGroupFor(wid);
+  return group ? GROUP_MUSCLES[group] || [] : [];
+}
+
+export function restGateForDoc(doc: ProfileDoc, workout: Workout | { id?: string; title?: string; day?: string }): RestGate {
+  const group = workoutGroupFor(workout as { id?: string; title?: string; day?: string });
+  if (!group || group === 'short') {
+    return { blocked: false, line: 'Rest rule: this is not a strength day, so it stays open.', groups: [] };
+  }
+  const latestDate = latestWorkoutDate(doc);
+  if (!latestDate || (latestDate !== todayDayKey() && latestDate !== yesterdayDayKey())) {
+    return { blocked: false, line: 'Rest rule: your muscles have had their rest. Train as planned.', groups: [] };
+  }
+  const trained = latestWorkoutGroups(doc);
+  const wanted = GROUP_MUSCLES[group] || [];
+  const overlap = wanted.filter((g) => trained.includes(g));
+  if (overlap.length === 0) {
+    return { blocked: false, line: 'Rest rule: different muscles than your last workout, so this stays open.', groups: [] };
+  }
+  const overrideDay = doc.restOverrideApprovedAt ? dayKeyOf(doc.restOverrideApprovedAt) : '';
+  const overrideLive = doc.restOverrideApproved === true
+    && (!overrideDay || overrideDay === todayDayKey() || overrideDay === yesterdayDayKey());
+  const when = latestDate === todayDayKey() ? 'today' : 'yesterday';
+  const names = overlap.join(' and ');
+  if (overrideLive) {
+    return { blocked: false, line: `You trained ${names} ${when}. Derek overrode the rest rule in Coach for this one. Keep it honest and stop if form falls apart.`, groups: overlap };
+  }
+  return {
+    blocked: true,
+    line: `You trained ${names} ${when}. The same muscles need 1 to 2 rest days before they train hard again, so this workout is blocked today. Do Zone 2, your corrective day, balance practice, or a different muscle group instead. Derek can override this in Coach.`,
+    groups: overlap,
+  };
+}
+
+/** Plain weekly schedule truth for the client's style and days, so a
+ * full-body pick that cannot fit rest days in a week says so. */
+export function weeklyScheduleLine(doc: ProfileDoc): string {
+  const days = doc.trainingDays || 3;
+  if (doc.trainingStyle === 'full-body') {
+    if (days > 3) {
+      return `Full-body trains the same muscles every strength day, so it needs 1 to 2 rest days between sessions. That fits 2 to 3 days a week, not ${days}. At ${days} days, Upper / Lower or Push / Pull / Legs fits the week with rest built in.`;
+    }
+    return `Full-body ${days} ${days === 1 ? 'day' : 'days'} a week, with 1 to 2 rest days between strength days. Zone 2 and corrective work can sit on the days between.`;
+  }
+  if (doc.trainingStyle === 'short') {
+    return 'Short sessions most days, with a rest day between block days and one full rest day in the week. Sore or tired beats the schedule: take the day off.';
+  }
+  return `${days} strength days a week. Each muscle group rests before it trains hard again, and one day in the week is a full rest day.`;
+}
+
 /** Whole days since the last check-in, 0 when one was logged today. */
 export function missedCheckinDays(doc: ProfileDoc): number {
   const days = (doc.checkins || []).map((c) => String(c.date || '').slice(0, 10));
@@ -1371,10 +1772,10 @@ export function recoveryScoreForDoc(doc: ProfileDoc): number | null {
  * Tiers use the recovery score from the last check-in: 70 and up is
  * good, 50 to 69 is ok, below 50 is bad. Only a check-in from today
  * or yesterday counts; an older one is stale, so the client trains
- * as planned. A note that mentions sharp, new, or worsening pain,
- * chest pain, or dizziness is a pain flag, not a volume tier: the
- * client is told to see a doctor or physical therapist, and no
- * workout is prescribed around pain. */
+ * as planned. Pain is different: a pain report or pain note (see
+ * painFlagForDoc) is a pain flag, not a volume tier, and it persists
+ * until Derek clears it in Coach. The client is told to see a doctor
+ * or physical therapist, and no workout is prescribed around pain. */
 export type VolumeTier = 'good' | 'ok' | 'bad' | 'none' | 'pain';
 export interface VolumeAdjustment {
   tier: VolumeTier;
@@ -1388,10 +1789,65 @@ export interface VolumeAdjustment {
   /** Plain line shown to the client on Today and in Workouts. */
   line: string;
 }
-const PAIN_NOTE = /\b(sharp|stabbing|chest pain|dizzy|dizziness|worsening|getting worse|new pain)\b/i;
+const PAIN_NOTE = /\b(pain|painful|hurts?|hurting|numb|numbness|tingling|chest (tightness|pain|pressure)|shortness of breath|short of breath|faint|fainted|fainting|dizzy|dizziness|swelling|swollen|sharp|stabbing|worsening|getting worse)\b/i;
+const PAIN_NEGATED = /\b(no|not|never|without|isn't|isnt|don't|dont|doesn't|doesnt|free of)\s+(any\s+|more\s+)?(pain|painful|hurts?|hurting|numbness|tingling|dizziness|swelling|chest pain)\b|\bpain[-\s]?free\b|\bnot hurting\b/gi;
+
+/** True when a note reports pain or a red-flag symptom. Plain
+ * negations do not count: "no pain", "pain free", and "not hurting"
+ * are good news, not a pain flag. "No pain but dizzy" still counts,
+ * because only the negated phrase is removed. */
+export function painNoteMatches(note: string | undefined | null): boolean {
+  const text = String(note || '').replace(PAIN_NEGATED, ' ');
+  return PAIN_NOTE.test(text);
+}
+
+export interface PainFlag {
+  active: boolean;
+  line: string;
+  /** Date of the latest pain report or pain note still in force. */
+  since: string | null;
+}
+
+/** Persistent pain flag (Dec 19, 2026): a pain report or a check-in
+ * pain note stays in force until Derek clears it in Coach
+ * (painClearedAt). It does not expire because a day passed or a later
+ * check-in forgot to mention it. Derek cannot fix, treat, diagnose,
+ * or cure pain; sharp, new, or worsening pain, chest symptoms,
+ * numbness, tingling, swelling, fainting, or shortness of breath go
+ * to a doctor or physical therapist. */
+export function painFlagForDoc(doc: ProfileDoc): PainFlag {
+  const clearedAt = doc.painClearedAt || '';
+  const hits: string[] = [];
+  for (const report of doc.painReports || []) {
+    const date = String(report.date || '');
+    if (date && date > clearedAt) hits.push(date);
+  }
+  for (const checkin of doc.checkins || []) {
+    const date = String(checkin.date || '');
+    if (date && date > clearedAt && painNoteMatches(String((checkin as { note?: string }).note || ''))) {
+      hits.push(date);
+    }
+  }
+  if (hits.length === 0) {
+    return { active: false, line: 'No pain flag in force.', since: null };
+  }
+  const since = hits.sort()[hits.length - 1];
+  return {
+    active: true,
+    since,
+    line: 'Pain flag in force. See a doctor or physical therapist, and tell Derek. No workout until Derek clears this in Coach. Derek cannot fix, treat, diagnose, or cure pain.',
+  };
+}
+
 export function volumeTierForDoc(doc: ProfileDoc): VolumeAdjustment {
   const checkins = doc.checkins || [];
   const planned: VolumeAdjustment = { tier: 'none', setsDrop: 0, dropAccessories: false, shortOnly: false, line: 'No check-in yet. Train as planned.' };
+  // Pain outranks every volume tier and persists until Derek clears
+  // it, even when the note is older than yesterday.
+  const pain = painFlagForDoc(doc);
+  if (pain.active) {
+    return { tier: 'pain', setsDrop: 0, dropAccessories: false, shortOnly: false, line: pain.line };
+  }
   if (checkins.length === 0) return planned;
   const last = checkins[checkins.length - 1] as { date?: string; note?: string } | undefined;
   if (!last) return planned;
@@ -1403,9 +1859,6 @@ export function volumeTierForDoc(doc: ProfileDoc): VolumeAdjustment {
   const yesterday = yesterdayDayKey();
   if (lastDate !== today && lastDate !== yesterday) {
     return { ...planned, line: 'No check-in in the last day. Train as planned.' };
-  }
-  if (PAIN_NOTE.test(String(last.note || ''))) {
-    return { tier: 'pain', setsDrop: 0, dropAccessories: false, shortOnly: false, line: 'You noted sharp, new, or worsening pain. See a doctor or physical therapist. No workout today.' };
   }
   const rec = recoveryScoreForDoc(doc);
   if (rec === null) return planned;
@@ -2540,4 +2993,4 @@ export function saveLocalAuth(auth: { email: string; displayName: string }) {
   }
 }
 
-export type { AssessmentResult, FindingId, GoalType };
+export type { AssessmentResult, FindingId, GoalType, PainReport, RetestEntry };

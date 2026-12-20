@@ -89,11 +89,14 @@ export const PHASES: PhaseInfo[] = [
 
 // Weekly sets per muscle, by phase. Shorter sessions hit each muscle
 // with fewer sets, so they need more days a week to reach the same
-// weekly total. 15 minutes needs 4 days, 30 minutes needs 3 days, and
-// 45 or more minutes needs 2 days in Phases 1-2 and 3 days in Phases 3-5,
-// where the sets per muscle are higher. 60 minutes needs the same as
-// 45 or more: it is a longer session, not more days. Always with 1 to 2
-// rest days between strength days.
+// weekly total (Derek, Dec 19, 2026: do not push the minutes, fit
+// the dose to the pick and keep weekly volume good). At the honest
+// time model below, 30-minute sessions need 6 split days in every
+// phase, 45 minutes needs 3 full-body days in Phases 1-2, 4 Upper /
+// Lower days in Phases 3 and 5, and 6 split days in Phase 4, and
+// 60 minutes needs 2 days in Phases 1-2 and 3 days in Phases 3-5.
+// Legs count as one muscle group here: squat, hinge, and single-leg
+// patterns rotate across the week and add up to the legs total.
 export const PHASE_WEEKLY_SETS: Record<number, string> = {
   1: '6 to 10',
   2: '8 to 12',
@@ -102,10 +105,24 @@ export const PHASE_WEEKLY_SETS: Record<number, string> = {
   5: '10 to 15',
 };
 
+/** Fewest training days a week that can hit the phase weekly sets
+ * at this session length, under the honest time model. */
 export function daysForTime(timeMin: 15 | 30 | 45 | 60, phase: number): number {
-  if (timeMin === 15) return 4;
-  if (timeMin === 30) return 3;
+  if (timeMin === 15) return 6;
+  if (timeMin === 30) return 6;
+  if (timeMin === 45) return phase <= 2 ? 3 : phase === 4 ? 6 : 4;
   return phase >= 3 ? 3 : 2;
+}
+
+/** Corrective cap inside the session pick, by pick. Mirrors
+ * correctiveCapMinutes in store.ts: 6 minutes inside 30, 9 inside
+ * 45, 10 inside 60. Dose design budgets the full cap, so a session
+ * fits its pick even when the whole cap is used. */
+export function correctiveCapForPick(pickMinutes: number): number {
+  if (pickMinutes >= 60) return 10;
+  if (pickMinutes >= 45) return 9;
+  if (pickMinutes >= 30) return 6;
+  return Math.max(4, Math.round(pickMinutes / 3));
 }
 
 // ------------------------------------------------- REP RANGES + PROGRESSION
@@ -231,7 +248,7 @@ export function weekStepFor(weekInStretch: number): WeekStep {
     return { microWeek, repsDelta: 1, setsDelta: 0, line: 'Week 2 of this block: add 1 rep on your main lifts.' };
   }
   if (microWeek === 3) {
-    return { microWeek, repsDelta: 0, setsDelta: 1, line: 'Week 3 of this block: add 1 set on your main lifts, up to the top of your Phase set range.' };
+    return { microWeek, repsDelta: 0, setsDelta: 1, line: 'Week 3 of this block: your main lifts get 1 extra set and an accessory or core move gives one back, so the session still fits your time pick.' };
   }
   if (microWeek === 4) {
     return { microWeek, repsDelta: 0, setsDelta: 0, line: 'Retest week. Do the retest as written, then train as planned.' };
@@ -284,13 +301,167 @@ export const MOVEMENT_WARMUP_LINE =
 // the stated minutes. Full sessions (30 minutes and up) get 5 minutes
 // of warm-up and 5 minutes of cool-down. Short sessions (under 30
 // minutes) get 2 minutes of each, so the main work still has real
-// time: a 12-minute first workout is 2 minutes warm-up, 8 minutes
-// main work, 2 minutes cool-down, not 2 minutes of main work.
-export function workoutSplitLine(minutes: number): string {
-  const warm = minutes >= 30 ? 5 : 2;
+// time: the short first workout is 2 minutes warm-up, about 10
+// minutes main work, 2 minutes cool-down, not 2 minutes of main work.
+// Corrective work sits inside the warm-up segment: when the capped
+// corrective block runs longer than 5 minutes, it is the warm-up.
+export function workoutSplitLine(minutes: number, correctiveMinutes = 0): string {
+  const warm = Math.max(minutes >= 30 ? 5 : 2, Math.round(correctiveMinutes || 0));
   const cool = minutes >= 30 ? 5 : 2;
   const main = Math.max(1, minutes - warm - cool);
-  return `${minutes} minutes total. Warm-up ${warm} minutes, main ${main} minutes, cool-down ${cool} minutes.`;
+  const warmPart = correctiveMinutes > 0
+    ? `warm-up and corrective work ${warm} minutes`
+    : `warm-up ${warm} minutes`;
+  return `About ${minutes} minutes total: ${warmPart}, main work ${main} minutes, cool-down ${cool} minutes.`;
+}
+
+// Honest session time (Dec 19, 2026 audit, item 3; time fit the same
+// day). The dose is built to fit the pick, and the label is this
+// estimate, rounded up, so the label is never more than 1 minute
+// above the model and never promises less time than the dose takes.
+// Model: each set takes the top of the phase rep range (a stored
+// accessory or core dose outside the range keeps its own count, and
+// each side, leg, or arm counts twice; timed moves count their
+// seconds, each side twice) at the move tempo, or the phase tempo
+// when the move stores none (Phase 1 4/2/1, Phase 2 3/2/1, Phases 3
+// to 5 3/1/1). Rest counts between sets, never after the last set.
+// Superset partners alternate one set each and rest once after the
+// round, at the longest rest in the group, so the shared rest is
+// counted once, not once per move. Setup and moving between moves
+// counts 45 seconds per exercise. Warm-up and cool-down are 5
+// minutes each, or 2 minutes each when the stated minutes are under
+// 30. Corrective work is the warm-up, not time on top of it:
+// correctiveMinutes only adds the part past the warm-up minutes, so
+// it is never double counted, and dose design budgets the full cap
+// for the pick (6, 9, or 10 minutes) inside the total. setsScale
+// scales the sets on every move, rounded to whole sets and never
+// below 1.
+const PHASE_TEMPO_SEC: Record<number, number> = { 1: 7, 2: 6, 3: 5, 4: 5, 5: 5 };
+
+function tempoSeconds(tempo: string | undefined, phase: number): number {
+  if (tempo) {
+    const parts = tempo.split('/').map((x) => Number(x));
+    if (parts.length >= 2 && parts.every((x) => Number.isFinite(x) && x >= 0)) {
+      return parts.reduce((a, b) => a + b, 0);
+    }
+  }
+  return PHASE_TEMPO_SEC[phase] ?? 6;
+}
+
+export interface WorkoutTimeBreakdown {
+  totalMinutes: number;
+  warmupMinutes: number;
+  mainMinutes: number;
+  cooldownMinutes: number;
+}
+
+export function estimatedWorkoutBreakdown(
+  w: Workout,
+  opts?: { correctiveMinutes?: number; setsScale?: number; sessionMinutes?: number },
+): WorkoutTimeBreakdown {
+  const [lo, hi] = phaseRepRange(w.phase);
+  const scale = opts?.setsScale && Number.isFinite(opts.setsScale) && opts.setsScale > 0 ? opts.setsScale : 1;
+  const setSeconds = (ex: Exercise): number => {
+    const parsed = parseReps(ex.reps);
+    const eachSide = /each (side|leg|arm)/i.test(ex.reps) ? 2 : 1;
+    if (parsed.timed || parsed.count === null) {
+      const secs = Number(ex.reps.match(/(\d+)/)?.[1] ?? 30);
+      return secs * eachSide;
+    }
+    const reps = parsed.count >= lo && parsed.count <= hi ? hi : parsed.count;
+    return reps * eachSide * tempoSeconds(ex.tempo, w.phase);
+  };
+  const groups = new Map<string, Exercise[]>();
+  for (const ex of w.exercises) {
+    const key = ex.superset ? `superset:${ex.superset}` : `single:${groups.size}:${ex.id}`;
+    const list = groups.get(key) || [];
+    list.push(ex);
+    groups.set(key, list);
+  }
+  let mainSec = 45 * w.exercises.length;
+  for (const list of groups.values()) {
+    const setsOf = (ex: Exercise) => Math.max(1, Math.round(ex.sets * scale));
+    if (list.length === 1) {
+      const ex = list[0];
+      const sets = setsOf(ex);
+      mainSec += sets * setSeconds(ex) + Math.max(0, sets - 1) * Math.max(0, ex.restSec || 0);
+    } else {
+      const rounds = Math.max(...list.map(setsOf));
+      const groupRest = Math.max(...list.map((ex) => Math.max(0, ex.restSec || 0)));
+      for (let round = 0; round < rounds; round++) {
+        for (const ex of list) if (setsOf(ex) > round) mainSec += setSeconds(ex);
+        if (round < rounds - 1) mainSec += groupRest;
+      }
+    }
+  }
+  const stated = opts?.sessionMinutes && opts.sessionMinutes > 0 ? opts.sessionMinutes : w.minutes;
+  const warmMin = stated < 30 ? 2 : 5;
+  const coolMin = stated < 30 ? 2 : 5;
+  const correctiveMin = Math.max(0, opts?.correctiveMinutes || 0);
+  const warmupMin = Math.max(warmMin, correctiveMin);
+  const mainMin = mainSec / 60;
+  return {
+    totalMinutes: Math.ceil(mainMin + warmupMin + coolMin),
+    warmupMinutes: warmupMin,
+    mainMinutes: Math.round(mainMin * 10) / 10,
+    cooldownMinutes: coolMin,
+  };
+}
+
+export function estimatedWorkoutMinutes(
+  w: Workout,
+  opts?: { correctiveMinutes?: number; setsScale?: number; sessionMinutes?: number },
+): number {
+  return estimatedWorkoutBreakdown(w, opts).totalMinutes;
+}
+
+/** Trim a resolved session so it fits a minute cap under the honest
+ * model, corrective cap included. Accessories and core give sets
+ * back first, then compounds, and a move is dropped only when the
+ * cap is so small that trimming sets cannot fit it (a 15-minute
+ * Best pick). Patterns, planes, and compounds are kept as long as
+ * the cap allows. Returns the fitted exercises; the estimate of the
+ * result is at or under the cap, or as close as one set of the
+ * first compound allows. */
+export function fitExercisesToMinutes(
+  exercises: Exercise[],
+  phase: number,
+  capMinutes: number,
+  correctiveMinutes = 0,
+): Exercise[] {
+  let out = exercises.map((ex) => ({ ...ex }));
+  const estimate = (list: Exercise[]) => estimatedWorkoutMinutes(
+    { id: 'fit', title: 'Fit', phase, day: '', minutes: capMinutes, exercises: list },
+    { correctiveMinutes, sessionMinutes: capMinutes },
+  );
+  let guard = 0;
+  while (estimate(out) > capMinutes && guard++ < 200) {
+    // Trim one set from the lowest-priority move that still has a
+    // set to give: core first, then accessories, then compounds,
+    // latest in the session first within each kind.
+    const kindRank = (ex: Exercise) => {
+      const kind = exerciseKind(ex.name);
+      return kind === 'core' ? 0 : kind === 'accessory' ? 1 : kind === 'compound' ? 2 : 3;
+    };
+    const trimmable = out
+      .map((ex, i) => ({ ex, i }))
+      .filter(({ ex }) => ex.sets > 1)
+      .sort((a, b) => kindRank(a.ex) - kindRank(b.ex) || b.i - a.i);
+    if (trimmable.length) {
+      const target = trimmable[0].i;
+      out = out.map((ex, i) => (i === target ? { ...ex, sets: ex.sets - 1 } : ex));
+      continue;
+    }
+    if (out.length <= 1) break;
+    // Every move is down to one set and it still does not fit: drop
+    // the lowest-priority move, core and accessories first.
+    const droppable = out
+      .map((ex, i) => ({ ex, i }))
+      .sort((a, b) => kindRank(a.ex) - kindRank(b.ex) || b.i - a.i);
+    const drop = droppable[0].i;
+    out = out.filter((_, i) => i !== drop);
+  }
+  return out;
 }
 
 // --------------------------------------------------------------- WORKOUTS
@@ -322,9 +493,17 @@ const EXERCISE_VIDEOS: Record<string, string> = {
 // unlisted to Derek's YouTube channel Dec 17, 2026; frames checked
 // the same day, each clip shows Derek doing the named move.
 export const CES_TEMPLATE_VIDEOS: Record<string, string> = {
+  // Feet turn out and knee valgus share this clip on purpose: both
+  // templates activate with side-lying hip abduction, which is the
+  // move the clip shows (knee valgus adds clamshells in the text).
   'feet-turn-out': 'https://www.youtube.com/watch?v=-ZPe0ZB9Lxc',
   'knee-valgus': 'https://www.youtube.com/watch?v=-ZPe0ZB9Lxc',
-  'heel-rise': 'https://www.youtube.com/watch?v=TsfuXEmvrZk',
+  // No heel-rise clip. The old one was a standing calf raise, and a
+  // calf raise is not the heel-rise activation: the calves are the
+  // tight muscle there, and the activation is toe lifts plus glute
+  // bridges. No video is better than a video of the wrong move, so
+  // heel-rise shows the plain no-video line until Derek films toe
+  // lifts. The calf raise clip stays on Standing Calf Raise above.
 };
 
 // Demo videos for moves with no Derek clip yet. Curated form demos (slow lowering,
@@ -440,6 +619,23 @@ export const CUSTOM_ONLY_EXERCISES: Exercise[] = [
     ['Sit tall, band around your feet, one end in each hand.', 'Pull the band to your belly button.', 'Let it out slowly for 3 to 4 seconds.'],
     'Use a lighter band.',
     'Seated Cable Row', '4/2/1', undefined, 'seated-cable-row'),
+  // Bodyweight and dumbbell row variants (Dec 19, 2026 audit, item
+  // 4): a client with no cable machine still trains back. The
+  // doorframe and towel rows need no gear, only something sturdy
+  // to hold. No demo link yet, so the player shows the plain
+  // no-video line, never an invented link.
+  e('two-arm-dumbbell-row', 'Two-Arm Dumbbell Row', 3, '10 reps', 60,
+    ['Hold a dumbbell in each hand and hinge forward with a flat back.', 'Pull both weights to your belly button, squeezing your shoulder blades together.', 'Lower slowly for 3 to 4 seconds.'],
+    'Lighter dumbbells, or row one arm at a time with a hand on a chair.',
+    'Single-Arm Dumbbell Row', '4/2/1', undefined, 'single-arm-dumbbell-row'),
+  e('doorframe-row', 'Doorframe Row', 3, '12 reps', 45,
+    ['Stand facing a sturdy door frame and hold it with both hands at chest height.', 'Walk your feet close to the frame and lean back with a straight body, arms straight.', 'Pull your chest toward the frame, squeezing your shoulder blades together. Lower slowly for 3 to 4 seconds.'],
+    'Stand more upright with your feet closer to the frame.',
+    'Towel Row', '4/2/1'),
+  e('towel-row', 'Towel Row', 3, '12 reps', 45,
+    ['Loop a towel around a sturdy post or a closed, latched door handle. Check it holds before you lean on it.', 'Hold one end in each hand and lean back with a straight body, arms straight.', 'Pull your chest toward your hands, squeezing your shoulder blades together. Lower slowly for 3 to 4 seconds.'],
+    'Stand more upright with your feet closer to the post.',
+    'Doorframe Row', '4/2/1'),
   e('dumbbell-pullover', 'Dumbbell Pullover', 3, '10 reps', 60,
     ['Lie on a bench, hold one dumbbell with both hands over your chest.', 'Lower it slowly behind your head.', 'Pull it back over your chest.'],
     'Lighter dumbbell.',
@@ -510,6 +706,21 @@ export const CUSTOM_ONLY_EXERCISES: Exercise[] = [
     ['Start in a push-up position and walk your feet in so your hips lift high.', 'Bend your elbows and lower the top of your head toward the floor.', 'Press back up. Keep the movement slow and controlled.'],
     'Hands on a wall or sturdy chair, hips back, press away from the wall.',
     'Push-Up', '4/2/1'),
+  // Bodyweight press and shoulder variants, so a no-gear client
+  // never lands on a core move or an unavailable slot when the
+  // push-up and pike push-up are already in the session.
+  e('incline-push-up', 'Incline Push-Up', 3, '12 reps', 45,
+    ['Put your hands on a sturdy chair, counter, or wall, body in one straight line.', 'Lower your chest toward your hands with control.', 'Push back up until your arms are straight.'],
+    'Use a wall, or stand closer to it.',
+    'Push-Up', '4/2/1'),
+  e('standing-side-arm-raise', 'Standing Side Arm Raise', 3, '12 reps', 45,
+    ['Stand tall, arms at your sides.', 'Raise your arms out to shoulder height, thumbs up.', 'Lower slowly for 3 to 4 seconds.'],
+    'Raise only halfway, or one arm at a time holding a chair.',
+    'Pike Push-Up', '4/2/1'),
+  e('towel-biceps-curl', 'Towel Biceps Curl', 3, '12 reps', 45,
+    ['Stand on the middle of a towel and hold one end in each hand, palms forward.', 'Curl your hands up to your shoulders, pulling against the towel.', 'Lower slowly for 3 to 4 seconds.'],
+    'Pull more gently, or curl one arm at a time.',
+    'Doorframe Row', '4/2/1'),
   // Arms. The app tracks five muscle groups and has no arms group, so
   // curls count toward back volume and triceps work toward shoulders
   // volume, the push and pull groups they assist. See EXERCISE_MUSCLE.
@@ -529,11 +740,40 @@ export const CUSTOM_ONLY_EXERCISES: Exercise[] = [
     ['Stand at the cable machine, hands on the bar, elbows at your sides.', 'Press the bar down until your arms are straight.', 'Let it rise slowly for 3 to 4 seconds.'],
     'Lighter weight on the cable.',
     'Push-Up', '4/2/1'),
+  e('standing-hamstring-curl', 'Standing Hamstring Curl', 3, '12 reps each leg', 45,
+    ['Stand tall and hold a chair or wall for balance.', 'Bend one knee and bring your heel toward your glute.', 'Lower slowly for 3 to 4 seconds. Switch legs.'],
+    'Bend the knee only halfway.',
+    'Glute Bridge', '4/2/1', undefined, 'glute-bridge'),
   // Core
+  e('standing-march', 'Standing March', 2, '12 reps each side', 30,
+    ['Stand tall near a wall or chair you can touch for balance.', 'Lift one knee toward hip height and reach the opposite arm forward.', 'Lower slowly and switch sides. Keep your hips level and your belly braced.'],
+    'Lift the knee only a little, holding the chair.',
+    'Side Plank', '4/2/1'),
   e('standing-trunk-rotation', 'Standing Trunk Rotation', 3, '10 reps each side', 30,
     ['Stand tall with feet planted and hands together at your chest. Hold a light dumbbell only if it feels easy.', 'Turn your chest slowly to one side. Keep your hips facing forward.', 'Return to the middle, then turn to the other side. Small, smooth turns.'],
     'Turn only a little, with no weight.',
     'Bird Dog', '4/2/1', undefined, 'bird-dog'),
+  // Seed definitions for moves the time-fit dose dropped from
+  // planned sessions (Dec 19, 2026): reference tracks, swaps, and
+  // the custom log still clone them by name.
+  e('single-arm-dumbbell-row', 'Single-Arm Dumbbell Row', 3, '10 reps each arm', 45,
+    ['One hand and knee on a bench, dumbbell in the free hand.', 'Pull the weight to your hip.', 'Lower slowly for 3 seconds.'],
+    'Use a lighter dumbbell or a band.',
+    'Seated cable row', '4/2/1', undefined, 'seated-cable-row'),
+  e('step-up', 'Step-Up', 3, '10 reps each leg', 45,
+    ['Stand facing a low step or box.', 'Step up with one foot and drive through that heel.', 'Step down slowly and switch legs.'],
+    'Use a lower step, or hold a wall for balance.',
+    'Walking Lunge', '4/2/1', undefined, 'walking-lunge'),
+  e('single-leg-rdl', 'Single-Leg Romanian Deadlift', 2, '8 reps each leg', 45,
+    ['Stand on one leg, soft knee, dumbbell in the opposite hand.', 'Hinge at the hips and reach the weight toward the floor.', 'Stand tall, squeezing your glute.'],
+    'Touch a wall for balance, or keep the back toe on the floor.',
+    'Romanian deadlift with two legs', '4/2/1', undefined, 'romanian-deadlift'),
+  // Bird Dog lives here too: the first workout no longer carries
+  // it, and the split builders clone it by name.
+  e('bird-dog', 'Bird Dog', 2, '12 reps each side', 30,
+    ['Start on hands and knees, back flat.', 'Reach one arm forward and the opposite leg back.', 'Hold for 2 seconds, then switch sides without rocking your hips.'],
+    'Lift only the arm, or only the leg.',
+    'Dead bug', '4/2/1', undefined, 'dead-bug'),
   // Plank lives here now: it is no longer in the 45 and 60 minute
   // workouts, so this entry keeps it findable for the reference
   // tracks and the custom workout log.
@@ -592,11 +832,15 @@ const EXERCISE_ORDER: Record<string, { kind: ExerciseKind; rank: number; plane: 
   'Single-Arm Dumbbell Row': { kind: 'compound', rank: 25, plane: 'sagittal', pattern: 'horizontal-row' },
   'Resistance Band Row': { kind: 'compound', rank: 26, plane: 'sagittal', pattern: 'horizontal-row' },
   'Suspension Row': { kind: 'compound', rank: 27, plane: 'sagittal', pattern: 'horizontal-row' },
+  'Two-Arm Dumbbell Row': { kind: 'compound', rank: 25.5, plane: 'sagittal', pattern: 'horizontal-row' },
+  'Doorframe Row': { kind: 'compound', rank: 27.5, plane: 'sagittal', pattern: 'horizontal-row' },
+  'Towel Row': { kind: 'compound', rank: 27.6, plane: 'sagittal', pattern: 'horizontal-row' },
   'Barbell Overhead Press': { kind: 'compound', rank: 28, plane: 'sagittal', pattern: 'vertical-press' },
   'Dumbbell Overhead Press': { kind: 'compound', rank: 29, plane: 'sagittal', pattern: 'vertical-press' },
   'Seated Dumbbell Overhead Press': { kind: 'compound', rank: 30, plane: 'sagittal', pattern: 'vertical-press' },
   'Pike Push-Up': { kind: 'compound', rank: 31, plane: 'sagittal', pattern: 'vertical-press' },
   'Push-Up': { kind: 'compound', rank: 32, plane: 'sagittal', pattern: 'horizontal-press' },
+  'Incline Push-Up': { kind: 'compound', rank: 32.5, plane: 'sagittal', pattern: 'horizontal-press' },
   'Split Squat': { kind: 'compound', rank: 33, plane: 'sagittal', pattern: 'single-leg-knee' },
   'Step-Up': { kind: 'compound', rank: 34, plane: 'sagittal', pattern: 'single-leg-knee' },
   'Walking Lunge': { kind: 'compound', rank: 35, plane: 'sagittal', pattern: 'single-leg-knee' },
@@ -606,12 +850,15 @@ const EXERCISE_ORDER: Record<string, { kind: ExerciseKind; rank: number; plane: 
   'Hip Thrust': { kind: 'accessory', rank: 50, plane: 'sagittal', pattern: 'hip-extension' },
   'Glute Bridge': { kind: 'accessory', rank: 51, plane: 'sagittal', pattern: 'hip-extension' },
   'Leg Curl': { kind: 'accessory', rank: 52, plane: 'sagittal', pattern: 'knee-flexion' },
+  'Standing Hamstring Curl': { kind: 'accessory', rank: 52.5, plane: 'sagittal', pattern: 'knee-flexion' },
   'Leg Extension': { kind: 'accessory', rank: 53, plane: 'sagittal', pattern: 'knee-extension' },
   'Dumbbell Chest Fly': { kind: 'accessory', rank: 54, plane: 'sagittal', pattern: 'chest-fly' },
   'Dumbbell Pullover': { kind: 'accessory', rank: 55, plane: 'sagittal', pattern: 'pullover' },
   'Dumbbell Lateral Raise': { kind: 'accessory', rank: 56, plane: 'frontal', pattern: 'lateral-raise' },
+  'Standing Side Arm Raise': { kind: 'accessory', rank: 56.5, plane: 'frontal', pattern: 'lateral-raise' },
   'Dumbbell Biceps Curl': { kind: 'accessory', rank: 57, plane: 'sagittal', pattern: 'curl' },
   'Dumbbell Hammer Curl': { kind: 'accessory', rank: 58, plane: 'sagittal', pattern: 'curl' },
+  'Towel Biceps Curl': { kind: 'accessory', rank: 58.5, plane: 'sagittal', pattern: 'curl' },
   'Dumbbell Triceps Extension': { kind: 'accessory', rank: 59, plane: 'sagittal', pattern: 'triceps' },
   'Cable Triceps Pushdown': { kind: 'accessory', rank: 60, plane: 'sagittal', pattern: 'triceps' },
   'Dumbbell Shrug': { kind: 'accessory', rank: 61, plane: 'frontal', pattern: 'shrug' },
@@ -620,6 +867,7 @@ const EXERCISE_ORDER: Record<string, { kind: ExerciseKind; rank: number; plane: 
   'Russian Twist': { kind: 'core', rank: 71, plane: 'transverse', pattern: 'core-rotation' },
   'Standing Trunk Rotation': { kind: 'core', rank: 72, plane: 'transverse', pattern: 'core-rotation' },
   'Bird Dog': { kind: 'core', rank: 73, plane: 'transverse', pattern: 'core-anti-rotation' },
+  'Standing March': { kind: 'core', rank: 73.5, plane: 'transverse', pattern: 'core-anti-rotation' },
   'Side Plank': { kind: 'core', rank: 74, plane: 'frontal', pattern: 'core-lateral' },
   'Dead Bug': { kind: 'core', rank: 75, plane: 'sagittal', pattern: 'core-anti-extension' },
   'Plank': { kind: 'core', rank: 76, plane: 'sagittal', pattern: 'core-anti-extension' },
@@ -643,11 +891,39 @@ export function exerciseOrderRank(name: string): number {
 
 /** Stable session order: power, compounds heaviest first, accessories,
  * core. Equal ranks keep the written order. */
-export function sortExercisesByOrder<T extends { name: string }>(exercises: T[]): T[] {
+export function sortExercisesByOrder<T extends { name: string; superset?: string }>(exercises: T[]): T[] {
+  // Superset partners stay together at the place of the highest
+  // priority partner, so the player walks the pair in order:
+  // compound first, its superset partner next, then the next lift.
+  const groupRank = new Map<string, number>();
+  for (const ex of exercises) {
+    if (!ex.superset) continue;
+    const rank = exerciseOrderRank(ex.name);
+    groupRank.set(ex.superset, Math.min(groupRank.get(ex.superset) ?? rank, rank));
+  }
+  const rankOf = (ex: T) => (ex.superset ? groupRank.get(ex.superset) ?? exerciseOrderRank(ex.name) : exerciseOrderRank(ex.name));
   return exercises
     .map((ex, i) => ({ ex, i }))
-    .sort((a, b) => exerciseOrderRank(a.ex.name) - exerciseOrderRank(b.ex.name) || a.i - b.i)
+    .sort((a, b) => rankOf(a.ex) - rankOf(b.ex)
+      || String(a.ex.superset || '').localeCompare(String(b.ex.superset || ''))
+      || exerciseOrderRank(a.ex.name) - exerciseOrderRank(b.ex.name)
+      || a.i - b.i)
     .map(({ ex }) => ex);
+}
+
+/** Plain superset lines for a session, one per group, in session
+ * order. Empty when the session has no supersets. */
+export function supersetLinesFor(exercises: Exercise[]): string[] {
+  const groups = new Map<string, string[]>();
+  for (const ex of exercises) {
+    if (!ex.superset) continue;
+    const list = groups.get(ex.superset) || [];
+    if (!list.includes(ex.name)) list.push(ex.name);
+    groups.set(ex.superset, list);
+  }
+  return [...groups.values()]
+    .filter((names) => names.length > 1)
+    .map((names) => `Superset: ${names.join(' and ')}. Do one set of each, rest, then repeat.`);
 }
 
 export interface SessionExercise {
@@ -660,16 +936,38 @@ export interface SessionExercise {
  * order. A fallback keeps its own order class, so a home swap can
  * never leave an accessory or core move sitting in a compound slot:
  * it moves to its proper place in the session instead. */
+
+/** Reps for a swapped-in move. A one-side-at-a-time swap for a
+ * two-side move keeps the count and gains the each-side label, so
+ * the time model counts both sides. The reverse drops the label. */
+export function repsForSwap(planned: Exercise, candidate: Exercise): string {
+  const plannedEach = /each (side|leg|arm)/i.test(planned.reps);
+  const candidateEach = candidate.reps.match(/each (side|leg|arm)/i);
+  if (candidateEach && !plannedEach) {
+    const parsed = parseReps(planned.reps);
+    if (parsed.timed) return `${planned.reps} each ${candidateEach[1].toLowerCase()}`;
+    if (parsed.count !== null) return `${parsed.count} reps each ${candidateEach[1].toLowerCase()}`;
+  }
+  if (!candidateEach && plannedEach) return planned.reps.replace(/\s*each (side|leg|arm)/i, '');
+  return planned.reps;
+}
+
 export function resolveSessionExercises(
   exercises: Exercise[],
   equipment: string[] | undefined | null,
   flaggedIds: string[] = [],
+  healthFlags: string[] = [],
 ): SessionExercise[] {
   const flagged = new Set(flaggedIds);
   // Reserve every planned move the client can do, so an earlier swap
-  // cannot steal a later planned move and duplicate it.
+  // cannot steal a later planned move and duplicate it. A move that
+  // does not fit the client's health flags is never reserved and
+  // never handed back as doable (audit item 1).
   const used = new Set<string>(
-    exercises.filter((ex) => !flagged.has(ex.id) && exerciseNeedsMet(ex, equipment)).map((ex) => ex.name),
+    exercises
+      .filter((ex) => !flagged.has(ex.id) && exerciseNeedsMet(ex, equipment)
+        && !exerciseContraindicationReason(ex.name, healthFlags))
+      .map((ex) => ex.name),
   );
   const out: SessionExercise[] = [];
   for (const planned of exercises) {
@@ -683,17 +981,25 @@ export function resolveSessionExercises(
     const candidates = rawCandidates
       .map((name, i) => {
         const c = findExerciseByName(name);
+        const eachSideMismatch = c
+          && /each (side|leg|arm)/i.test(c.reps) !== /each (side|leg|arm)/i.test(planned.reps);
         const score = c
           ? (exercisePattern(c.name) === exercisePattern(planned.name) ? 4 : 0)
+            + (EXERCISE_MUSCLE[c.name] && EXERCISE_MUSCLE[c.name] === EXERCISE_MUSCLE[planned.name] ? 3 : 0)
             + (exercisePlane(c.name) === exercisePlane(planned.name) ? 2 : 0)
             + (exerciseKind(c.name) === exerciseKind(planned.name) ? 1 : 0)
+            - (eachSideMismatch ? 2 : 0)
           : -1;
         return { name, i, score };
       })
       .sort((a, b) => b.score - a.score || a.i - b.i)
       .map(({ name }) => name);
     let resolved: ResolvedExercise | null = null;
-    const mustSwap = flagged.has(planned.id) || !exerciseNeedsMet(planned, equipment);
+    const contraReason = exerciseContraindicationReason(planned.name, healthFlags);
+    const mustSwap = flagged.has(planned.id) || !!contraReason || !exerciseNeedsMet(planned, equipment);
+    const swapReason = flagged.has(planned.id)
+      ? 'you marked it'
+      : contraReason ? `contraindication: ${contraReason}` : exerciseNeeds(planned);
     if (!mustSwap) {
       resolved = { exercise: planned, swappedFrom: null, missingEquipment: null, unavailable: false };
     } else {
@@ -701,10 +1007,11 @@ export function resolveSessionExercises(
         const candidate = findExerciseByName(name);
         if (!candidate || used.has(candidate.name) || flagged.has(candidate.id)) continue;
         if (!exerciseNeedsMet(candidate, equipment)) continue;
+        if (exerciseContraindicationReason(candidate.name, healthFlags)) continue;
         resolved = {
-          exercise: { ...candidate, sets: planned.sets, reps: planned.reps, restSec: planned.restSec, tempo: planned.tempo ?? candidate.tempo },
+          exercise: { ...candidate, sets: planned.sets, reps: repsForSwap(planned, candidate), restSec: planned.restSec, tempo: planned.tempo ?? candidate.tempo, superset: planned.superset },
           swappedFrom: planned.name,
-          missingEquipment: flagged.has(planned.id) ? 'you marked it' : exerciseNeeds(planned),
+          missingEquipment: swapReason,
           unavailable: false,
         };
         break;
@@ -718,7 +1025,7 @@ export function resolveSessionExercises(
         resolved = {
           exercise: planned,
           swappedFrom: null,
-          missingEquipment: flagged.has(planned.id) ? 'you marked it' : exerciseNeeds(planned),
+          missingEquipment: swapReason,
           unavailable: true,
         };
       }
@@ -726,9 +1033,10 @@ export function resolveSessionExercises(
     if (resolved.swappedFrom) used.add(resolved.exercise.name);
     out.push({ planned, resolved });
   }
+  const order = sortExercisesByOrder(out.map((item) => item.resolved.exercise));
   return out
     .map((item, i) => ({ item, i }))
-    .sort((a, b) => exerciseOrderRank(a.item.resolved.exercise.name) - exerciseOrderRank(b.item.resolved.exercise.name) || a.i - b.i)
+    .sort((a, b) => order.indexOf(a.item.resolved.exercise) - order.indexOf(b.item.resolved.exercise) || a.i - b.i)
     .map(({ item }) => item);
 }
 
@@ -737,26 +1045,18 @@ export const WORKOUTS: Workout[] = [  {
     title: 'Your First Workout',
     phase: 1,
     day: 'Day 1',
-    minutes: 12,
-    note: 'Your very first session. Short, gentle, and made to be finished. Rest as long as you need between moves.',
+    minutes: 14,
+    note: 'Your very first session. Three moves, one set each. Short, gentle, and made to be finished. Rest as long as you need between moves.',
     exercises: [
-      e('goblet-squat', 'Dumbbell Goblet Squat', 2, '12 reps', 60,
+      e('goblet-squat', 'Dumbbell Goblet Squat', 1, '12 reps', 60,
         ['Hold one dumbbell at your chest with both hands.', 'Sit back and down until your thighs are about parallel to the floor.', 'Push through your whole foot to stand. Keep your chest up.'],
         'Squat to a chair. Sit down, then stand up.',
         'Bodyweight squat to a chair', '4/2/1', DEREK_CLIP, 'bodyweight-squat'),
-      e('glute-bridge', 'Glute Bridge', 2, '12 reps', 30,
-        ['Lie on your back, knees bent, feet flat on the floor.', 'Push through your heels and lift your hips until your body is a straight line from shoulders to knees.', 'Lower slowly for 3 to 4 seconds.'],
-        'Shorten the lift. Raise your hips only halfway.',
-        'Hip thrust with a dumbbell on your lap', '4/2/1'),
-      e('seated-cable-row', 'Seated Cable Row', 2, '12 reps', 60,
+      e('seated-cable-row', 'Seated Cable Row', 1, '12 reps', 60,
         ['Sit tall, knees slightly bent, and hold the handle with both hands.', 'Pull the handle to your belly button, squeezing your shoulder blades together.', 'Lower slowly for 3 to 4 seconds.'],
         'Use a lighter weight or a resistance band.',
         'Single-arm dumbbell row', '4/2/1', DEREK_CLIP, 'single-arm-dumbbell-row'),
-      e('bird-dog', 'Bird Dog', 2, '12 reps each side', 30,
-        ['Start on hands and knees, back flat.', 'Reach one arm forward and the opposite leg back.', 'Hold for 2 seconds, then switch sides without rocking your hips.'],
-        'Lift only the arm, or only the leg.',
-        'Dead bug', '4/2/1', undefined, 'dead-bug'),
-      e('dead-bug', 'Dead Bug', 2, '12 reps', 30,
+      e('dead-bug', 'Dead Bug', 1, '12 reps', 30,
         ['Lie on your back, arms up, knees bent at 90 degrees.', 'Slowly lower one arm and the opposite leg toward the floor.', 'Return and switch sides. Keep your low back pressed gently to the floor.'],
         'Lower only the arms, or only the legs.',
         'Plank on knees', '4/2/1'),
@@ -1144,9 +1444,9 @@ export const WORKOUTS: Workout[] = [  {
   },
   {
     id: 'p1-60',
-    title: 'Phase 1 60-Minute Workout',
+    title: 'Phase 1 Longest Full-Body Workout',
     phase: 1,
-    day: '60-minute day',
+    day: 'Longest day',
     minutes: 60,
     note: 'Slow tempo on every rep. Lower for 3 to 4 seconds. Take 1 to 2 rest days between strength days.',
     exercises: [
@@ -1182,9 +1482,9 @@ export const WORKOUTS: Workout[] = [  {
   },
   {
     id: 'p2-60',
-    title: 'Phase 2 60-Minute Workout',
+    title: 'Phase 2 Longest Full-Body Workout',
     phase: 2,
-    day: '60-minute day',
+    day: 'Longest day',
     minutes: 60,
     note: 'Heavier than Phase 1, still controlled. Rest 0 to 60 seconds between moves. Take 1 to 2 rest days between strength days.',
     exercises: [
@@ -1224,9 +1524,9 @@ export const WORKOUTS: Workout[] = [  {
   },
   {
     id: 'p3-60',
-    title: 'Phase 3 60-Minute Workout',
+    title: 'Phase 3 Longest Full-Body Workout',
     phase: 3,
-    day: '60-minute day',
+    day: 'Longest day',
     minutes: 60,
     note: 'Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Take 1 to 2 rest days between strength days.',
     exercises: [
@@ -1262,9 +1562,9 @@ export const WORKOUTS: Workout[] = [  {
   },
   {
     id: 'p4-60',
-    title: 'Phase 4 60-Minute Workout',
+    title: 'Phase 4 Longest Full-Body Workout',
     phase: 4,
-    day: '60-minute day',
+    day: 'Longest day',
     minutes: 60,
     note: 'Maximal strength. Rest 3 to 5 minutes between sets on main lifts. Only after Phase 3 and a clean Week 12 retest. Take 1 to 2 rest days between strength days.',
     exercises: [
@@ -1300,9 +1600,9 @@ export const WORKOUTS: Workout[] = [  {
   },
   {
     id: 'p5-60',
-    title: 'Phase 5 60-Minute Workout',
+    title: 'Phase 5 Longest Full-Body Workout',
     phase: 5,
-    day: '60-minute day',
+    day: 'Longest day',
     minutes: 60,
     note: 'Power. Fast, controlled, explosive reps. Rest 3 to 5 minutes between sets on main lifts. Locked until a clean form retest AND Derek Coach approval.',
     exercises: [
@@ -1338,9 +1638,9 @@ export const WORKOUTS: Workout[] = [  {
   },
   {
     id: 'p1-45',
-    title: 'Phase 1 45-Minute Workout',
+    title: 'Phase 1 Longer Full-Body Workout',
     phase: 1,
-    day: '45-minute day',
+    day: 'Longer day',
     minutes: 45,
     note: 'Slow tempo on every rep. Lower for 3 to 4 seconds. Take 1 to 2 rest days between strength days.',
     exercises: [
@@ -1356,19 +1656,19 @@ export const WORKOUTS: Workout[] = [  {
         ['Take a long step forward and plant both feet.', 'Lower straight down until your back knee nearly touches the floor.', 'Push through your front foot to stand.'],
         'Hold a chair for balance and shorten the range.',
         'Glute bridge', '4/2/1', undefined, 'glute-bridge'),
-      e('dumbbell-bench-press', 'Dumbbell Bench Press', 3, '12 reps', 60,
+      e('dumbbell-bench-press', 'Dumbbell Bench Press', 2, '12 reps', 60,
         ['Lie on a bench, dumbbells over your chest.', 'Lower the weights slowly to chest level.', 'Press up until your arms are straight.'],
         'Floor press. Lie on the floor so your elbows stop at the floor.',
         'Push-up on a wall', '4/2/1', undefined, 'dumbbell-floor-press'),
-      e('seated-cable-row', 'Seated Cable Row', 3, '12 reps', 60,
+      e('seated-cable-row', 'Seated Cable Row', 2, '12 reps', 60,
         ['Sit tall, knees slightly bent, and hold the handle with both hands.', 'Pull the handle to your belly button, squeezing your shoulder blades together.', 'Lower slowly for 3 to 4 seconds.'],
         'Use a lighter weight or a resistance band.',
         'Single-arm dumbbell row', '4/2/1', DEREK_CLIP, 'single-arm-dumbbell-row'),
-      e('overhead-press', 'Dumbbell Overhead Press', 3, '12 reps', 60,
+      e('overhead-press', 'Dumbbell Overhead Press', 2, '12 reps', 60,
         ['Hold dumbbells at shoulder height, palms forward.', 'Press up until your arms are straight.', 'Lower slowly for 3 to 4 seconds.'],
         'Press one arm at a time while seated.',
         'Push-up on a wall', '4/2/1', undefined, 'seated-dumbbell-overhead-press'),
-      e('pallof-press', 'Pallof Press', 3, '12 reps each side', 30,
+      e('pallof-press', 'Pallof Press', 2, '12 reps each side', 30,
         ['Stand sideways to a cable or band at chest height.', 'Press the handle straight out and hold.', 'Resist the pull. Return slowly.'],
         'Use a lighter band or shorten the hold.',
         'Dead bug', '4/2/1', undefined, 'dead-bug'),
@@ -1376,9 +1676,9 @@ export const WORKOUTS: Workout[] = [  {
   },
   {
     id: 'p2-45',
-    title: 'Phase 2 45-Minute Workout',
+    title: 'Phase 2 Longer Full-Body Workout',
     phase: 2,
-    day: '45-minute day',
+    day: 'Longer day',
     minutes: 45,
     note: 'Heavier than Phase 1, still controlled. Rest 0 to 60 seconds between moves. Take 1 to 2 rest days between strength days.',
     exercises: [
@@ -1394,19 +1694,19 @@ export const WORKOUTS: Workout[] = [  {
         ['Stand facing a low step or box.', 'Step up and drive through your heel.', 'Step down slowly and switch legs.'],
         'Use a lower step or hold a wall.',
         'Split squat', '3/2/1', undefined, 'split-squat'),
-      e('dumbbell-bench-press', 'Dumbbell Bench Press', 4, '10 reps', 45,
+      e('dumbbell-bench-press', 'Dumbbell Bench Press', 3, '10 reps', 45,
         ['Lie on a bench, dumbbells over your chest.', 'Lower the weights slowly to chest level.', 'Press up until your arms are straight.'],
         'Floor press on the floor.',
         'Push-up on a bench', '3/2/1', undefined, 'dumbbell-floor-press'),
-      e('single-arm-dumbbell-row', 'Single-Arm Dumbbell Row', 4, '10 reps each arm', 45,
+      e('single-arm-dumbbell-row', 'Single-Arm Dumbbell Row', 3, '10 reps each arm', 45,
         ['One hand and knee on a bench, dumbbell in the free hand.', 'Pull the weight to your hip.', 'Lower slowly for 3 seconds.'],
         'Use a lighter dumbbell or a band.',
         'Seated cable row', '3/2/1', DEREK_CLIP, 'seated-cable-row'),
-      e('overhead-press', 'Dumbbell Overhead Press', 4, '10 reps', 45,
+      e('overhead-press', 'Dumbbell Overhead Press', 3, '10 reps', 45,
         ['Hold dumbbells at shoulder height.', 'Press up until your arms are straight.', 'Lower slowly.'],
         'Press one arm at a time while seated.',
         'Push-up on a bench', '3/2/1', undefined, 'seated-dumbbell-overhead-press'),
-      e('pallof-press', 'Pallof Press', 4, '10 reps each side', 30,
+      e('pallof-press', 'Pallof Press', 3, '10 reps each side', 30,
         ['Stand sideways to a cable or band at chest height.', 'Press the handle straight out and hold.', 'Resist the pull. Return slowly.'],
         'Use a lighter band or shorten the hold.',
         'Dead bug', '3/2/1', undefined, 'dead-bug'),
@@ -1414,9 +1714,9 @@ export const WORKOUTS: Workout[] = [  {
   },
   {
     id: 'p3-45',
-    title: 'Phase 3 45-Minute Workout',
+    title: 'Phase 3 Longer Full-Body Workout',
     phase: 3,
-    day: '45-minute day',
+    day: 'Longer day',
     minutes: 45,
     note: 'Main lifts get 90 seconds to 2 minutes of rest. Accessories get 0 to 60 seconds. Take 1 to 2 rest days between strength days.',
     exercises: [
@@ -1432,19 +1732,19 @@ export const WORKOUTS: Workout[] = [  {
         ['Take a long step forward and plant both feet.', 'Lower straight down until your back knee nearly touches the floor.', 'Push through your front foot to stand.'],
         'Hold a chair for balance and shorten the range.',
         'Glute bridge', '3/1/1', undefined, 'glute-bridge'),
-      e('dumbbell-bench-press', 'Dumbbell Bench Press', 4, '8 reps', 90,
+      e('dumbbell-bench-press', 'Dumbbell Bench Press', 3, '8 reps', 90,
         ['Lie on a bench, dumbbells over your chest.', 'Lower the weights to chest level.', 'Press up until your arms are straight.'],
         'Floor press on the floor.',
         'Push-up', '3/1/1', undefined, 'dumbbell-floor-press'),
-      e('seated-cable-row', 'Seated Cable Row', 4, '10 reps', 90,
+      e('seated-cable-row', 'Seated Cable Row', 3, '10 reps', 90,
         ['Sit tall, knees slightly bent.', 'Pull the handle to your belly button.', 'Lower slowly.'],
         'Use a lighter weight or a band.',
         'Single-arm dumbbell row', '3/1/1', DEREK_CLIP, 'single-arm-dumbbell-row'),
-      e('overhead-press', 'Dumbbell Overhead Press', 4, '8 reps', 90,
+      e('overhead-press', 'Dumbbell Overhead Press', 3, '8 reps', 90,
         ['Hold dumbbells at shoulder height.', 'Press up until your arms are straight.', 'Lower slowly.'],
         'Press one arm at a time while seated.',
         'Push-up on a bench', '3/1/1', undefined, 'seated-dumbbell-overhead-press'),
-      e('pallof-press', 'Pallof Press', 5, '10 reps each side', 30,
+      e('pallof-press', 'Pallof Press', 4, '10 reps each side', 30,
         ['Stand sideways to a cable or band at chest height.', 'Press the handle straight out and hold.', 'Resist the pull. Return slowly.'],
         'Use a lighter band or shorten the hold.',
         'Dead bug', '3/1/1', undefined, 'dead-bug'),
@@ -1452,11 +1752,11 @@ export const WORKOUTS: Workout[] = [  {
   },
   {
     id: 'track-block-1',
-    title: '15-Minute Track: Block 1',
+    title: 'Short Track: Block 1',
     phase: 1,
-    day: '15-minute track',
+    day: 'Short track',
     minutes: 15,
-    note: 'The short track for busy days. About 15 minutes, start to finish. Shorter workouts need more days a week to hit the same weekly total. Do one block, or stack blocks when you have more time.',
+    note: 'The short track for busy days. Shorter workouts need more days a week to hit the same weekly total. Do one block, or stack blocks when you have more time.',
     exercises: [
       e('goblet-squat', 'Dumbbell Goblet Squat', 3, '12 reps', 60,
         ['Hold one dumbbell at your chest.', 'Sit back and down, chest up.', 'Push through your whole foot to stand.'],
@@ -1482,11 +1782,11 @@ export const WORKOUTS: Workout[] = [  {
   },
   {
     id: 'track-block-2',
-    title: '15-Minute Track: Block 2',
+    title: 'Short Track: Block 2',
     phase: 1,
-    day: '15-minute track',
+    day: 'Short track',
     minutes: 15,
-    note: 'The short track for busy days. About 15 minutes, start to finish. Shorter workouts need more days a week to hit the same weekly total. Do one block, or stack blocks when you have more time.',
+    note: 'The short track for busy days. Shorter workouts need more days a week to hit the same weekly total. Do one block, or stack blocks when you have more time.',
     exercises: [
       e('split-squat', 'Split Squat', 2, '12 reps each leg', 60,
         ['Take a long step forward.', 'Lower straight down.', 'Push through your front foot to stand.'],
@@ -1749,212 +2049,151 @@ export const FOCUS_AREAS: { id: string; label: string }[] = [
 // and the Core, Balance and Mobility day. The workout ids follow the
 // client's phase.
 
-// How a client trains at 4 to 6 days a week. Full-body is the default
-// at 2 to 3 days. At 4 to 5 days the client can pick Upper / Lower, so
-// the same muscles are never trained on back-to-back days. At 5 to 6
-// days the client picks: Push / Pull / Legs, Short daily sessions,
-// Upper / Lower (5 days only), or (5 days only) Full-body. Full-body is
-// NOT offered at 6 days: six full-body strength days in a row trains
-// the same muscles on back-to-back days, which breaks the 1 to 2 rest
-// days between strength days rule for each muscle group.
+// How a client trains. The session pick comes first (Derek, Dec 19,
+// 2026): minutes never get pushed past the pick, so days and style
+// redistribute instead. Full-body fits 45 minutes at 3 days in
+// Phases 1-2 and 60 minutes at 2 days in Phases 1-2 or 3 days in
+// Phases 3-5. Upper / Lower fits 4 days at 45 minutes, or 60 in
+// Phase 4. Push / Pull / Legs sessions fit 30 minutes and run
+// 6 days, A and B variants alternating. Short daily sessions fit
+// 30 minutes, run 6 days, and cover Phases 1-2. A pick that cannot
+// hit the weekly sets is not offered as-is: planForPick says why,
+// and splitForDays falls back to the nearest plan that fits the
+// minutes and hits the volume, with the label saying so.
 export type TrainingStyle = 'full-body' | 'ppl' | 'short' | 'upper-lower';
 
 export const TRAINING_STYLES: { id: TrainingStyle; name: string; blurb: string }[] = [
-  { id: 'upper-lower', name: 'Upper / Lower', blurb: 'Upper days work chest, back, shoulders, arms, and core. Lower days work legs, glutes, and core. Each muscle rests 2 to 3 days before its next session. Day 7 is a full rest day.' },
-  { id: 'ppl', name: 'Push / Pull / Legs', blurb: 'One muscle group a day, each group twice a week. Each muscle rests 2 to 3 days before its next session. Day 7 is a full rest day.' },
-  { id: 'short', name: 'Short daily sessions', blurb: '15 to 25 minutes a day, 5 or 6 days a week. Shorter workouts mean more days a week, so you still hit the same weekly total. A rest day sits between block days, so your legs rest before the next block. Day 7 is a full rest day. If you are sore or tired, take the day off instead.' },
-  { id: 'full-body', name: 'Full-body A/B', blurb: 'The same muscles every strength day, so take 1 to 2 rest days between strength days. Not offered at 6 days a week.' },
+  { id: 'upper-lower', name: 'Upper / Lower', blurb: 'Upper days work chest, back, shoulders, arms, and core. Lower days work legs, glutes, and core. Four days a week, each muscle rests 2 to 3 days before its next session.' },
+  { id: 'ppl', name: 'Push / Pull / Legs', blurb: 'Push, Pull, and Legs days, A and B variants, six days a week. Sessions fit 30 minutes, so shorter picks still hit the same weekly total. Each muscle rests 2 to 3 days before its next session. Day 7 is a full rest day.' },
+  { id: 'short', name: 'Short daily sessions', blurb: 'Short sessions that fit 30 minutes, six days a week in Phases 1 and 2. Shorter workouts mean more days a week, so you still hit the same weekly total. Day 7 is a full rest day. If you are sore or tired, take the day off instead.' },
+  { id: 'full-body', name: 'Full-body A/B', blurb: 'The same muscles every strength day, A and B alternating, so take 1 to 2 rest days between strength days. Longer sessions, fewer days a week.' },
 ];
 
 export interface SplitDay { name: string; workoutId: string; group?: 'push' | 'pull' | 'legs' | 'short' | 'full' | 'upper' | 'lower'; }
-// Merged sessions (Dec 17, 2026): Phase 4 and 5 have ONE full
-// session, the 60-minute one. The old p4-45 / p5-45 entries were the
-// same session under a second name in the Train list, so they were
-// removed. Saved docs can still reference the old ids (an in-progress
-// session, a logged workout), so every id lookup resolves through
-// this alias instead of crashing or showing "no longer available".
-export const WORKOUT_ID_ALIASES: Record<string, string> = {
-  'p4-45': 'p4-60',
-  'p5-45': 'p5-60',
-};
+// Phase 4 and 5 Longer sessions are real 45-minute sessions now
+// (Dec 19, 2026 time fit), so the old p4-45 and p5-45 aliases to
+// the 60-minute session are gone. A saved log under those ids now
+// reads as the Longer session it names.
+export const WORKOUT_ID_ALIASES: Record<string, string> = {};
 export function resolveWorkoutId(id: string): string {
   return WORKOUT_ID_ALIASES[id] || id;
 }
-// Session length (30, 45, or 60 minutes) picks which full-body
-// workout a 2 to 3 day split uses: the A/B pair at 30 minutes, and
-// alternating long A/B sessions at 45 and 60 minutes. Two days
-// cannot reach the weekly sets at 30 minutes or at Phase 3 and up,
-// so those picks fall back here: 2 days at Phase 3 or higher trains
-// 3 days, and 2 days at 30 minutes uses the 45-minute workout.
-export function splitForDays(days: number, phase = 1, style: TrainingStyle = 'full-body', sessionMinutes: 30 | 45 | 60 = 30): { label: string; days: SplitDay[] } {
-  const p = Math.min(Math.max(phase, 1), 5);
-  if (days === 2 && p >= 3) days = 3;
-  if (days === 2 && sessionMinutes === 30) sessionMinutes = 45;
-  const a = `p${p}a`;
-  const b = `p${p}b`;
-  // Phase 4 and 5 have no separate 45-minute session (merged Dec 17,
-  // 2026): a 45-minute pick there runs the one full 60-minute session.
-  const w45 = p >= 4 ? `p${p}-60` : `p${p}-45`;
-  const w60 = `p${p}-60`;
-  const push = `p${p}push`;
-  const pull = `p${p}pull`;
-  const legs = `p${p}legs`;
-  const legsLight = `p${p}legs-light`;
-  const upperA = `p${p}upper-a`;
-  const upperB = `p${p}upper-b`;
-  const lowerA = `p${p}lower-a`;
-  const lowerB = `p${p}lower-b`;
-  if (days <= 3) {
-    if (sessionMinutes === 45 || sessionMinutes === 60) {
-      const w = sessionMinutes === 45 ? w45 : w60;
-      // At Phase 4 and 5 a full session takes about 60 minutes, so a
-      // 45-minute pick runs the 60-minute session and the label says so.
-      const labelMin = sessionMinutes === 45 && p >= 4 ? 60 : sessionMinutes;
-      return {
-        label: `Full-body A/B, ${labelMin} minutes, ${days} days a week`,
-        days: [
-          { name: `Day 1: Full-body ${labelMin} A`, workoutId: w, group: 'full' },
-          { name: `Day 2: Full-body ${labelMin} B`, workoutId: `${w}-b`, group: 'full' },
-          ...(days >= 3 ? [{ name: `Day 3: Full-body ${labelMin} A`, workoutId: w, group: 'full' as const }] : []),
-        ],
-      };
-    }
-    return {
-      label: 'Full-body, 2 to 3 days a week',
-      days: [
-        { name: 'Day 1: Full-body A', workoutId: a, group: 'full' },
-        { name: 'Day 2: Full-body B', workoutId: b, group: 'full' },
-        ...(days >= 3 ? [{ name: 'Day 3: Full-body A', workoutId: a, group: 'full' as const }] : []),
-      ],
-    };
-  }
-  if (days === 4) {
-    if (style === 'upper-lower') {
-      return {
-        label: 'Upper / Lower, 4 days a week',
-        days: [
-          { name: 'Day 1: Upper A', workoutId: upperA, group: 'upper' },
-          { name: 'Day 2: Lower A', workoutId: lowerA, group: 'lower' },
-          { name: 'Day 3: Upper B', workoutId: upperB, group: 'upper' },
-          { name: 'Day 4: Lower B', workoutId: lowerB, group: 'lower' },
-        ],
-      };
-    }
-    return {
-      label: 'Full-body A and B, 4 days a week',
-      days: [
-        { name: 'Day 1: Full-body A', workoutId: a, group: 'full' },
-        { name: 'Day 2: Full-body B', workoutId: b, group: 'full' },
-        { name: 'Day 3: Full-body A', workoutId: a, group: 'full' },
-        { name: 'Day 4: Full-body B', workoutId: b, group: 'full' },
-      ],
-    };
+
+export interface PlanPick {
+  feasible: boolean;
+  days: number;
+  style: TrainingStyle;
+  minutes: 30 | 45 | 60;
+  line: string;
+  split: { label: string; days: SplitDay[] };
+}
+
+function feasiblePlans(phase: number, minutes: 30 | 45 | 60): { days: number; style: TrainingStyle }[] {
+  const out: { days: number; style: TrainingStyle }[] = [];
+  if (minutes === 45 && phase <= 2) out.push({ days: 3, style: 'full-body' });
+  if (minutes === 60) out.push({ days: phase <= 2 ? 2 : 3, style: 'full-body' });
+  if (minutes >= 45 && !(phase === 4 && minutes < 60)) out.push({ days: 4, style: 'upper-lower' });
+  out.push({ days: 6, style: 'ppl' });
+  if (phase <= 2) out.push({ days: 6, style: 'short' });
+  return out;
+}
+
+function splitDaysFor(phase: number, days: number, style: TrainingStyle, minutes: 30 | 45 | 60): SplitDay[] {
+  const p = phase;
+  if (style === 'full-body') {
+    const w = minutes === 60 ? `p${p}-60` : `p${p}-45`;
+    const tier = minutes === 60 ? 'Longest' : 'Longer';
+    const list: SplitDay[] = [
+      { name: `Day 1: Full-body ${tier} A`, workoutId: w, group: 'full' },
+      { name: `Day 2: Full-body ${tier} B`, workoutId: `${w}-b`, group: 'full' },
+    ];
+    if (days >= 3) list.push({ name: `Day 3: Full-body ${tier} A`, workoutId: w, group: 'full' });
+    return list;
   }
   if (style === 'upper-lower') {
-    if (days === 5) {
-      return {
-        label: 'Upper / Lower plus Balance and Mobility, 5 days a week',
-        days: [
-          { name: 'Day 1: Upper A', workoutId: upperA, group: 'upper' },
-          { name: 'Day 2: Lower A', workoutId: lowerA, group: 'lower' },
-          { name: 'Day 3: Upper B', workoutId: upperB, group: 'upper' },
-          { name: 'Day 4: Lower B', workoutId: lowerB, group: 'lower' },
-          { name: 'Day 5: Balance and Mobility', workoutId: 'core-balance-mobility-light', group: 'short' },
-        ],
-      };
-    }
-    // 6 days: Upper / Lower is not offered. Six Upper / Lower days
-    // trains the same muscles with only one rest day between, so the
-    // split falls back to Push / Pull / Legs instead.
-    return {
-      label: 'Push / Pull / Legs, 6 days a week',
-      days: [
-        { name: 'Day 1: Push', workoutId: push, group: 'push' },
-        { name: 'Day 2: Pull', workoutId: pull, group: 'pull' },
-        { name: 'Day 3: Legs', workoutId: legs, group: 'legs' },
-        { name: 'Day 4: Push', workoutId: push, group: 'push' },
-        { name: 'Day 5: Pull', workoutId: pull, group: 'pull' },
-        { name: 'Day 6: Legs (Light)', workoutId: legsLight, group: 'legs' },
-      ],
-    };
-  }
-  if (style === 'ppl') {
-    return {
-      label: days === 5 ? 'Push / Pull / Legs, 5 days a week' : 'Push / Pull / Legs, 6 days a week',
-      days: [
-        { name: 'Day 1: Push', workoutId: push, group: 'push' },
-        { name: 'Day 2: Pull', workoutId: pull, group: 'pull' },
-        { name: 'Day 3: Legs', workoutId: legs, group: 'legs' },
-        { name: 'Day 4: Push', workoutId: push, group: 'push' },
-        { name: 'Day 5: Pull', workoutId: pull, group: 'pull' },
-        ...(days >= 6 ? [{ name: 'Day 6: Legs (Light)', workoutId: legsLight, group: 'legs' as const }] : []),
-      ],
-    };
+    return [
+      { name: 'Day 1: Upper A', workoutId: `p${p}upper-a`, group: 'upper' },
+      { name: 'Day 2: Lower A', workoutId: `p${p}lower-a`, group: 'lower' },
+      { name: 'Day 3: Upper B', workoutId: `p${p}upper-b`, group: 'upper' },
+      { name: 'Day 4: Lower B', workoutId: `p${p}lower-b`, group: 'lower' },
+    ];
   }
   if (style === 'short') {
-    // Short daily sessions: small dose, rotating the short blocks so
-    // no day is a full heavy session. The blocks scale with the
-    // phase (Phase 2 and 3 blocks use that phase's loads). Block 1
-    // and Block 2 both work the legs, so they never run on
-    // back-to-back days: the app inserts a rest day between block
-    // days (see isRestDay in Workouts.tsx). At Phase 4 and 5 there
-    // are no short blocks: the 3 to 5 minute rests on main lifts
-    // turn a short block into a full session, so the split falls
-    // back to Push / Pull / Legs instead.
-    if (p >= 4) {
-      return {
-        label: days === 5 ? 'Push / Pull / Legs, 5 days a week' : 'Push / Pull / Legs, 6 days a week',
-        days: [
-          { name: 'Day 1: Push', workoutId: push, group: 'push' },
-          { name: 'Day 2: Pull', workoutId: pull, group: 'pull' },
-          { name: 'Day 3: Legs', workoutId: legs, group: 'legs' },
-          { name: 'Day 4: Push', workoutId: push, group: 'push' },
-          { name: 'Day 5: Pull', workoutId: pull, group: 'pull' },
-          ...(days >= 6 ? [{ name: 'Day 6: Legs (Light)', workoutId: legsLight, group: 'legs' as const }] : []),
-        ],
-      };
-    }
     const b1 = p === 1 ? 'track-block-1' : `track-block-1-p${p}`;
     const b2 = p === 1 ? 'track-block-2' : `track-block-2-p${p}`;
-    return {
-      label: days === 5 ? 'Short daily sessions, 5 days a week' : 'Short daily sessions, 6 days a week',
-      days: [
-        { name: 'Day 1: Short session 1', workoutId: b1, group: 'short' },
-        { name: 'Day 2: Short session 2', workoutId: b2, group: 'short' },
-        { name: 'Day 3: Core, Balance and Mobility', workoutId: 'core-balance-mobility', group: 'short' },
-        { name: 'Day 4: Short session 1', workoutId: b1, group: 'short' },
-        { name: 'Day 5: Short session 2', workoutId: b2, group: 'short' },
-        ...(days >= 6 ? [{ name: 'Day 6: Balance and Mobility', workoutId: 'core-balance-mobility-light', group: 'short' as const }] : []),
-      ],
-    };
+    return [
+      { name: 'Day 1: Short session 1', workoutId: b1, group: 'short' },
+      { name: 'Day 2: Short session 2', workoutId: b2, group: 'short' },
+      { name: 'Day 3: Core, Balance and Mobility', workoutId: 'core-balance-mobility', group: 'short' },
+      { name: 'Day 4: Short session 1', workoutId: b1, group: 'short' },
+      { name: 'Day 5: Short session 2', workoutId: b2, group: 'short' },
+      { name: 'Day 6: Balance and Mobility', workoutId: 'core-balance-mobility-light', group: 'short' },
+    ];
   }
-  if (days === 5) {
-    return {
-      label: 'Full-body A and B plus Balance and Mobility, 5 days a week',
-      days: [
-        { name: 'Day 1: Full-body A', workoutId: a, group: 'full' },
-        { name: 'Day 2: Full-body B', workoutId: b, group: 'full' },
-        { name: 'Day 3: Full-body A', workoutId: a, group: 'full' },
-        { name: 'Day 4: Full-body B', workoutId: b, group: 'full' },
-        { name: 'Day 5: Balance and Mobility', workoutId: 'core-balance-mobility-light', group: 'full' },
-      ],
-    };
-  }
-  // 6 days, Full-body asked for: not offered. Six full-body strength
-  // days in a row breaks the rest rule for the same muscles, so the
-  // split falls back to Push / Pull / Legs instead of pretending
-  // Full-body works at 6 days.
-  return {
-    label: 'Push / Pull / Legs, 6 days a week',
-    days: [
-      { name: 'Day 1: Push', workoutId: push, group: 'push' },
-      { name: 'Day 2: Pull', workoutId: pull, group: 'pull' },
-      { name: 'Day 3: Legs', workoutId: legs, group: 'legs' },
-      { name: 'Day 4: Push', workoutId: push, group: 'push' },
-      { name: 'Day 5: Pull', workoutId: pull, group: 'pull' },
-      { name: 'Day 6: Legs (Light)', workoutId: legsLight, group: 'legs' },
-    ],
+  return [
+    { name: 'Day 1: Push A', workoutId: `p${p}push`, group: 'push' },
+    { name: 'Day 2: Pull A', workoutId: `p${p}pull`, group: 'pull' },
+    { name: 'Day 3: Legs A', workoutId: `p${p}legs`, group: 'legs' },
+    { name: 'Day 4: Push B', workoutId: `p${p}push-b`, group: 'push' },
+    { name: 'Day 5: Pull B', workoutId: `p${p}pull-b`, group: 'pull' },
+    { name: 'Day 6: Legs B', workoutId: `p${p}legs-light`, group: 'legs' },
+  ];
+}
+
+const STYLE_NAMES: Record<TrainingStyle, string> = {
+  'full-body': 'Full-body A/B',
+  'upper-lower': 'Upper / Lower',
+  ppl: 'Push / Pull / Legs',
+  short: 'Short daily sessions',
+};
+
+/** The plan for a days, style, and minutes pick. When the pick
+ * cannot fit the minutes and hit the weekly sets, feasible is
+ * false, the line says what the pick needs, and the split is the
+ * nearest plan that does fit, at the same minutes. Minutes are
+ * never pushed past the pick. */
+export function planForPick(
+  days: number,
+  phase = 1,
+  style: TrainingStyle = 'full-body',
+  sessionMinutes: 30 | 45 | 60 = 30,
+): PlanPick {
+  const p = Math.min(Math.max(phase, 1), 5);
+  const candidates = feasiblePlans(p, sessionMinutes);
+  const exact = candidates.find((c) => c.days === days && c.style === style);
+  const chosen = exact || [...candidates].sort((a, b) => {
+    const styleScore = (c: { style: TrainingStyle }) => (c.style === style ? 0 : 1);
+    return styleScore(a) - styleScore(b) || Math.abs(a.days - days) - Math.abs(b.days - days);
+  })[0];
+  const split = {
+    label: `${STYLE_NAMES[chosen.style]}, ${chosen.days} days a week, sessions fit ${sessionMinutes} minutes`,
+    days: splitDaysFor(p, chosen.days, chosen.style, sessionMinutes),
   };
+  if (exact) {
+    return {
+      feasible: true,
+      days: chosen.days,
+      style: chosen.style,
+      minutes: sessionMinutes,
+      line: `${sessionMinutes}-minute sessions, ${chosen.days} days a week. Each session fits your pick, warm-up, corrective work, and cool-down counted, and the week hits your Phase ${p} sets per muscle.`,
+      split,
+    };
+  }
+  const needs = candidates
+    .map((c) => `${STYLE_NAMES[c.style]} at ${c.days} days`)
+    .join(', or ');
+  return {
+    feasible: false,
+    days: chosen.days,
+    style: chosen.style,
+    minutes: sessionMinutes,
+    line: `${sessionMinutes}-minute sessions in Phase ${p} cannot hit your weekly sets at ${days} days a week as ${STYLE_NAMES[style]}. The sessions still fit ${sessionMinutes} minutes. To hit the weekly sets at this length, train ${needs}. This plan shows ${STYLE_NAMES[chosen.style]} at ${chosen.days} days. Pick a longer session if you want fewer days.`,
+    split,
+  };
+}
+
+export function splitForDays(days: number, phase = 1, style: TrainingStyle = 'full-body', sessionMinutes: 30 | 45 | 60 = 30): { label: string; days: SplitDay[] } {
+  return planForPick(days, phase, style, sessionMinutes).split;
 }
 
 // ------------------------------------------------- PUSH / PULL / LEGS
@@ -2216,7 +2455,7 @@ function longBWorkout(a: Workout): Workout {
   });
   return {
     id: `${a.id}-b`,
-    title: `Phase ${a.phase} Full-body ${a.minutes} B`,
+    title: `Phase ${a.phase} ${a.id.endsWith('-60') ? 'Longest' : 'Longer'} Full-Body Workout B`,
     phase: a.phase,
     day: 'Day B',
     minutes: a.minutes,
@@ -2230,6 +2469,199 @@ export const LONG_FULL_BODY_B_WORKOUTS: Workout[] = ['p1-45', 'p2-45', 'p3-45', 
   .filter((w): w is Workout => !!w)
   .map(longBWorkout);
 WORKOUTS.push(...LONG_FULL_BODY_B_WORKOUTS);
+
+
+// ------------------------------------------------- TIME-FIT DOSE
+// Derek, Dec 19, 2026: "Don't push the minutes they need to fit in
+// the time constraints. If you need to drop exercises go ahead just
+// make sure volume is good throughout week." Every planned session
+// below is dosed to fit its tier under the honest model, with the
+// full corrective cap for the tier counted inside the total:
+// full-body A/B and Push / Pull / Legs and short blocks fit 30
+// minutes, the Longer full-body and Upper / Lower fit 45 (Phase 4
+// Upper / Lower fits 60), and the Longest full-body fits 60.
+// Exercises were dropped and sets trimmed, compounds kept first,
+// accessories and core supersetted where the phase allows it
+// (antagonist pairs in Phases 1-3, accessory groups in Phase 4 so
+// main-lift rest stays 3 minutes, strength and power pairs in
+// Phase 5), and accessory work rotates A/B across the week so
+// weekly sets per muscle stay in the phase range at the days the
+// plan asks for. Core anti-rotation work is dosed at 5 to 8 reps
+// each side and labelled that way, not at main-lift rep ranges.
+// Row format: name, sets, reps, rest seconds, superset group.
+type DoseRow = [string, number, string, number, string?];
+const TIME_FIT_DOSE: Record<string, DoseRow[]> = {
+  'p1a': [['Dumbbell Goblet Squat', 2, '12 reps', 45, 'a'], ['Seated Cable Row', 2, '12 reps', 45, 'a'], ['Dumbbell Bench Press', 1, '12 reps', 45, 'b'], ['Side Plank', 2, '15 seconds each side', 30, 'b']],
+  'p1b': [['Romanian Deadlift', 1, '12 reps', 45, 'a'], ['Dumbbell Overhead Press', 2, '12 reps', 45, 'a'], ['Push-Up', 1, '12 reps', 45, 'b'], ['Lateral Lunge', 1, '8 reps each leg', 45, 'b']],
+  'p2a': [['Barbell Back Squat', 2, '8 reps', 45, 'a'], ['Seated Cable Row', 2, '10 reps', 45, 'a'], ['Dumbbell Bench Press', 2, '10 reps', 45, 'b'], ['Romanian Deadlift', 1, '10 reps', 45, 'b'], ['Dumbbell Overhead Press', 2, '10 reps', 45, 'c'], ['Side Plank', 1, '30 seconds each side', 30, 'c']],
+  'p2b': [['Split Squat', 1, '10 reps each leg', 45, 'a'], ['Lat Pulldown', 2, '10 reps', 45, 'a'], ['Push-Up', 2, '10 reps', 45, 'b'], ['Lateral Lunge', 1, '10 reps each leg', 45, 'b'], ['Dumbbell Lateral Raise', 1, '10 reps', 45, 'c'], ['Pallof Press', 1, '6 reps each side', 30, 'c']],
+  'p3a': [['Barbell Back Squat', 3, '6 reps', 90], ['Dumbbell Bench Press', 2, '8 reps', 90, 'a'], ['Seated Cable Row', 2, '10 reps', 90, 'a'], ['Side Plank', 2, '30 seconds each side', 30]],
+  'p3b': [['Barbell Deadlift', 3, '6 reps', 90], ['Dumbbell Overhead Press', 2, '8 reps', 90, 'a'], ['Lat Pulldown', 2, '8 reps', 90, 'a'], ['Pallof Press', 1, '6 reps each side', 30]],
+  'p4a': [['Barbell Back Squat', 3, '3 reps', 180], ['Dumbbell Chest Fly', 2, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 2, '8 reps', 30, 'a'], ['Side Plank', 2, '45 seconds each side', 30]],
+  'p4b': [['Barbell Deadlift', 3, '3 reps', 180], ['Dumbbell Biceps Curl', 2, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 2, '8 reps', 30, 'a'], ['Side Plank', 2, '45 seconds each side', 30]],
+  'p5a': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Barbell Back Squat', 2, '3 reps', 180, 'a'], ['Dumbbell Bench Press', 2, '5 reps', 180], ['Side Plank', 2, '30 seconds each side', 30]],
+  'p5b': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Split Squat', 1, '5 reps each leg', 120, 'a'], ['Seated Cable Row', 2, '5 reps', 180], ['Pallof Press', 2, '5 reps each side', 30]],
+  'p1-45': [['Dumbbell Goblet Squat', 2, '12 reps', 45, 'a'], ['Seated Cable Row', 2, '12 reps', 45, 'a'], ['Dumbbell Bench Press', 2, '12 reps', 45, 'b'], ['Romanian Deadlift', 1, '12 reps', 45, 'b'], ['Dumbbell Overhead Press', 2, '12 reps', 45, 'c'], ['Pallof Press', 1, '8 reps each side', 30, 'c'], ['Side Plank', 1, '15 seconds each side', 30]],
+  'p1-45-b': [['Glute Bridge', 1, '12 reps', 30, 'a'], ['Lat Pulldown', 2, '12 reps', 45, 'a'], ['Push-Up', 2, '12 reps', 45, 'b'], ['Lateral Lunge', 1, '8 reps each leg', 45, 'b'], ['Dumbbell Lateral Raise', 2, '12 reps', 45, 'c'], ['Side Plank', 2, '15 seconds each side', 30, 'c']],
+  'p2-45': [['Barbell Back Squat', 3, '8 reps', 45, 'a'], ['Seated Cable Row', 3, '10 reps', 45, 'a'], ['Dumbbell Bench Press', 3, '10 reps', 45, 'b'], ['Romanian Deadlift', 1, '10 reps', 45, 'b'], ['Dumbbell Overhead Press', 3, '10 reps', 45, 'c'], ['Side Plank', 4, '30 seconds each side', 30, 'c']],
+  'p2-45-b': [['Glute Bridge', 2, '12 reps', 30, 'a'], ['Lat Pulldown', 3, '10 reps', 45, 'a'], ['Push-Up', 3, '10 reps', 45, 'b'], ['Lateral Lunge', 1, '10 reps each leg', 45, 'b'], ['Dumbbell Lateral Raise', 3, '10 reps', 45, 'c'], ['Pallof Press', 2, '6 reps each side', 30, 'c']],
+  'p3-45': [['Barbell Back Squat', 2, '6 reps', 90], ['Dumbbell Bench Press', 2, '8 reps', 90, 'a'], ['Seated Cable Row', 2, '10 reps', 90, 'a'], ['Romanian Deadlift', 1, '8 reps', 90, 'b'], ['Dumbbell Chest Fly', 2, '10 reps', 30, 'b'], ['Dumbbell Biceps Curl', 1, '10 reps', 30, 'b'], ['Dumbbell Overhead Press', 2, '8 reps', 90, 'c'], ['Dumbbell Lateral Raise', 2, '10 reps', 30, 'c'], ['Side Plank', 3, '30 seconds each side', 30]],
+  'p3-45-b': [['Barbell Deadlift', 2, '6 reps', 90], ['Push-Up', 2, '8 reps', 90, 'a'], ['Lat Pulldown', 2, '8 reps', 90, 'a'], ['Split Squat', 1, '10 reps each leg', 45, 'b'], ['Dumbbell Biceps Curl', 2, '10 reps', 30, 'b'], ['Dumbbell Chest Fly', 1, '10 reps', 30, 'b'], ['Seated Dumbbell Overhead Press', 2, '8 reps', 90, 'c'], ['Dumbbell Lateral Raise', 2, '10 reps', 30, 'c'], ['Pallof Press', 1, '6 reps each side', 30, 'd'], ['Side Plank', 1, '30 seconds each side', 30, 'd']],
+  'p4-45': [['Barbell Back Squat', 3, '3 reps', 180], ['Dumbbell Bench Press', 3, '5 reps', 180], ['Dumbbell Chest Fly', 2, '8 reps', 30, 'a'], ['Dumbbell Biceps Curl', 3, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 3, '8 reps', 30, 'a'], ['Side Plank', 3, '45 seconds each side', 30]],
+  'p4-45-b': [['Barbell Deadlift', 3, '3 reps', 180], ['Seated Cable Row', 3, '5 reps', 180], ['Incline Dumbbell Bench Press', 3, '8 reps', 30, 'a'], ['Dumbbell Pullover', 2, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 3, '8 reps', 30, 'a'], ['Pallof Press', 3, '5 reps each side', 30]],
+  'p5-45': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Barbell Back Squat', 3, '3 reps', 180, 'a'], ['Dumbbell Bench Press', 3, '5 reps', 180, 'b'], ['Seated Cable Row', 3, '5 reps', 180, 'b'], ['Dumbbell Overhead Press', 2, '5 reps', 180, 'c'], ['Dumbbell Lateral Raise', 1, '8 reps', 30, 'c'], ['Side Plank', 3, '30 seconds each side', 30]],
+  'p5-45-b': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Split Squat', 1, '5 reps each leg', 120, 'a'], ['Push-Up', 3, '5 reps', 180, 'b'], ['Lat Pulldown', 3, '5 reps', 180, 'b'], ['Seated Dumbbell Overhead Press', 2, '5 reps', 180, 'c'], ['Dumbbell Lateral Raise', 1, '8 reps', 30, 'c'], ['Pallof Press', 3, '5 reps each side', 30]],
+  'p1-60': [['Dumbbell Goblet Squat', 3, '12 reps', 45, 'a'], ['Seated Cable Row', 3, '12 reps', 45, 'a'], ['Dumbbell Bench Press', 3, '12 reps', 45, 'b'], ['Romanian Deadlift', 1, '12 reps', 45, 'b'], ['Dumbbell Overhead Press', 3, '12 reps', 45, 'c'], ['Pallof Press', 1, '8 reps each side', 30, 'c'], ['Side Plank', 2, '15 seconds each side', 30]],
+  'p1-60-b': [['Split Squat', 1, '8 reps each leg', 45, 'a'], ['Lat Pulldown', 3, '12 reps', 45, 'a'], ['Push-Up', 3, '12 reps', 45, 'b'], ['Dumbbell Sumo Squat', 2, '12 reps', 45, 'b'], ['Dumbbell Lateral Raise', 3, '12 reps', 45, 'c'], ['Side Plank', 3, '15 seconds each side', 30, 'c']],
+  'p2-60': [['Barbell Back Squat', 4, '8 reps', 60, 'a'], ['Seated Cable Row', 4, '10 reps', 45, 'a'], ['Dumbbell Bench Press', 4, '10 reps', 45, 'b'], ['Romanian Deadlift', 3, '10 reps', 45, 'b'], ['Dumbbell Overhead Press', 4, '10 reps', 45, 'c'], ['Side Plank', 4, '30 seconds each side', 30, 'c']],
+  'p2-60-b': [['Glute Bridge', 2, '12 reps', 30, 'a'], ['Lat Pulldown', 4, '10 reps', 45, 'a'], ['Push-Up', 4, '10 reps', 45, 'b'], ['Lateral Lunge', 2, '10 reps each leg', 45, 'b'], ['Dumbbell Lateral Raise', 4, '10 reps', 45, 'c'], ['Pallof Press', 3, '6 reps each side', 30, 'c'], ['Side Plank', 1, '30 seconds each side', 30]],
+  'p3-60': [['Barbell Back Squat', 3, '6 reps', 90], ['Dumbbell Bench Press', 4, '8 reps', 90, 'a'], ['Seated Cable Row', 4, '10 reps', 90, 'a'], ['Romanian Deadlift', 2, '8 reps', 90, 'b'], ['Dumbbell Chest Fly', 1, '10 reps', 30, 'b'], ['Dumbbell Overhead Press', 3, '8 reps', 90, 'c'], ['Dumbbell Lateral Raise', 2, '10 reps', 30, 'c'], ['Side Plank', 4, '30 seconds each side', 30]],
+  'p3-60-b': [['Barbell Deadlift', 3, '6 reps', 90], ['Push-Up', 4, '8 reps', 90, 'a'], ['Lat Pulldown', 4, '8 reps', 90, 'a'], ['Split Squat', 1, '10 reps each leg', 45, 'b'], ['Dumbbell Biceps Curl', 1, '10 reps', 30, 'b'], ['Seated Dumbbell Overhead Press', 3, '8 reps', 90, 'c'], ['Dumbbell Lateral Raise', 2, '10 reps', 30, 'c'], ['Pallof Press', 2, '6 reps each side', 30, 'd'], ['Side Plank', 2, '30 seconds each side', 30, 'd']],
+  'p4-60': [['Barbell Back Squat', 3, '3 reps', 180], ['Dumbbell Bench Press', 3, '5 reps', 180], ['Dumbbell Overhead Press', 2, '5 reps', 180], ['Dumbbell Chest Fly', 2, '8 reps', 30, 'a'], ['Dumbbell Biceps Curl', 4, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 3, '8 reps', 30, 'a'], ['Leg Curl', 2, '8 reps', 30, 'b'], ['Side Plank', 4, '45 seconds each side', 30, 'b']],
+  'p4-60-b': [['Barbell Deadlift', 3, '3 reps', 180], ['Seated Cable Row', 3, '5 reps', 180], ['Seated Dumbbell Overhead Press', 2, '5 reps', 180], ['Dumbbell Pullover', 2, '8 reps', 30, 'a'], ['Incline Dumbbell Bench Press', 4, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 3, '8 reps', 30, 'a'], ['Split Squat', 2, '5 reps each leg', 120, 'b'], ['Pallof Press', 4, '5 reps each side', 30, 'b']],
+  'p5-60': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Barbell Back Squat', 3, '3 reps', 180, 'a'], ['Dumbbell Bench Press', 4, '5 reps', 180, 'b'], ['Seated Cable Row', 4, '5 reps', 180, 'b'], ['Dumbbell Overhead Press', 3, '5 reps', 180, 'c'], ['Dumbbell Lateral Raise', 1, '8 reps', 30, 'c'], ['Side Plank', 4, '30 seconds each side', 30]],
+  'p5-60-b': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Split Squat', 2, '5 reps each leg', 120, 'a'], ['Push-Up', 4, '5 reps', 180, 'b'], ['Lat Pulldown', 4, '5 reps', 180, 'b'], ['Seated Dumbbell Overhead Press', 3, '5 reps', 180, 'c'], ['Dumbbell Lateral Raise', 1, '8 reps', 30, 'c'], ['Pallof Press', 4, '5 reps each side', 30]],
+  'p1push': [['Dumbbell Bench Press', 2, '12 reps', 45, 'a'], ['Dumbbell Lateral Raise', 2, '12 reps', 45, 'a'], ['Dumbbell Chest Fly', 2, '12 reps', 45]],
+  'p1push-b': [['Dumbbell Overhead Press', 2, '12 reps', 45, 'a'], ['Dumbbell Chest Fly', 2, '12 reps', 45, 'a'], ['Dumbbell Lateral Raise', 2, '12 reps', 45]],
+  'p1pull': [['Seated Cable Row', 2, '12 reps', 45, 'a'], ['Side Plank', 2, '15 seconds each side', 30, 'a'], ['Romanian Deadlift', 1, '12 reps', 45, 'b'], ['Dumbbell Biceps Curl', 1, '12 reps', 45, 'b']],
+  'p1pull-b': [['Lat Pulldown', 2, '12 reps', 45, 'a'], ['Pallof Press', 1, '8 reps each side', 30, 'a'], ['Glute Bridge', 1, '12 reps', 30, 'b'], ['Dumbbell Biceps Curl', 1, '12 reps', 45, 'b'], ['Side Plank', 1, '15 seconds each side', 30]],
+  'p1legs': [['Dumbbell Goblet Squat', 2, '12 reps', 45, 'a'], ['Side Plank', 2, '15 seconds each side', 30, 'a'], ['Lateral Lunge', 1, '8 reps each leg', 45]],
+  'p1legs-light': [['Split Squat', 1, '8 reps each leg', 45, 'a'], ['Side Plank', 2, '15 seconds each side', 30, 'a'], ['Dumbbell Sumo Squat', 2, '12 reps', 45]],
+  'p2push': [['Dumbbell Bench Press', 3, '10 reps', 45, 'a'], ['Dumbbell Lateral Raise', 3, '10 reps', 45, 'a'], ['Dumbbell Chest Fly', 3, '10 reps', 30, 'b'], ['Side Plank', 1, '30 seconds each side', 30, 'b']],
+  'p2push-b': [['Dumbbell Overhead Press', 3, '10 reps', 45, 'a'], ['Dumbbell Chest Fly', 2, '10 reps', 30, 'a'], ['Dumbbell Lateral Raise', 2, '10 reps', 45, 'b'], ['Side Plank', 2, '30 seconds each side', 30, 'b']],
+  'p2pull': [['Seated Cable Row', 3, '10 reps', 45, 'a'], ['Pallof Press', 2, '6 reps each side', 30, 'a'], ['Romanian Deadlift', 2, '10 reps', 45, 'b'], ['Dumbbell Biceps Curl', 2, '10 reps', 30, 'b']],
+  'p2pull-b': [['Lat Pulldown', 3, '10 reps', 45, 'a'], ['Side Plank', 2, '30 seconds each side', 30, 'a'], ['Glute Bridge', 2, '12 reps', 30, 'b'], ['Dumbbell Biceps Curl', 2, '10 reps', 30, 'b']],
+  'p2legs': [['Barbell Back Squat', 3, '8 reps', 45, 'a'], ['Side Plank', 2, '30 seconds each side', 30, 'a'], ['Lateral Lunge', 1, '10 reps each leg', 45]],
+  'p2legs-light': [['Split Squat', 1, '10 reps each leg', 45, 'a'], ['Side Plank', 2, '30 seconds each side', 30, 'a'], ['Dumbbell Sumo Squat', 3, '10 reps', 45]],
+  'p3push': [['Dumbbell Bench Press', 3, '8 reps', 90], ['Dumbbell Chest Fly', 3, '10 reps', 30, 'a'], ['Dumbbell Lateral Raise', 4, '10 reps', 30, 'a'], ['Side Plank', 1, '30 seconds each side', 30]],
+  'p3push-b': [['Dumbbell Overhead Press', 3, '8 reps', 90], ['Dumbbell Lateral Raise', 3, '10 reps', 30, 'a'], ['Dumbbell Chest Fly', 4, '10 reps', 30, 'a'], ['Side Plank', 1, '30 seconds each side', 30]],
+  'p3pull': [['Seated Cable Row', 3, '10 reps', 90], ['Dumbbell Biceps Curl', 2, '10 reps', 30, 'a'], ['Pallof Press', 2, '6 reps each side', 30, 'a'], ['Romanian Deadlift', 2, '8 reps', 90]],
+  'p3pull-b': [['Lat Pulldown', 3, '8 reps', 90], ['Dumbbell Biceps Curl', 2, '10 reps', 30, 'a'], ['Side Plank', 3, '30 seconds each side', 30, 'a'], ['Glute Bridge', 2, '12 reps', 30]],
+  'p3legs': [['Barbell Back Squat', 3, '6 reps', 90], ['Leg Curl', 2, '10 reps', 30, 'a'], ['Side Plank', 2, '30 seconds each side', 30, 'a']],
+  'p3legs-light': [['Barbell Deadlift', 3, '6 reps', 90], ['Split Squat', 1, '10 reps each leg', 45, 'a'], ['Side Plank', 2, '30 seconds each side', 30, 'a'], ['Lateral Lunge', 1, '10 reps each leg', 45]],
+  'p4push': [['Dumbbell Bench Press', 3, '5 reps', 180], ['Dumbbell Chest Fly', 3, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 4, '8 reps', 30, 'a'], ['Side Plank', 1, '45 seconds each side', 30]],
+  'p4push-b': [['Dumbbell Overhead Press', 3, '5 reps', 180], ['Dumbbell Lateral Raise', 3, '8 reps', 30, 'a'], ['Incline Dumbbell Bench Press', 3, '8 reps', 30, 'a'], ['Side Plank', 2, '45 seconds each side', 30]],
+  'p4pull': [['Seated Cable Row', 3, '5 reps', 180], ['Dumbbell Biceps Curl', 3, '8 reps', 30, 'a'], ['Dumbbell Chest Fly', 3, '8 reps', 30, 'a'], ['Pallof Press', 3, '5 reps each side', 30]],
+  'p4pull-b': [['Lat Pulldown', 3, '5 reps', 180], ['Dumbbell Biceps Curl', 2, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 2, '8 reps', 30, 'a'], ['Side Plank', 3, '45 seconds each side', 30]],
+  'p4legs': [['Barbell Back Squat', 3, '3 reps', 180], ['Leg Curl', 2, '8 reps', 30, 'a'], ['Standing Calf Raise', 2, '12 reps', 30, 'a'], ['Side Plank', 2, '45 seconds each side', 30]],
+  'p4legs-light': [['Barbell Deadlift', 3, '3 reps', 180], ['Split Squat', 2, '5 reps each leg', 120, 'a'], ['Dumbbell Biceps Curl', 1, '8 reps', 30, 'a'], ['Pallof Press', 3, '5 reps each side', 30]],
+  'p5push': [['Dumbbell Bench Press', 3, '5 reps', 180], ['Dumbbell Chest Fly', 3, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 4, '8 reps', 30, 'a'], ['Side Plank', 1, '30 seconds each side', 30]],
+  'p5push-b': [['Dumbbell Overhead Press', 3, '5 reps', 180], ['Dumbbell Lateral Raise', 3, '8 reps', 30, 'a'], ['Incline Dumbbell Bench Press', 4, '8 reps', 30, 'a'], ['Side Plank', 1, '30 seconds each side', 30]],
+  'p5pull': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Seated Cable Row', 3, '5 reps', 180, 'a'], ['Dumbbell Biceps Curl', 2, '8 reps', 30, 'b'], ['Pallof Press', 2, '5 reps each side', 30, 'b']],
+  'p5pull-b': [['Lat Pulldown', 3, '5 reps', 180], ['Dumbbell Biceps Curl', 2, '8 reps', 30, 'a'], ['Side Plank', 3, '30 seconds each side', 30, 'a']],
+  'p5legs': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Barbell Back Squat', 3, '3 reps', 180, 'a'], ['Side Plank', 2, '30 seconds each side', 30]],
+  'p5legs-light': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Split Squat', 2, '5 reps each leg', 120, 'a'], ['Lateral Lunge', 1, '8 reps each leg', 45, 'b'], ['Pallof Press', 2, '5 reps each side', 30, 'b']],
+  'p1upper-a': [['Dumbbell Bench Press', 2, '12 reps', 45, 'a'], ['Seated Cable Row', 2, '12 reps', 45, 'a'], ['Dumbbell Overhead Press', 2, '12 reps', 45, 'b'], ['Dumbbell Chest Fly', 1, '12 reps', 45, 'b'], ['Dumbbell Biceps Curl', 1, '12 reps', 45, 'c'], ['Dumbbell Lateral Raise', 1, '12 reps', 45, 'c'], ['Side Plank', 2, '15 seconds each side', 30]],
+  'p1upper-b': [['Push-Up', 2, '12 reps', 45, 'a'], ['Lat Pulldown', 2, '12 reps', 45, 'a'], ['Seated Dumbbell Overhead Press', 2, '12 reps', 45, 'b'], ['Dumbbell Chest Fly', 1, '12 reps', 45, 'b'], ['Dumbbell Biceps Curl', 1, '12 reps', 45, 'c'], ['Dumbbell Lateral Raise', 1, '12 reps', 45, 'c'], ['Pallof Press', 1, '8 reps each side', 30, 'd'], ['Side Plank', 1, '15 seconds each side', 30, 'd']],
+  'p1lower-a': [['Dumbbell Goblet Squat', 2, '12 reps', 45, 'a'], ['Side Plank', 2, '15 seconds each side', 30, 'a'], ['Romanian Deadlift', 1, '12 reps', 45, 'b'], ['Lateral Lunge', 1, '8 reps each leg', 45, 'b']],
+  'p1lower-b': [['Split Squat', 1, '8 reps each leg', 45, 'a'], ['Side Plank', 2, '15 seconds each side', 30, 'a'], ['Dumbbell Sumo Squat', 2, '12 reps', 45, 'b'], ['Glute Bridge', 1, '12 reps', 30, 'b']],
+  'p2upper-a': [['Dumbbell Bench Press', 3, '10 reps', 45, 'a'], ['Seated Cable Row', 3, '10 reps', 45, 'a'], ['Dumbbell Overhead Press', 3, '10 reps', 45, 'b'], ['Dumbbell Chest Fly', 1, '10 reps', 30, 'b'], ['Dumbbell Biceps Curl', 1, '10 reps', 30, 'c'], ['Dumbbell Lateral Raise', 1, '10 reps', 30, 'c'], ['Side Plank', 3, '30 seconds each side', 30]],
+  'p2upper-b': [['Push-Up', 3, '10 reps', 45, 'a'], ['Lat Pulldown', 3, '10 reps', 45, 'a'], ['Seated Dumbbell Overhead Press', 3, '10 reps', 45, 'b'], ['Dumbbell Chest Fly', 1, '10 reps', 30, 'b'], ['Dumbbell Biceps Curl', 1, '10 reps', 30, 'c'], ['Dumbbell Lateral Raise', 1, '10 reps', 30, 'c'], ['Pallof Press', 3, '6 reps each side', 30]],
+  'p2lower-a': [['Barbell Back Squat', 3, '8 reps', 45, 'a'], ['Side Plank', 3, '30 seconds each side', 30, 'a'], ['Romanian Deadlift', 2, '10 reps', 45]],
+  'p2lower-b': [['Split Squat', 1, '10 reps each leg', 45, 'a'], ['Side Plank', 3, '30 seconds each side', 30, 'a'], ['Dumbbell Sumo Squat', 3, '10 reps', 45, 'b'], ['Glute Bridge', 1, '12 reps', 30, 'b']],
+  'p3upper-a': [['Dumbbell Bench Press', 3, '8 reps', 90, 'a'], ['Seated Cable Row', 3, '10 reps', 90, 'a'], ['Dumbbell Overhead Press', 3, '8 reps', 90, 'b'], ['Dumbbell Chest Fly', 2, '10 reps', 30, 'b'], ['Dumbbell Biceps Curl', 2, '10 reps', 30, 'c'], ['Dumbbell Lateral Raise', 2, '10 reps', 30, 'c'], ['Side Plank', 2, '30 seconds each side', 30]],
+  'p3upper-b': [['Push-Up', 3, '8 reps', 90, 'a'], ['Lat Pulldown', 3, '8 reps', 90, 'a'], ['Seated Dumbbell Overhead Press', 3, '8 reps', 90, 'b'], ['Dumbbell Chest Fly', 2, '10 reps', 30, 'b'], ['Dumbbell Biceps Curl', 2, '10 reps', 30, 'c'], ['Dumbbell Lateral Raise', 2, '10 reps', 30, 'c'], ['Pallof Press', 1, '6 reps each side', 30, 'd'], ['Side Plank', 1, '30 seconds each side', 30, 'd']],
+  'p3lower-a': [['Barbell Back Squat', 3, '6 reps', 90], ['Romanian Deadlift', 2, '8 reps', 90, 'a'], ['Leg Curl', 1, '10 reps', 30, 'a'], ['Side Plank', 3, '30 seconds each side', 30]],
+  'p3lower-b': [['Barbell Deadlift', 3, '6 reps', 90], ['Split Squat', 1, '10 reps each leg', 45, 'a'], ['Lateral Lunge', 1, '10 reps each leg', 45, 'a'], ['Dumbbell Sumo Squat', 1, '10 reps', 45], ['Side Plank', 3, '30 seconds each side', 30]],
+  'p4upper-a': [['Dumbbell Bench Press', 3, '5 reps', 180], ['Seated Cable Row', 3, '5 reps', 180], ['Dumbbell Overhead Press', 3, '5 reps', 180], ['Dumbbell Chest Fly', 3, '8 reps', 30, 'a'], ['Dumbbell Biceps Curl', 3, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 3, '8 reps', 30, 'a'], ['Side Plank', 3, '45 seconds each side', 30]],
+  'p4upper-b': [['Push-Up', 3, '5 reps', 180], ['Lat Pulldown', 3, '5 reps', 180], ['Seated Dumbbell Overhead Press', 3, '5 reps', 180], ['Dumbbell Chest Fly', 3, '8 reps', 30, 'a'], ['Dumbbell Pullover', 3, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 3, '8 reps', 30, 'a'], ['Pallof Press', 3, '5 reps each side', 30]],
+  'p4lower-a': [['Barbell Back Squat', 3, '3 reps', 180], ['Romanian Deadlift', 2, '5 reps', 180, 'a'], ['Leg Curl', 2, '8 reps', 30, 'a'], ['Side Plank', 3, '45 seconds each side', 30]],
+  'p4lower-b': [['Barbell Deadlift', 3, '3 reps', 180], ['Split Squat', 2, '5 reps each leg', 120, 'a'], ['Lateral Lunge', 1, '8 reps each leg', 45, 'a'], ['Dumbbell Sumo Squat', 1, '8 reps', 45], ['Side Plank', 3, '45 seconds each side', 30]],
+  'p5upper-a': [['Dumbbell Bench Press', 3, '5 reps', 180, 'a'], ['Seated Cable Row', 3, '5 reps', 180, 'a'], ['Dumbbell Overhead Press', 3, '5 reps', 180, 'b'], ['Dumbbell Chest Fly', 2, '8 reps', 30, 'b'], ['Dumbbell Biceps Curl', 2, '8 reps', 30, 'c'], ['Dumbbell Lateral Raise', 2, '8 reps', 30, 'c'], ['Side Plank', 3, '30 seconds each side', 30]],
+  'p5upper-b': [['Push-Up', 3, '5 reps', 180, 'a'], ['Lat Pulldown', 3, '5 reps', 180, 'a'], ['Seated Dumbbell Overhead Press', 3, '5 reps', 180, 'b'], ['Dumbbell Chest Fly', 2, '8 reps', 30, 'b'], ['Dumbbell Pullover', 2, '8 reps', 30, 'c'], ['Dumbbell Lateral Raise', 2, '8 reps', 30, 'c'], ['Pallof Press', 3, '5 reps each side', 30]],
+  'p5lower-a': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Barbell Back Squat', 3, '3 reps', 180, 'a'], ['Leg Curl', 1, '8 reps', 30, 'b'], ['Side Plank', 3, '30 seconds each side', 30, 'b']],
+  'p5lower-b': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Split Squat', 2, '5 reps each leg', 120, 'a'], ['Lateral Lunge', 1, '8 reps each leg', 45, 'b'], ['Dumbbell Sumo Squat', 1, '8 reps', 45, 'b'], ['Side Plank', 3, '30 seconds each side', 30]],
+  'track-block-1': [['Dumbbell Bench Press', 2, '12 reps', 45, 'a'], ['Seated Cable Row', 2, '12 reps', 45, 'a'], ['Dumbbell Chest Fly', 1, '12 reps', 45, 'b'], ['Dumbbell Biceps Curl', 1, '12 reps', 45, 'b']],
+  'track-block-2': [['Dumbbell Overhead Press', 2, '12 reps', 45, 'a'], ['Dumbbell Lateral Raise', 1, '12 reps', 45, 'a'], ['Lateral Lunge', 1, '8 reps each leg', 45, 'b'], ['Side Plank', 2, '15 seconds each side', 30, 'b'], ['Glute Bridge', 1, '12 reps', 30]],
+  'track-block-1-p2': [['Dumbbell Bench Press', 3, '10 reps', 45, 'a'], ['Seated Cable Row', 3, '10 reps', 45, 'a'], ['Dumbbell Chest Fly', 1, '10 reps', 30, 'b'], ['Dumbbell Biceps Curl', 1, '10 reps', 30, 'b'], ['Barbell Back Squat', 2, '8 reps', 45]],
+  'track-block-2-p2': [['Dumbbell Overhead Press', 3, '10 reps', 45, 'a'], ['Dumbbell Lateral Raise', 1, '10 reps', 30, 'a'], ['Lateral Lunge', 1, '10 reps each leg', 45, 'b'], ['Side Plank', 2, '30 seconds each side', 30, 'b'], ['Glute Bridge', 2, '12 reps', 30]],
+  'track-block-1-p3': [['Dumbbell Bench Press', 3, '8 reps', 90, 'a'], ['Seated Cable Row', 3, '10 reps', 90, 'a'], ['Dumbbell Chest Fly', 2, '10 reps', 30, 'b'], ['Dumbbell Biceps Curl', 2, '10 reps', 30, 'b']],
+  'track-block-2-p3': [['Dumbbell Overhead Press', 3, '8 reps', 90, 'a'], ['Dumbbell Lateral Raise', 2, '10 reps', 30, 'a'], ['Split Squat', 1, '10 reps each leg', 45, 'b'], ['Glute Bridge', 2, '12 reps', 30, 'b'], ['Side Plank', 2, '30 seconds each side', 30]],
+  'core-balance-mobility': [['Pallof Press', 2, '8 reps each side', 30, 'a'], ['Side Plank', 2, '15 seconds each side', 30, 'a'], ['Glute Bridge', 2, '12 reps', 30]],
+  'core-balance-mobility-light': [['Bird Dog', 1, '8 reps each side', 30, 'a'], ['Side Plank', 1, '15 seconds each side', 30, 'a']],
+  'day1-first': [['Dumbbell Goblet Squat', 1, '12 reps', 60], ['Seated Cable Row', 1, '12 reps', 60], ['Dead Bug', 1, '8 reps', 30]],
+};
+
+// Push / Pull B partners and Phase 4-5 Longer sessions are new
+// sessions cloned from their A partners, then dosed above. The old
+// light Legs day is now the Legs B session in the rotation.
+for (let phase = 1; phase <= 5; phase++) {
+  for (const part of ['push', 'pull'] as const) {
+    const base = WORKOUTS.find((w) => w.id === `p${phase}${part}`);
+    if (base && !WORKOUTS.some((w) => w.id === `p${phase}${part}-b`)) {
+      WORKOUTS.push({
+        ...base,
+        id: `p${phase}${part}-b`,
+        title: `Phase ${phase} ${part === 'push' ? 'Push' : 'Pull'} B`,
+        day: `${part === 'push' ? 'Push' : 'Pull'} B`,
+        exercises: base.exercises.map((ex) => ({ ...ex })),
+      });
+    }
+  }
+  const legsLight = WORKOUTS.find((w) => w.id === `p${phase}legs-light`);
+  if (legsLight) {
+    legsLight.title = `Phase ${phase} Legs B`;
+    legsLight.day = 'Legs B';
+    legsLight.note = 'Legs B: the second Legs day of the week, different patterns from Legs A. Compound lifts first. Start with your movement warm-up. Each muscle rests 2 to 3 days before its next Legs day.';
+  }
+  const pushA = WORKOUTS.find((w) => w.id === `p${phase}push`);
+  if (pushA) { pushA.title = `Phase ${phase} Push A`; pushA.day = 'Push A'; }
+  const pullA = WORKOUTS.find((w) => w.id === `p${phase}pull`);
+  if (pullA) { pullA.title = `Phase ${phase} Pull A`; pullA.day = 'Pull A'; }
+  const legsA = WORKOUTS.find((w) => w.id === `p${phase}legs`);
+  if (legsA) { legsA.title = `Phase ${phase} Legs A`; legsA.day = 'Legs A'; }
+}
+for (const phase of [4, 5]) {
+  for (const suffix of ['', '-b']) {
+    const base = WORKOUTS.find((w) => w.id === `p${phase}-60${suffix}`);
+    if (base && !WORKOUTS.some((w) => w.id === `p${phase}-45${suffix}`)) {
+      WORKOUTS.push({
+        ...base,
+        id: `p${phase}-45${suffix}`,
+        title: `Phase ${phase} Longer Full-Body Workout${suffix ? ' B' : ''}`,
+        day: suffix ? 'Day B' : 'Day A',
+        exercises: base.exercises.map((ex) => ({ ...ex })),
+      });
+    }
+  }
+}
+
+const PHASE_TEMPO_LABEL: Record<number, string> = { 1: '4/2/1', 2: '3/2/1', 3: '3/1/1', 4: '3/1/1', 5: '3/1/1' };
+
+/** Minute tier a planned session is dosed to fit. */
+export function workoutTierMinutes(w: Workout): number {
+  if (w.id === 'day1-first') return 15;
+  if (/-60(-b)?$/.test(w.id)) return 60;
+  if (/-45(-b)?$/.test(w.id)) return 45;
+  if (/upper|lower/.test(w.id)) return w.phase >= 4 ? 60 : 45;
+  return 30;
+}
+
+const DOSE_SEED = new Map<string, Exercise>();
+for (const w of WORKOUTS) for (const ex of w.exercises) if (!DOSE_SEED.has(ex.name)) DOSE_SEED.set(ex.name, ex);
+for (const ex of CUSTOM_ONLY_EXERCISES) if (!DOSE_SEED.has(ex.name)) DOSE_SEED.set(ex.name, ex);
+for (const w of [...WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT]) {
+  const rows = TIME_FIT_DOSE[w.id];
+  if (!rows) continue;
+  w.exercises = rows.map(([name, sets, reps, restSec, superset]) => {
+    const found = DOSE_SEED.get(name);
+    if (!found) throw new Error(`Time-fit dose exercise not found: ${name}`);
+    return {
+      ...found,
+      sets,
+      reps,
+      restSec,
+      superset,
+      tempo: name === 'Kettlebell Swing' ? '1/0/1' : PHASE_TEMPO_LABEL[w.phase] || found.tempo,
+    };
+  });
+  const tier = workoutTierMinutes(w);
+  w.minutes = estimatedWorkoutMinutes(w, {
+    correctiveMinutes: correctiveCapForPick(tier),
+    sessionMinutes: tier,
+  });
+}
+
 
 // Canonical session order for every planned workout and core day, so
 // the list, the player, and verification all read the same order.
@@ -2248,6 +2680,8 @@ export type FilterGroup = 'push' | 'pull' | 'legs' | 'core';
 export const EXERCISE_MUSCLE: Record<string, MuscleGroup> = {
   'Dumbbell Bench Press': 'chest',
   'Push-Up': 'chest',
+  'Incline Push-Up': 'chest',
+  'Standing Side Arm Raise': 'shoulders',
   'Dumbbell Overhead Press': 'shoulders',
   'Lat Pulldown': 'back',
   'Seated Cable Row': 'back',
@@ -2276,6 +2710,9 @@ export const EXERCISE_MUSCLE: Record<string, MuscleGroup> = {
   'Pull-Up': 'back',
   'Suspension Row': 'back',
   'Resistance Band Row': 'back',
+  'Two-Arm Dumbbell Row': 'back',
+  'Doorframe Row': 'back',
+  'Towel Row': 'back',
   'Dumbbell Pullover': 'back',
   'Barbell Overhead Press': 'shoulders',
   'Dumbbell Lateral Raise': 'shoulders',
@@ -2283,6 +2720,8 @@ export const EXERCISE_MUSCLE: Record<string, MuscleGroup> = {
   'Seated Dumbbell Overhead Press': 'shoulders',
   'Leg Press': 'legs',
   'Leg Curl': 'legs',
+  'Standing Hamstring Curl': 'legs',
+  'Standing March': 'core',
   'Leg Extension': 'legs',
   'Walking Lunge': 'legs',
   'Hip Thrust': 'legs',
@@ -2296,6 +2735,7 @@ export const EXERCISE_MUSCLE: Record<string, MuscleGroup> = {
   'Dumbbell Sumo Squat': 'legs',
   'Dumbbell Biceps Curl': 'back',
   'Dumbbell Hammer Curl': 'back',
+  'Towel Biceps Curl': 'back',
   'Dumbbell Triceps Extension': 'shoulders',
   'Cable Triceps Pushdown': 'shoulders',
   'Crunch': 'core',
@@ -2421,22 +2861,24 @@ export function weeklyVolumeForSplit(split: { days: SplitDay[] }, workouts: Work
   for (const day of split.days) {
     const w = byId.get(day.workoutId);
     if (!w) continue;
-    for (const ex of w.exercises) {
-      const sets = classId ? applyClassFocus(ex, classId, w.phase).exercise.sets : ex.sets;
+    const exercises = classId ? applyClassFocusToSession(w.exercises, classId, w.phase, workoutTierMinutes(w)) : w.exercises;
+    for (const ex of exercises) {
       const m = EXERCISE_MUSCLE[ex.name];
-      if (m) out[m] += sets;
+      if (m) out[m] += ex.sets;
     }
   }
   return out;
 }
 
-// ------------------------------------------------- LEGS SPLIT COUNTING
-// Legs are not one bucket. A squat, a hinge, and a single-leg move
-// train different patterns, so the volume table counts them apart:
-// squat pattern, hinge, and single-leg. Each sub-bucket is judged
-// against the same phase weekly range as the other muscles. A move
-// with no sub-bucket (standing calf raise) still counts toward legs
-// in weeklyVolumeForSplit above, just not toward a sub-bucket.
+// ------------------------------------------------- LEGS PATTERN COUNTING
+// Legs count as one muscle group against the phase weekly range:
+// squat, hinge, and single-leg patterns rotate across the week and
+// add up to the legs total (Dec 19, 2026 time fit; judging each
+// pattern against the full range cannot fit any 30, 45, or 60
+// minute pick at the honest time model). The pattern split below
+// is shown so no pattern goes missing, not judged as its own
+// muscle. A move with no sub-bucket (standing calf raise) counts
+// toward legs in weeklyVolumeForSplit above.
 export type LegSubgroup = 'squat' | 'hinge' | 'single-leg';
 
 export const LEG_SUBGROUP: Record<string, LegSubgroup> = {
@@ -2488,12 +2930,12 @@ export function weeklyVolumeDetailForSplit(split: { days: SplitDay[] }, workouts
   for (const day of split.days) {
     const w = byId.get(day.workoutId);
     if (!w) continue;
-    for (const ex of w.exercises) {
-      const sets = classId ? applyClassFocus(ex, classId, w.phase).exercise.sets : ex.sets;
+    const exercises = classId ? applyClassFocusToSession(w.exercises, classId, w.phase, workoutTierMinutes(w)) : w.exercises;
+    for (const ex of exercises) {
       const sub = LEG_SUBGROUP[ex.name];
-      if (sub === 'squat') out.squat += sets;
-      else if (sub === 'hinge') out.hinge += sets;
-      else if (sub === 'single-leg') out.singleLeg += sets;
+      if (sub === 'squat') out.squat += ex.sets;
+      else if (sub === 'hinge') out.hinge += ex.sets;
+      else if (sub === 'single-leg') out.singleLeg += ex.sets;
     }
   }
   return out;
@@ -2706,6 +3148,31 @@ export const REFERENCE_TRACKS: ReferenceTrack[] = [
 
 
 for (const t of REFERENCE_TRACKS) t.exercises = sortExercisesByOrder(t.exercises);
+
+// Stated minutes are the estimate (audit item 3, time fit Dec 19,
+// 2026). Every planned workout and core day carries the minutes its
+// dose takes at the top of the rep range, with the full corrective
+// cap for its tier counted inside the warm-up segment, so the label
+// fits the tier even when corrective work uses the whole cap. The
+// label is the estimate, rounded up, never the tier number itself.
+// Reference tracks are optional extras: their dose is trimmed to
+// fit 60 minutes with the corrective cap counted, accessories and
+// core giving sets back first.
+for (const w of [...WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT]) {
+  const tier = workoutTierMinutes(w);
+  w.minutes = estimatedWorkoutMinutes(w, {
+    correctiveMinutes: correctiveCapForPick(tier),
+    sessionMinutes: tier,
+  });
+}
+for (const t of REFERENCE_TRACKS) {
+  const phase = t.phase ?? 1;
+  t.exercises = sortExercisesByOrder(fitExercisesToMinutes(t.exercises, phase, 60, correctiveCapForPick(60)));
+  t.minutes = estimatedWorkoutMinutes(
+    { id: t.id, title: t.name, phase, day: 'Reference track', minutes: 60, exercises: t.exercises },
+    { correctiveMinutes: correctiveCapForPick(60), sessionMinutes: 60 },
+  );
+}
 export const EQUIPMENT_OPTIONS: string[] = [
   'Bodyweight only',
   'Dumbbells',
@@ -2781,6 +3248,7 @@ export const EXERCISE_EQUIPMENT: Record<string, { need?: string; anyOf?: string[
   'pull-up': { need: 'Pull-up bar' },
   'suspension-row': { need: 'Suspension trainer' },
   'resistance-band-row': { need: 'Resistance bands' },
+  'two-arm-dumbbell-row': { need: 'Dumbbells' },
   'dumbbell-pullover': { need: 'Dumbbells' },
   'barbell-overhead-press': { need: 'Barbell' },
   'dumbbell-lateral-raise': { need: 'Dumbbells' },
@@ -2800,59 +3268,73 @@ export const EXERCISE_EQUIPMENT: Record<string, { need?: string; anyOf?: string[
   'farmers-carry': { need: 'Dumbbells' },
 };
 
-/** Fallback moves, by exercise id, tried in order after the exercise's own swap field. */
+/** Fallback moves, by exercise id, tried in order after the exercise's own swap field.
+ * Back slots fall back to back moves only, never to core: band row
+ * with bands, pull-up or suspension row with that gear, a dumbbell
+ * row variant with dumbbells, and a doorframe or towel row with no
+ * gear at all (Dec 19, 2026 audit, item 4). Two back slots in one
+ * session resolve to two different rows, so back sets are never
+ * halved or dumped into core. */
 export const EXERCISE_FALLBACKS: Record<string, string[]> = {
-  'seated-cable-row': ['Single-Arm Dumbbell Row', 'Bird Dog', 'Standing Trunk Rotation', 'Dead Bug'],
-  'lat-pulldown': ['Single-Arm Dumbbell Row', 'Seated Cable Row', 'Dumbbell Pullover', 'Bird Dog'],
-  'pallof-press': ['Standing Trunk Rotation', 'Bird Dog', 'Dead Bug'],
-  'barbell-back-squat': ['Dumbbell Goblet Squat', 'Split Squat', 'Glute Bridge'],
-  'barbell-deadlift': ['Romanian Deadlift', 'Glute Bridge'],
+  'seated-cable-row': ['Single-Arm Dumbbell Row', 'Two-Arm Dumbbell Row', 'Resistance Band Row', 'Suspension Row', 'Pull-Up', 'Doorframe Row', 'Towel Row'],
+  'lat-pulldown': ['Pull-Up', 'Single-Arm Dumbbell Row', 'Two-Arm Dumbbell Row', 'Resistance Band Row', 'Suspension Row', 'Doorframe Row', 'Towel Row'],
+  'pallof-press': ['Standing March', 'Side Plank', 'Standing Trunk Rotation', 'Bird Dog', 'Dead Bug'],
+  'barbell-back-squat': ['Dumbbell Goblet Squat', 'Bodyweight Squat', 'Split Squat', 'Lateral Lunge', 'Walking Lunge', 'Glute Bridge'],
+  'barbell-deadlift': ['Romanian Deadlift', 'Lateral Lunge', 'Split Squat', 'Walking Lunge', 'Bodyweight Squat', 'Glute Bridge'],
   'goblet-squat': ['Bodyweight Squat', 'Split Squat', 'Lateral Lunge', 'Glute Bridge'],
   'dumbbell-goblet-squat': ['Bodyweight Squat', 'Split Squat', 'Lateral Lunge', 'Glute Bridge'],
-  'dumbbell-bench-press': ['Push-Up', 'Dead Bug'],
-  'overhead-press': ['Pike Push-Up', 'Push-Up', 'Dumbbell Lateral Raise', 'Dead Bug'],
-  'romanian-deadlift': ['Glute Bridge', 'Lateral Lunge', 'Split Squat'],
-  'single-leg-rdl': ['Romanian Deadlift', 'Glute Bridge', 'Lateral Lunge', 'Split Squat', 'Walking Lunge', 'Bodyweight Squat', 'Bird Dog'],
-  'single-arm-dumbbell-row': ['Seated Cable Row', 'Bird Dog', 'Standing Trunk Rotation', 'Dead Bug'],
+  'dumbbell-bench-press': ['Push-Up', 'Incline Push-Up', 'Dumbbell Floor Press', 'Pike Push-Up'],
+  'overhead-press': ['Seated Dumbbell Overhead Press', 'Pike Push-Up', 'Dumbbell Lateral Raise', 'Standing Side Arm Raise', 'Push-Up'],
+  'romanian-deadlift': ['Glute Bridge', 'Lateral Lunge', 'Split Squat', 'Walking Lunge', 'Bodyweight Squat', 'Standing Hamstring Curl'],
+  'single-leg-rdl': ['Romanian Deadlift', 'Glute Bridge', 'Lateral Lunge', 'Split Squat', 'Walking Lunge', 'Bodyweight Squat', 'Standing Hamstring Curl', 'Standing March'],
+  'single-arm-dumbbell-row': ['Two-Arm Dumbbell Row', 'Seated Cable Row', 'Resistance Band Row', 'Suspension Row', 'Pull-Up', 'Doorframe Row', 'Towel Row'],
   'step-up': ['Walking Lunge', 'Split Squat', 'Glute Bridge'],
   // Custom-only moves.
   'barbell-bench-press': ['Dumbbell Bench Press', 'Push-Up'],
-  'incline-dumbbell-bench-press': ['Dumbbell Bench Press', 'Push-Up'],
-  'dumbbell-chest-fly': ['Dumbbell Bench Press', 'Push-Up', 'Pike Push-Up', 'Bird Dog', 'Standing Trunk Rotation'],
+  'incline-dumbbell-bench-press': ['Dumbbell Bench Press', 'Push-Up', 'Incline Push-Up'],
+  'dumbbell-chest-fly': ['Incline Push-Up', 'Dumbbell Bench Press', 'Dumbbell Floor Press', 'Push-Up', 'Pike Push-Up'],
   'dumbbell-floor-press': ['Push-Up'],
-  'barbell-row': ['Single-Arm Dumbbell Row', 'Seated Cable Row', 'Bird Dog'],
-  'pull-up': ['Lat Pulldown', 'Seated Cable Row', 'Single-Arm Dumbbell Row', 'Bird Dog'],
-  'suspension-row': ['Seated Cable Row', 'Single-Arm Dumbbell Row', 'Bird Dog'],
-  'resistance-band-row': ['Seated Cable Row', 'Single-Arm Dumbbell Row', 'Bird Dog'],
-  'dumbbell-pullover': ['Seated Cable Row', 'Lat Pulldown'],
+  'barbell-row': ['Two-Arm Dumbbell Row', 'Single-Arm Dumbbell Row', 'Resistance Band Row', 'Suspension Row', 'Pull-Up', 'Doorframe Row', 'Towel Row'],
+  'pull-up': ['Lat Pulldown', 'Resistance Band Row', 'Single-Arm Dumbbell Row', 'Two-Arm Dumbbell Row', 'Suspension Row', 'Doorframe Row', 'Towel Row'],
+  'suspension-row': ['Seated Cable Row', 'Resistance Band Row', 'Single-Arm Dumbbell Row', 'Two-Arm Dumbbell Row', 'Pull-Up', 'Doorframe Row', 'Towel Row'],
+  'resistance-band-row': ['Seated Cable Row', 'Single-Arm Dumbbell Row', 'Two-Arm Dumbbell Row', 'Suspension Row', 'Pull-Up', 'Doorframe Row', 'Towel Row'],
+  'dumbbell-pullover': ['Seated Cable Row', 'Lat Pulldown', 'Resistance Band Row', 'Single-Arm Dumbbell Row', 'Two-Arm Dumbbell Row', 'Doorframe Row', 'Towel Row'],
+  'two-arm-dumbbell-row': ['Single-Arm Dumbbell Row', 'Seated Cable Row', 'Resistance Band Row', 'Suspension Row', 'Pull-Up', 'Doorframe Row', 'Towel Row'],
+  'doorframe-row': ['Towel Row', 'Resistance Band Row', 'Suspension Row', 'Pull-Up', 'Single-Arm Dumbbell Row', 'Two-Arm Dumbbell Row'],
+  'towel-row': ['Doorframe Row', 'Resistance Band Row', 'Suspension Row', 'Pull-Up', 'Single-Arm Dumbbell Row', 'Two-Arm Dumbbell Row'],
   'barbell-overhead-press': ['Dumbbell Overhead Press', 'Push-Up'],
-  'dumbbell-lateral-raise': ['Dumbbell Shrug', 'Side Plank', 'Dead Bug'],
+  'dumbbell-lateral-raise': ['Standing Side Arm Raise', 'Dumbbell Shrug', 'Pike Push-Up', 'Push-Up'],
   'dumbbell-shrug': ['Dumbbell Overhead Press', 'Push-Up'],
   'seated-dumbbell-overhead-press': ['Dumbbell Overhead Press', 'Push-Up', 'Pike Push-Up'],
   'leg-press': ['Dumbbell Goblet Squat', 'Split Squat', 'Glute Bridge', 'Lateral Lunge', 'Bodyweight Squat'],
-  'leg-curl': ['Hip Thrust', 'Lateral Lunge', 'Romanian Deadlift', 'Glute Bridge', 'Split Squat', 'Bodyweight Squat', 'Walking Lunge', 'Step-Up', 'Bird Dog'],
+  'leg-curl': ['Standing Hamstring Curl', 'Hip Thrust', 'Lateral Lunge', 'Romanian Deadlift', 'Glute Bridge', 'Split Squat', 'Bodyweight Squat', 'Walking Lunge', 'Step-Up', 'Bird Dog'],
   'leg-extension': ['Dumbbell Goblet Squat', 'Split Squat', 'Glute Bridge'],
   'walking-lunge': ['Split Squat', 'Glute Bridge'],
-  'hip-thrust': ['Glute Bridge'],
+  'hip-thrust': ['Glute Bridge', 'Lateral Lunge', 'Romanian Deadlift'],
   'standing-calf-raise': ['Glute Bridge'],
-  'kettlebell-swing': ['Glute Bridge', 'Hip Thrust', 'Romanian Deadlift'],
+  'kettlebell-swing': ['Glute Bridge', 'Hip Thrust', 'Romanian Deadlift', 'Lateral Lunge', 'Split Squat', 'Walking Lunge', 'Bodyweight Squat'],
   'bodyweight-squat': ['Dumbbell Goblet Squat', 'Split Squat'],
   'dumbbell-lunge': ['Split Squat', 'Glute Bridge'],
-  'dumbbell-sumo-squat': ['Dumbbell Goblet Squat', 'Split Squat'],
-  'dumbbell-biceps-curl': ['Dumbbell Hammer Curl', 'Single-Arm Dumbbell Row', 'Bird Dog', 'Pike Push-Up', 'Push-Up', 'Standing Trunk Rotation', 'Russian Twist', 'Lateral Lunge'],
-  'dumbbell-hammer-curl': ['Single-Arm Dumbbell Row', 'Bird Dog'],
+  'dumbbell-sumo-squat': ['Dumbbell Goblet Squat', 'Bodyweight Squat', 'Split Squat', 'Lateral Lunge', 'Glute Bridge'],
+  'dumbbell-biceps-curl': ['Towel Biceps Curl', 'Dumbbell Hammer Curl', 'Single-Arm Dumbbell Row', 'Two-Arm Dumbbell Row', 'Resistance Band Row', 'Doorframe Row', 'Towel Row'],
+  'dumbbell-hammer-curl': ['Towel Biceps Curl', 'Dumbbell Biceps Curl', 'Single-Arm Dumbbell Row', 'Two-Arm Dumbbell Row', 'Resistance Band Row', 'Doorframe Row', 'Towel Row'],
   'dumbbell-triceps-extension': ['Push-Up', 'Dead Bug'],
   'cable-triceps-pushdown': ['Push-Up', 'Dead Bug'],
   'crunch': ['Plank', 'Dead Bug'],
   'leg-raise': ['Dead Bug', 'Plank'],
-  'russian-twist': ['Standing Trunk Rotation', 'Bird Dog', 'Dead Bug'],
+  'russian-twist': ['Side Plank', 'Pallof Press', 'Bird Dog', 'Dead Bug'],
   'farmers-carry': ['Plank', 'Dead Bug'],
   'lateral-lunge': ['Split Squat', 'Side Plank', 'Glute Bridge'],
-  'pike-push-up': ['Push-Up', 'Dumbbell Lateral Raise'],
-  'standing-trunk-rotation': ['Bird Dog', 'Dead Bug'],
-  'glute-bridge': ['Lateral Lunge', 'Hip Thrust'],
-  'bird-dog': ['Standing Trunk Rotation', 'Dead Bug'],
-  'dead-bug': ['Standing Trunk Rotation', 'Bird Dog'],
+  'pike-push-up': ['Push-Up', 'Incline Push-Up', 'Dumbbell Lateral Raise', 'Standing Side Arm Raise'],
+  'incline-push-up': ['Push-Up', 'Pike Push-Up'],
+  'towel-biceps-curl': ['Dumbbell Biceps Curl', 'Doorframe Row', 'Towel Row'],
+  'standing-march': ['Side Plank', 'Bird Dog', 'Dead Bug'],
+  'standing-hamstring-curl': ['Glute Bridge', 'Romanian Deadlift', 'Lateral Lunge'],
+  'standing-side-arm-raise': ['Dumbbell Lateral Raise', 'Pike Push-Up'],
+  'standing-trunk-rotation': ['Side Plank', 'Pallof Press', 'Bird Dog', 'Dead Bug'],
+  'glute-bridge': ['Lateral Lunge', 'Romanian Deadlift', 'Split Squat', 'Walking Lunge', 'Bodyweight Squat', 'Step-Up', 'Hip Thrust'],
+  'bird-dog': ['Side Plank', 'Pallof Press', 'Standing Trunk Rotation', 'Dead Bug'],
+  'dead-bug': ['Side Plank', 'Pallof Press', 'Bird Dog', 'Standing Trunk Rotation'],
   'side-plank': ['Lateral Lunge', 'Dumbbell Lateral Raise', 'Dead Bug'],
 };
 
@@ -2919,11 +3401,16 @@ export function resolveSwapName(name: string): string | null {
  * its fallback list. If nothing the user owns works, the original is kept
  * and marked unavailable so the UI can show the easier version instead.
  */
-export function resolveExercise(ex: Exercise, equipment: string[] | undefined | null): ResolvedExercise {
-  if (exerciseNeedsMet(ex, equipment)) {
+export function resolveExercise(
+  ex: Exercise,
+  equipment: string[] | undefined | null,
+  healthFlags: string[] = [],
+): ResolvedExercise {
+  const contraReason = exerciseContraindicationReason(ex.name, healthFlags);
+  if (!contraReason && exerciseNeedsMet(ex, equipment)) {
     return { exercise: ex, swappedFrom: null, missingEquipment: null, unavailable: false };
   }
-  const missing = exerciseNeeds(ex);
+  const missing = contraReason ? `contraindication: ${contraReason}` : exerciseNeeds(ex);
   const candidates: string[] = [];
   if (ex.swap) candidates.push(resolveSwapName(ex.swap) ?? ex.swap);
   candidates.push(...(EXERCISE_FALLBACKS[ex.id] ?? []));
@@ -2931,8 +3418,9 @@ export function resolveExercise(ex: Exercise, equipment: string[] | undefined | 
     const candidate = findExerciseByName(name);
     if (!candidate) continue;
     if (!exerciseNeedsMet(candidate, equipment)) continue;
+    if (exerciseContraindicationReason(candidate.name, healthFlags)) continue;
     return {
-      exercise: { ...candidate, sets: ex.sets, reps: ex.reps, restSec: ex.restSec, tempo: ex.tempo ?? candidate.tempo },
+      exercise: { ...candidate, sets: ex.sets, reps: repsForSwap(ex, candidate), restSec: ex.restSec, tempo: ex.tempo ?? candidate.tempo, superset: ex.superset },
       swappedFrom: ex.name,
       missingEquipment: missing,
       unavailable: false,
@@ -3255,6 +3743,143 @@ export const CONTRAINDICATIONS: Contraindication[] = [
   },
 ];
 
+// Contraindications applied (Dec 19, 2026 audit, item 1). The
+// action copy above is the source: these helpers turn a client's
+// saved health flags, contraindication names, or health-screen
+// answers into rules the workout, corrective, and assessment code
+// can enforce, and into the renderable action entries themselves.
+// Matching is loose on purpose: "High blood pressure",
+// "hypertension", and a yes to the blood pressure screen question
+// all land on the same rule. Derek still reviews every assessment,
+// and nothing here replaces a doctor's clearance.
+export interface ContraindicationRules {
+  noFoamRoll: boolean;
+  noSupine: boolean;
+  noProne: boolean;
+  noTwist: boolean;
+  noHeavy: boolean;
+  noHighImpact: boolean;
+  noFloorTransfer: boolean;
+  actions: Contraindication[];
+}
+
+type ContraCategory =
+  | 'hypertension' | 'pregnancy' | 'dvt' | 'bleeding' | 'osteoporosis'
+  | 'heart' | 'diabetes' | 'cancer' | 'recent-injury' | 'acute-injury';
+
+const CONTRA_LABEL: Record<ContraCategory, string> = {
+  hypertension: 'high blood pressure',
+  pregnancy: 'pregnancy',
+  dvt: 'deep vein thrombosis',
+  bleeding: 'a bleeding disorder or blood thinners',
+  osteoporosis: 'osteoporosis',
+  heart: 'a heart condition',
+  diabetes: 'diabetes',
+  cancer: 'cancer',
+  'recent-injury': 'a recent injury or surgery',
+  'acute-injury': 'an acute injury',
+};
+
+function contraCategoriesFor(flags: string[]): Set<ContraCategory> {
+  const out = new Set<ContraCategory>();
+  for (const raw of flags || []) {
+    const f = ` ${String(raw).toLowerCase()} `;
+    if (/hypertension|high blood pressure|blood pressure/.test(f)) out.add('hypertension');
+    if (/pregnan/.test(f)) out.add('pregnancy');
+    if (/\bdvt\b|deep vein|thrombosis|blood clot/.test(f)) out.add('dvt');
+    if (/bleeding|blood thinner|anticoagulant|hemophilia|haemophilia/.test(f)) out.add('bleeding');
+    if (/osteoporosis|osteopenia|low bone/.test(f)) out.add('osteoporosis');
+    if (/heart|coronary|cardiac|chest pain|chest discomfort/.test(f)) out.add('heart');
+    if (/diabet|blood sugar/.test(f)) out.add('diabetes');
+    if (/cancer|oncology|chemotherapy/.test(f)) out.add('cancer');
+    if (/acute/.test(f)) out.add('acute-injury');
+    else if (/recent injury|recent surgery|injury or surgery|surgery|operated/.test(f)) out.add('recent-injury');
+  }
+  return out;
+}
+
+export function contraindicationRulesFor(flags: string[]): ContraindicationRules {
+  const cats = contraCategoriesFor(flags);
+  const has = (...cs: ContraCategory[]) => cs.some((c) => cats.has(c));
+  return {
+    // No foam rolling: high blood pressure, pregnancy (varicose
+    // veins and swelling), DVT, bleeding risk, and any injured or
+    // healing area.
+    noFoamRoll: has('hypertension', 'pregnancy', 'dvt', 'bleeding', 'recent-injury', 'acute-injury'),
+    // No lying on the back or stomach: pregnancy after 12 weeks.
+    noSupine: has('pregnancy'),
+    noProne: has('pregnancy'),
+    // No twisting under load: osteoporosis and pregnancy.
+    noTwist: has('osteoporosis', 'pregnancy'),
+    // No heavy lifting or holding the breath under load: high
+    // blood pressure, heart condition, osteoporosis light loads,
+    // and a healing area.
+    noHeavy: has('hypertension', 'heart', 'osteoporosis', 'recent-injury', 'acute-injury'),
+    // Lower impact only: pregnancy, osteoporosis, diabetes foot
+    // care, bleeding fall risk, and a healing area.
+    noHighImpact: has('pregnancy', 'osteoporosis', 'diabetes', 'bleeding', 'recent-injury', 'acute-injury'),
+    // Getting down to the floor and back up is its own risk with
+    // osteoporosis, a bleeding disorder, or a healing area. Use
+    // standing or seated versions instead.
+    noFloorTransfer: has('osteoporosis', 'bleeding', 'recent-injury', 'acute-injury'),
+    actions: CONTRAINDICATIONS.filter((c) => {
+      const entryCats = contraCategoriesFor([c.flag]);
+      return [...entryCats].some((cat) => cats.has(cat));
+    }),
+  };
+}
+
+/** Plain-words reason a named move is not in this client's plan,
+ * or null when it fits their flags. The reason reads as a clause
+ * after "because": "because twisting under load does not fit your
+ * osteoporosis flag". Blocked: twisting moves for osteoporosis and
+ * pregnancy, lying-on-your-back moves and prone moves for
+ * pregnancy, heavy barbell moves for high blood pressure, a heart
+ * condition, and osteoporosis, swing and jump moves for pregnancy,
+ * osteoporosis, and diabetes, and any foam-roll step when foam
+ * rolling is out. */
+export function exerciseContraindicationReason(name: string, flags: string[]): string | null {
+  const cats = contraCategoriesFor(flags);
+  if (!cats.size) return null;
+  const n = name.trim().toLowerCase();
+  const rules = contraindicationRulesFor(flags);
+  if (/foam roll|foam rolling|self-myofascial|\bsmr\b/.test(n) && rules.noFoamRoll) {
+    return 'foam rolling does not fit your health flags, so that step is skipped';
+  }
+  const twistMove = /russian twist|trunk rotation|twisting/.test(n);
+  if (twistMove && cats.has('osteoporosis')) {
+    return 'twisting under load does not fit your osteoporosis flag';
+  }
+  if (twistMove && cats.has('pregnancy')) {
+    return 'twisting does not fit your pregnancy flag';
+  }
+  if (/^(crunch|leg raise)$/.test(n) && cats.has('osteoporosis')) {
+    return 'loaded spine flexion does not fit your osteoporosis flag';
+  }
+  const supineMove = /dead bug|glute bridge|hip thrust|crunch|leg raise|floor press|bench press|chest fly|pullover/.test(n);
+  if (supineMove && cats.has('pregnancy')) {
+    return 'lying on your back does not fit your pregnancy flag';
+  }
+  const proneMove = /bird dog|leg curl|^prone/.test(n);
+  if (proneMove && cats.has('pregnancy')) {
+    return 'lying face down does not fit your pregnancy flag';
+  }
+  const heavyMove = /^barbell /.test(n);
+  if (heavyMove && (cats.has('hypertension') || cats.has('heart') || cats.has('osteoporosis'))) {
+    const label = cats.has('osteoporosis') && !cats.has('hypertension') && !cats.has('heart')
+      ? CONTRA_LABEL.osteoporosis
+      : cats.has('heart') ? CONTRA_LABEL.heart : CONTRA_LABEL.hypertension;
+    return `heavy barbell lifting does not fit your ${label} flag`;
+  }
+  const impactMove = /kettlebell swing|jump|plyometric|burpee|bounding|hopping/.test(n);
+  if (impactMove && (cats.has('pregnancy') || cats.has('osteoporosis') || cats.has('diabetes'))) {
+    const label = cats.has('pregnancy') ? CONTRA_LABEL.pregnancy
+      : cats.has('osteoporosis') ? CONTRA_LABEL.osteoporosis : CONTRA_LABEL.diabetes;
+    return `high impact work does not fit your ${label} flag`;
+  }
+  return null;
+}
+
 // Boss rounds: one practice fight per land, with real health that drops
 // when a spell lands. HP stays beaten once it hits 0.
 export const BOSS_ROUNDS: { id: string; week: number; name: string; land: string; maxHp: number; unlockPhase: number }[] = [
@@ -3552,18 +4177,18 @@ export const CLASS_WORKOUT_FOCUS: Record<string, { line: string; detail: string;
   Guardian: {
     line: 'Guardian focus: getting stronger.',
     detail:
-      'Your Guardian focuses on getting stronger. You still do the same strength work, phases, and compound lifts first.',
+      'Your Guardian focus moves one set onto a main lift from an accessory or core move when the session has room inside your time pick. Same weekly sets, compound lifts first.',
   },
   Ranger: {
     line: 'Ranger focus: moving better.',
     detail:
-      'Your Ranger focuses on moving better, with balance and steady cardio. Aim for 150 to 300 minutes of cardio a week, Zone 2.',
+      'Your Ranger focus moves one set onto single-leg, balance, or core work from an accessory move when the session has room inside your time pick. Same weekly sets, with steady cardio: aim for 150 to 300 minutes a week, Zone 2.',
     cardioLine: 'Aim for the top of your cardio range, 150 to 300 minutes a week.',
   },
   Spellweaver: {
     line: 'Spellweaver focus: rest, recovery, and steady habits.',
     detail:
-      'Your Spellweaver focuses on rest and recovery, with steady habits. Strength first, recovery built in, not instead of it.',
+      'Your Spellweaver focus moves one set onto core work when the session has room inside your time pick. Same weekly sets. Strength first, recovery built in, not instead of it.',
   },
 };
 
@@ -3582,9 +4207,10 @@ export interface ClassFocusResult {
 }
 
 /**
- * Adjust one exercise for the client's class. Returns the exercise with
- * its sets changed, the change in sets, and a plain-words reason. Sets
- * never go below 1 or above the top of the phase range.
+ * Adjust one exercise for the client's class. Kept for single-move
+ * callers; session dose uses applyClassFocusToSession below, which
+ * is set-neutral so class focus never pushes a session past its
+ * time pick or a muscle out of its weekly range.
  */
 export function applyClassFocus(
   ex: Exercise,
@@ -3621,6 +4247,113 @@ export function applyClassFocus(
   const sets = Math.max(1, Math.min(max, ex.sets + delta));
   if (sets === ex.sets) return { exercise: ex, delta: 0, reason: '' };
   return { exercise: { ...ex, sets }, delta: sets - ex.sets, reason };
+}
+
+/** Move one set onto each recipient move from a donor move in the
+ * same session, preferring a donor for the same muscle so weekly
+ * volume per muscle does not change. A recipient with no donor
+ * keeps its sets. This is how class focus and the Week 3 main-lift
+ * step stay inside the time pick. */
+function moveSetsToRecipients(
+  exercises: Exercise[],
+  phase: number,
+  isRecipient: (ex: Exercise) => boolean,
+  isDonor: (ex: Exercise) => boolean,
+  maxRecipients: number,
+  capMinutes?: number,
+  correctiveMinutes?: number,
+): Exercise[] {
+  const out = exercises.map((ex) => ({ ...ex }));
+  const max = phaseMaxSets(phase);
+  let moved = 0;
+  for (let i = 0; i < out.length && moved < maxRecipients; i++) {
+    const recipient = out[i];
+    if (!isRecipient(recipient) || recipient.sets >= max) continue;
+    const donorIdx = out
+      .map((ex, j) => ({ ex, j }))
+      .filter(({ ex, j }) => j !== i && ex.sets > 1 && isDonor(ex))
+      .sort((a, b) => {
+        const sameA = EXERCISE_MUSCLE[a.ex.name] === EXERCISE_MUSCLE[recipient.name] ? 0 : 1;
+        const sameB = EXERCISE_MUSCLE[b.ex.name] === EXERCISE_MUSCLE[recipient.name] ? 0 : 1;
+        return sameA - sameB || b.j - a.j;
+      })[0]?.j;
+    if (donorIdx === undefined) continue;
+    // Only move a set when the donor trains the same muscle, so a
+    // muscle never drops under its weekly range for another muscle.
+    if (EXERCISE_MUSCLE[out[donorIdx].name] !== EXERCISE_MUSCLE[recipient.name]) continue;
+    const donorBefore = out[donorIdx];
+    out[donorIdx] = { ...donorBefore, sets: donorBefore.sets - 1 };
+    out[i] = { ...recipient, sets: recipient.sets + 1 };
+    // A set moved onto a main lift carries main-lift rest, so the
+    // move only stands when the session still fits its time pick.
+    // Otherwise the planned dose stands and volume stays in range.
+    if (capMinutes && estimatedWorkoutMinutes(
+      { id: '', title: '', phase, day: '', minutes: capMinutes, exercises: out },
+      { correctiveMinutes: correctiveMinutes ?? correctiveCapForPick(capMinutes), sessionMinutes: capMinutes },
+    ) > capMinutes) {
+      out[donorIdx] = donorBefore;
+      out[i] = recipient;
+      continue;
+    }
+    moved++;
+  }
+  return out;
+}
+
+/** Class focus for a whole session, set-neutral (Dec 19, 2026 time
+ * fit): Guardian moves one set onto a main lift, Ranger onto
+ * single-leg, balance, or core work, Spellweaver onto core work,
+ * each from a same-muscle accessory or core set in the session. */
+export function applyClassFocusToSession(
+  exercises: Exercise[],
+  classId: string | undefined | null,
+  phase: number,
+  capMinutes?: number,
+  correctiveMinutes?: number,
+): Exercise[] {
+  if (!classId) return exercises;
+  const isAccessoryOrCore = (ex: Exercise) => exerciseKind(ex.name) === 'accessory' || exerciseKind(ex.name) === 'core';
+  if (classId === 'Guardian') {
+    return moveSetsToRecipients(exercises, phase, (ex) => MAIN_LIFT_IDS.includes(ex.id), isAccessoryOrCore, 1, capMinutes, correctiveMinutes);
+  }
+  if (classId === 'Ranger') {
+    return moveSetsToRecipients(
+      exercises,
+      phase,
+      (ex) => BALANCE_SINGLE_LEG_IDS.includes(ex.id) || CORE_MOBILITY_IDS.includes(ex.id),
+      isAccessoryOrCore,
+      1,
+      capMinutes,
+      correctiveMinutes,
+    );
+  }
+  if (classId === 'Spellweaver') {
+    return moveSetsToRecipients(exercises, phase, (ex) => CORE_MOBILITY_IDS.includes(ex.id), isAccessoryOrCore, 1, capMinutes, correctiveMinutes);
+  }
+  return exercises;
+}
+
+/** Week stepping for a whole session. Week 3 moves one set onto
+ * each main lift from a same-muscle accessory or core set, so the
+ * session still fits its pick. Other weeks change no sets here;
+ * the Week 2 rep step is applied per move in the player. */
+export function applyWeekStepToSession(
+  exercises: Exercise[],
+  phase: number,
+  setsDelta: number,
+  capMinutes?: number,
+  correctiveMinutes?: number,
+): Exercise[] {
+  if (!setsDelta) return exercises;
+  return moveSetsToRecipients(
+    exercises,
+    phase,
+    (ex) => MAIN_LIFT_IDS.includes(ex.id),
+    (ex) => exerciseKind(ex.name) === 'accessory' || exerciseKind(ex.name) === 'core',
+    exercises.length,
+    capMinutes,
+    correctiveMinutes,
+  );
 }
 
 export const CLASSES: ClassInfo[] = [
@@ -3953,18 +4686,19 @@ export const BETA_EXPIRES = '2027-02-19';
 
 export const HIIT: { examples: string[]; precautions: string[] } = {
   examples: [
-    'Bike intervals: 30 seconds hard, 90 seconds easy, repeat 6 to 8 times.',
-    'Hill or incline walk: 1 minute brisk uphill, 2 minutes easy, repeat 5 to 6 times.',
-    'Rower intervals: 30 seconds hard, 90 seconds easy, repeat 6 to 8 times.',
-    'Elliptical intervals: 1 minute hard, 2 minutes easy, repeat 5 to 6 times.',
-    'Pool intervals: 1 length fast, 1 length easy, repeat 6 to 8 times.',
-    'Talk test: during the hard part you should only manage a few words. During the easy part you should be able to talk in full sentences.',
+    'Bike intervals: 30 seconds hard, 90 seconds easy, repeat 4 to 6 times.',
+    'Hill or incline walk: 1 minute brisk uphill, 2 minutes easy, repeat 4 to 6 times.',
+    'Rower intervals: 30 seconds hard, 90 seconds easy, repeat 4 to 6 times.',
+    'Elliptical intervals: 1 minute hard, 2 minutes easy, repeat 4 to 6 times.',
+    'Pool intervals: 1 length fast, 1 length easy, repeat 4 to 6 times.',
+    'Talk test: during the hard part you should only manage a few words. During the easy part you should be able to talk in full sentences. That is the whole intensity guide. No heart rate number to chase.',
   ],
   precautions: [
     'Always warm up for 5 minutes and cool down for 5 minutes.',
-    'Do high intensity work 1 to 2 times a week at most.',
+    'Do high intensity work 1 to 2 times a week at most, and only once Derek has cleared you for it.',
     'Stop and rest if you feel chest pain, dizziness, or unusual shortness of breath.',
     'Check with your doctor first if you have a heart condition or high blood pressure.',
+    'If you take a beta blocker or any medicine that slows your heart rate, your heart rate will not show how hard you are working. Use the talk test, and check with your doctor before high intensity work.',
     'Start with low-impact options like the bike, pool, or incline walk.',
     'If a move hurts your joints, swap to a joint-friendly option or back to Zone 2 cardio.',
   ],
@@ -4084,10 +4818,49 @@ export function recommendPhase(
   experience: 'new' | 'some' | 'regular',
   yearsTraining: 'under1' | '1to3' | 'over3',
   forms: { squatForm: FormRating; hingeForm: FormRating; benchForm: FormRating },
+  opts?: {
+    balanceMinSec?: number | null;
+    age?: number | null;
+    healthFlagCount?: number;
+    contraindicationCount?: number;
+  },
 ): { phase: 1 | 2 | 3; reason: string } {
   const allGood =
     forms.squatForm === 'good' && forms.hingeForm === 'good' && forms.benchForm === 'good';
+  const anyPoor =
+    forms.squatForm === 'poor' || forms.hingeForm === 'poor' || forms.benchForm === 'poor';
+  const healthCount = Math.max(0, opts?.healthFlagCount || 0);
+  const contraCount = Math.max(0, opts?.contraindicationCount || 0);
+  const hasHealthFlags = healthCount > 0 || contraCount > 0;
+  // A blank balance field is not a zero. Only a measured balance
+  // under 10 seconds counts against placement, so an unmeasured
+  // client is never locked into Phase 1 by an empty box, and a
+  // measured 3 second hold never starts above Phase 1.
+  const balanceMeasured = opts?.balanceMinSec != null && Number.isFinite(opts.balanceMinSec) && opts.balanceMinSec > 0;
+  const balanceLow = balanceMeasured && (opts?.balanceMinSec as number) < 10;
+  const olderWithFlags = (opts?.age ?? 0) >= 65 && (findingsCount > 0 || hasHealthFlags);
 
+  if (anyPoor) {
+    return {
+      phase: 1,
+      reason:
+        'One of your main lifts needs form work first, so you start in Phase 1. Slow, controlled work cleans up the pattern before any heavier lifting.',
+    };
+  }
+  if (balanceLow) {
+    return {
+      phase: 1,
+      reason:
+        'Your balance hold was under 10 seconds, so you start in Phase 1. Slow, controlled work builds balance and joint control first.',
+    };
+  }
+  if (olderWithFlags) {
+    return {
+      phase: 1,
+      reason:
+        'With your assessment findings and health flags, you start in Phase 1. Slow, controlled work builds the base first, and Derek reviews your plan before anything heavier.',
+    };
+  }
   if (findingsCount > 0) {
     return {
       phase: 1,
@@ -4102,7 +4875,10 @@ export function recommendPhase(
         'You are new to training, so you start in Phase 1. Slow, controlled work teaches good form before any heavier lifting.',
     };
   }
-  if (experience === 'regular' && yearsTraining === 'over3' && allGood) {
+  // Health flags cap the start at Phase 2. Phase 3 is heavier
+  // loading, and nobody with a flagged condition starts there on a
+  // self-report. Derek can move a client up after review.
+  if (experience === 'regular' && yearsTraining === 'over3' && allGood && !hasHealthFlags) {
     return {
       phase: 3,
       reason:
@@ -4111,7 +4887,8 @@ export function recommendPhase(
   }
   return {
     phase: 2,
-    reason:
-      'Your screen was clean and you have some training experience, so you start in Phase 2. It builds on what you already know with heavier, controlled work.',
+    reason: hasHealthFlags
+      ? 'Your screen was clean and you have some training experience, so you start in Phase 2. With your health flags, Phase 2 is the starting cap until Derek reviews your plan.'
+      : 'Your screen was clean and you have some training experience, so you start in Phase 2. It builds on what you already know with heavier, controlled work.',
   };
 }

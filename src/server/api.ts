@@ -479,6 +479,131 @@ function rateLimited(c: AppContext, retryAfterSeconds: number, what: string) {
   );
 }
 
+// ---------- workout safety mirrors (Dec 19, 2026 audit) ----------
+// The server cannot import lib/store, so the gates that protect a
+// coaching decision are mirrored here from the STORED doc, never the
+// incoming one. Keep these in step with severeImbalanceForDoc,
+// correctiveBlockActive, and currentWeekForDoc in lib/store.ts.
+const RETEST_WEEKS_SERVER = [4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52];
+const CES_IDS_SERVER = ["feet-turn-out", "heel-rise", "overpronation", "knee-dominance", "knee-valgus", "knee-varus", "asymmetric-weight-shift", "excessive-anterior-pelvic-tilt", "excessive-forward-trunk-lean", "excessive-posterior-pelvic-tilt", "arms-fall-forward", "scapular-winging", "shoulder-elevation-forward-head", "shoulder-elevation-no-forward-head", "elbow-flexion", "non-neutral-wrist", "forward-head-posture"];
+
+function asRecord(v: unknown): Record<string, unknown> {
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+}
+function asList(v: unknown): Array<Record<string, unknown>> {
+  return Array.isArray(v) ? (v as Array<Record<string, unknown>>) : [];
+}
+function assessmentApprovedStored(doc: Record<string, unknown> | null): boolean {
+  return !!doc && doc.assessmentDone === true && doc.assessmentStatus !== "pending" && doc.assessmentStatus !== "not-yet";
+}
+
+// Severe threshold, same shape as the client. Blank balance is not
+// measured: a side at 0 never counts as a zero hold, and with no
+// measured side the balance reason cannot fire.
+function severeForStored(doc: Record<string, unknown>): boolean {
+  const a = asRecord(doc.assessment);
+  const findings = Array.isArray(a.findings) ? a.findings.length : 0;
+  const poorForms = [a.squatForm, a.hingeForm, a.benchForm].filter((f) => f === "poor").length;
+  const left = Number(a.balanceLeftSec || 0);
+  const right = Number(a.balanceRightSec || 0);
+  const measured = [left, right].filter((n) => Number.isFinite(n) && n > 0);
+  const balanceMin = measured.length > 0 ? Math.min(...measured) : null;
+  const healthCount =
+    (Array.isArray(doc.healthFlags) ? doc.healthFlags.length : 0) +
+    (Array.isArray(doc.contraindications) ? doc.contraindications.length : 0);
+  if (findings >= 5) return true;
+  if (findings >= 3 && poorForms >= 2) return true;
+  if (findings >= 3 && balanceMin !== null && balanceMin < 10) return true;
+  if (findings >= 4 && healthCount > 0) return true;
+  return false;
+}
+
+// Corrective-first block from the stored doc. Release needs Derek's
+// override for the current assessment, a clean approved retest, or
+// an approved retest whose re-screen shows fewer findings than
+// before. A balance-only improvement does not release it.
+function correctiveBlockForStored(doc: Record<string, unknown> | null): boolean {
+  if (!doc || !assessmentApprovedStored(doc)) return false;
+  if (!severeForStored(doc)) return false;
+  // An override granted before the latest assessment submission was
+  // for the old screen and does not carry over a retake.
+  if (doc.correctiveOverrideApproved === true) {
+    const overrideAt = String(doc.correctiveOverrideAt || doc.correctiveOverrideReviewedAt || "");
+    const submittedAt = String(doc.assessmentSubmittedAt || "");
+    if (!overrideAt || !submittedAt || overrideAt >= submittedAt) return false;
+  }
+  const since = String(doc.assessmentApprovedAt || doc.assessmentReviewedAt || "");
+  const currentFindings = Array.isArray(asRecord(doc.assessment).findings)
+    ? (asRecord(doc.assessment).findings as unknown[]).length
+    : 0;
+  const released = asList(doc.retests).some((r) => {
+    if (!r || typeof r !== "object" || r.status !== "approved") return false;
+    if (since && String(r.date || "") < since) return false;
+    if (r.clean === true) return true;
+    // A not-clean retest releases the block only when its re-screen
+    // shows fewer findings than before. Better balance alone does
+    // not release it. Same rule as correctiveRetestImproved.
+    if (!Array.isArray(r.findings)) return false;
+    if (typeof r.previousFindingsCount === "number") {
+      return r.findings.length < r.previousFindingsCount;
+    }
+    return r.findings.length < currentFindings;
+  });
+  return !released;
+}
+
+// Current journey week from the stored doc, mirroring
+// currentWeekForDoc: anchor week plus elapsed weeks, held at the
+// next unresolved retest week.
+function currentWeekForStored(doc: Record<string, unknown> | null): number {
+  if (!doc || !assessmentApprovedStored(doc)) return 1;
+  const a = asRecord(doc.assessment);
+  const startingPhase = Number(a.startingPhase || 1);
+  const baseWeek = startingPhase >= 4 ? 13 : startingPhase === 3 ? 9 : startingPhase === 2 ? 5 : 1;
+  const retests = asList(doc.retests);
+  const resolved = retests.filter((r) => r && typeof r === "object" && r.status !== "pending");
+  const floor = Math.min(52, Math.max(1, baseWeek, ...resolved.map((r) => Number(r.week || 0) + 1)));
+  const parseMs = (v: unknown): number | null => {
+    if (typeof v !== "string" || !v) return null;
+    const t = new Date(v).getTime();
+    return Number.isFinite(t) ? t : null;
+  };
+  const storedWeek = Number(doc.weekAnchorWeek || 0);
+  const storedAt = parseMs(doc.weekAnchorAt);
+  let anchorWeek = floor;
+  let anchorMs: number;
+  if (storedWeek >= floor && storedAt !== null) {
+    anchorWeek = Math.min(52, storedWeek);
+    anchorMs = storedAt;
+  } else {
+    const reviewTimes = [
+      parseMs(doc.assessmentReviewedAt),
+      ...resolved.map((r) => parseMs(r.reviewedAt)),
+    ].filter((t): t is number => t !== null);
+    anchorMs = reviewTimes.length > 0
+      ? Math.max(...reviewTimes)
+      : parseMs(doc.assessmentApprovedAt) ?? parseMs(doc.assessmentReviewedAt) ?? parseMs(doc.joinedAt) ?? Date.now();
+  }
+  const elapsedWeeks = Math.max(0, Math.floor((Date.now() - anchorMs) / (7 * 24 * 60 * 60 * 1000)));
+  const resolvedWeeks = new Set(resolved.map((r) => Number(r.week || 0)));
+  const gating = RETEST_WEEKS_SERVER.find((w) => w >= floor && !resolvedWeeks.has(w)) ?? 52;
+  return Math.max(anchorWeek, Math.min(52, gating, anchorWeek + elapsedWeeks));
+}
+
+// Credited cardio minutes, mirroring cardioCreditMinutes in
+// lib/store.ts. New HIIT entries carry intervalMinutes: only the
+// hard minutes count double, the rest counts once. With no interval
+// minutes logged, about a third of the session is taken as hard.
+function cardioCreditForEntry(e: Record<string, unknown>): number {
+  const mins = Number(e.minutes || 0);
+  if (!Number.isFinite(mins) || mins <= 0) return 0;
+  const capped = Math.min(mins, 600);
+  if (e.zone !== "HIIT") return capped;
+  const rawInterval = Number(e.intervalMinutes);
+  const interval = Number.isFinite(rawInterval) && rawInterval >= 0 ? rawInterval : capped / 3;
+  return Math.min(600, capped + Math.min(interval, capped));
+}
+
 // ---------- coach-written field merge ----------
 // Fields only Derek (Coach endpoints) or the server itself writes.
 // A client PUT never gets the last word on these, even from a legacy
@@ -496,6 +621,14 @@ function mergeCoachFields(
   pin("phase5Approved");
   pin("correctiveOverrideApproved");
   pin("correctiveOverrideReviewedAt");
+  pin("correctiveOverrideAt");
+  // HIIT clearance and the pain-flag clear stamp are Coach-only. A
+  // client save can never grant itself HIIT or clear its own pain
+  // flag. A retake submission clears the HIIT clearance in the PUT
+  // handler, after this merge, on purpose.
+  pin("hiitClearedByCoach");
+  pin("hiitClearedReviewedAt");
+  pin("painClearedAt");
   pin("calorieCalcEnabled");
   pin("cesSheet");
   pin("balanceBaseline");
@@ -619,6 +752,25 @@ function mergeCoachFields(
       incoming.nudges = (incoming.nudges as Array<Record<string, unknown>>).filter(
         (n) => n && typeof n === "object" && storedIds.has(String(n.id)),
       );
+    }
+  }
+  // Pain reports: the client adds them, Derek reads and clears the
+  // flag in Coach. A stored report missing from a stale save is
+  // restored, and a stored report cannot be edited or deleted by a
+  // client save. New incoming reports are kept.
+  {
+    const painKey = (r: Record<string, unknown>) =>
+      r.id != null ? `id:${String(r.id)}` : `k:${String(r.date ?? "")}:${String(r.exerciseId ?? r.exerciseName ?? r.move ?? "")}:${String(r.note ?? r.text ?? "")}`;
+    const storedPain = asList(stored.painReports).filter((r) => r && typeof r === "object");
+    if (storedPain.length > 0) {
+      const incomingPain = asList(incoming.painReports).filter((r) => r && typeof r === "object");
+      const storedByKey = new Map(storedPain.map((r) => [painKey(r), r]));
+      const merged = incomingPain.map((r) => storedByKey.get(painKey(r)) ?? r);
+      const mergedKeys = new Set(merged.map(painKey));
+      for (const r of storedPain) {
+        if (!mergedKeys.has(painKey(r))) merged.push(r);
+      }
+      incoming.painReports = merged;
     }
   }
   // Upload metadata is server-written; never let a stale save drop
@@ -1122,6 +1274,23 @@ app.put("/api/profile", async (c) => {
   }
   // Coach/server-written fields always come from the stored doc.
   mergeCoachFields(profile, existing);
+  // Retake submission: stored assessment was approved and the client
+  // sends a fresh one back to pending. Clearances granted against
+  // the old screen do not carry over, so the corrective override
+  // and the HIIT clearance clear here, after the pins above. Derek
+  // grants them again in Coach after reviewing the retake. The pain
+  // clear stamp stays pinned: a retake does not erase pain history.
+  const isRetakeSubmission =
+    existing?.assessmentStatus === "approved" &&
+    profile.assessmentStatus === "pending" &&
+    profile.assessmentDone === true;
+  if (isRetakeSubmission) {
+    profile.correctiveOverrideApproved = false;
+    delete profile.correctiveOverrideReviewedAt;
+    delete profile.correctiveOverrideAt;
+    profile.hiitClearedByCoach = false;
+    delete profile.hiitClearedReviewedAt;
+  }
   const claimsBeta = pinBetaFields(profile, existing);
   if (claimsBeta) {
     // Client claims beta the stored doc does not have: honor it only
@@ -1214,6 +1383,55 @@ app.put("/api/profile", async (c) => {
       profile.sessions = storedSession ?? null;
     }
   }
+  // Retest timing and the severe corrective block, from the STORED
+  // doc. New retest entries for a week the client has not reached
+  // are stripped, not the whole save, unless the entry carries a
+  // coach override note Derek can read at review. The phase still
+  // never moves without his approval. New strength workout entries
+  // are stripped the same way while the corrective block is active
+  // or a retake is waiting for review. Corrective days log as
+  // quests, not workouts, so they save fine. XP and badges stay
+  // client-reported, the accepted residual gap.
+  {
+    const storedRetestKeys = new Set(
+      asList(existing?.retests).map((r) =>
+        r.id != null ? `id:${String(r.id)}` : `w:${String(r.week)}:${String(r.date ?? "")}`,
+      ),
+    );
+    if (Array.isArray(profile.retests)) {
+      const curWeek = currentWeekForStored(existing);
+      profile.retests = asList(profile.retests).filter((r) => {
+        if (!r || typeof r !== "object") return false;
+        const key = r.id != null ? `id:${String(r.id)}` : `w:${String(r.week)}:${String(r.date ?? "")}`;
+        if (storedRetestKeys.has(key)) return true;
+        const week = Number(r.week || 0);
+        if (!RETEST_WEEKS_SERVER.includes(week)) return false;
+        if (!storedApproved) return false;
+        if (week <= curWeek) return true;
+        const note = typeof r.coachOverrideNote === "string" ? r.coachOverrideNote.trim() : "";
+        if (note) {
+          r.coachOverrideNote = note.slice(0, 300);
+          return true;
+        }
+        return false;
+      });
+    }
+    if (storedApproved && (isRetakeSubmission || correctiveBlockForStored(existing))) {
+      const storedIds = new Set(
+        asList(existing?.workouts).map((w) => String(w.id || "")).filter(Boolean),
+      );
+      if (Array.isArray(profile.workouts)) {
+        profile.workouts = asList(profile.workouts).filter(
+          (w) => !!w && typeof w === "object" && storedIds.has(String(w.id || "")),
+        );
+      }
+      const storedSession = existing?.sessions as { workoutId?: unknown } | null | undefined;
+      const incomingSession = profile.sessions as { workoutId?: unknown } | null | undefined;
+      if (incomingSession && (!storedSession || storedSession.workoutId !== incomingSession.workoutId)) {
+        profile.sessions = storedSession ?? null;
+      }
+    }
+  }
   if (existing?.phase5Approved !== true && profile.phase5Approved === true) {
     profile.phase5Approved = existing?.phase5Approved === true;
   }
@@ -1222,9 +1440,9 @@ app.put("/api/profile", async (c) => {
   if (existing?.correctiveOverrideApproved !== true && profile.correctiveOverrideApproved === true) {
     profile.correctiveOverrideApproved = existing?.correctiveOverrideApproved === true;
   }
-  if (existing?.correctiveOverrideReviewedAt) {
+  if (!isRetakeSubmission && existing?.correctiveOverrideReviewedAt) {
     profile.correctiveOverrideReviewedAt = existing.correctiveOverrideReviewedAt;
-  } else {
+  } else if (!isRetakeSubmission) {
     delete profile.correctiveOverrideReviewedAt;
   }
   // Earned back-item gate (Dec 18, 2026): back-item slot choice
@@ -1402,11 +1620,8 @@ app.get("/api/community/leaderboard", async (c) => {
         : [];
     const workouts = inMonth(d.workouts).length;
     const checkins = inMonth(d.checkins).length;
-    // Credited minutes: high-intensity (HIIT) minutes count double.
-    const cardioMinutes = inMonth(d.cardio).reduce(
-      (s, e) => s + (e.zone === "HIIT" ? Number(e.minutes || 0) * 2 : Number(e.minutes || 0)),
-      0,
-    );
+    // Credited minutes: only hard HIIT interval minutes count double.
+    const cardioMinutes = inMonth(d.cardio).reduce((s, e) => s + cardioCreditForEntry(e), 0);
     // Streak: consecutive days ending today or yesterday with a workout
     // or a check-in, worked out from the dates.
     const days = new Set<string>();
@@ -2241,8 +2456,61 @@ app.post("/api/coach/corrective-override", async (c) => {
   }
   doc.correctiveOverrideApproved = approved;
   doc.correctiveOverrideReviewedAt = new Date().toISOString();
+  doc.correctiveOverrideAt = doc.correctiveOverrideReviewedAt;
   await saveProfileDoc(db, userId, doc);
   return c.json({ ok: true, approved });
+});
+
+// Coach-only: clear or remove HIIT clearance. The client gate also
+// reads base and phase in the app; this flag is Derek's word, and a
+// client save can never set it (pinned in mergeCoachFields).
+app.post("/api/coach/hiit-clear", async (c) => {
+  const db = getDb(c);
+  if (!db) {
+    return dbMissing(c);
+  }
+  if (!(await hasCoachSession(c, db))) {
+    return coachSessionExpired(c);
+  }
+  const body = await readJson(c);
+  const userId = body && typeof body.userId === "string" ? body.userId : "";
+  const cleared = body && body.cleared === true;
+  if (!userId) {
+    return c.json({ error: "Client not found." }, 404);
+  }
+  const doc = await getProfileDoc(db, userId);
+  if (!doc) {
+    return c.json({ error: "Client not found." }, 404);
+  }
+  doc.hiitClearedByCoach = cleared;
+  doc.hiitClearedReviewedAt = new Date().toISOString();
+  await saveProfileDoc(db, userId, doc);
+  return c.json({ ok: true, cleared });
+});
+
+// Coach-only: clear the pain flag. Stamps painClearedAt; the pain
+// reports themselves stay on file. A client save can never set the
+// stamp (pinned in mergeCoachFields).
+app.post("/api/coach/pain-clear", async (c) => {
+  const db = getDb(c);
+  if (!db) {
+    return dbMissing(c);
+  }
+  if (!(await hasCoachSession(c, db))) {
+    return coachSessionExpired(c);
+  }
+  const body = await readJson(c);
+  const userId = body && typeof body.userId === "string" ? body.userId : "";
+  if (!userId) {
+    return c.json({ error: "Client not found." }, 404);
+  }
+  const doc = await getProfileDoc(db, userId);
+  if (!doc) {
+    return c.json({ error: "Client not found." }, 404);
+  }
+  doc.painClearedAt = new Date().toISOString();
+  await saveProfileDoc(db, userId, doc);
+  return c.json({ ok: true, painClearedAt: doc.painClearedAt });
 });
 
 app.post("/api/coach/phase5", async (c) => {
@@ -2303,13 +2571,17 @@ app.post("/api/coach/unflag-exercise", async (c) => {
 
 // Coach-only: review one pending retest. A client cannot always see
 // their own imbalance, so no retest moves a phase until Derek reviews
-// it. This mirrors applyRetestReview in lib/store.ts: approve a clean
-// retest and the phase moves (Week 4 to Phase 2, Week 8 to Phase 3,
-// Week 12 to Phase 4, or to Phase 5 when Derek has approved it in
-// Coach; later retests keep the phase unless they open Phase 5), every corrective
-// step moves one step forward (all CES progressions are 3 steps, so the
-// cap is index 2), and +20 XP is earned. Approve a retest the client
-// did not call clean, or mark it not yet, and the phase stays put.
+// it. This mirrors applyRetestReview in lib/store.ts: approve and the
+// re-screened findings replace the findings on file, so correctives
+// for resolved patterns clear, and corrective steps move one step
+// forward only for patterns still flagged (all CES progressions are
+// 3 steps, so the cap is index 2). Approve a clean retest and the
+// phase moves (Week 4 to Phase 2, Week 8 to Phase 3, Week 12 to
+// Phase 4, or to Phase 5 when Derek has approved it in Coach; later
+// retests keep the phase unless they open Phase 5), never demoting a
+// higher placement, and +20 XP is earned. Approve a retest the
+// client did not call clean, or mark it not yet, and the phase
+// stays put.
 // Retests saved before coach review existed have no status and count
 // as already approved, so only a pending entry can be reviewed here.
 app.post("/api/coach/retest", async (c) => {
@@ -2336,19 +2608,50 @@ app.post("/api/coach/retest", async (c) => {
   if (!entry) {
     return c.json({ error: "That retest is not waiting for review." }, 400);
   }
+  const reviewedAt = new Date().toISOString();
   entry.status = approved ? "approved" : "not-yet";
-  entry.reviewedAt = new Date().toISOString();
+  entry.reviewedAt = reviewedAt;
+  // Either verdict resolves the block: re-anchor the clock at the
+  // next week, mirroring applyRetestReview in lib/store.ts, so time
+  // spent waiting for review never bursts the client forward.
+  if (week + 1 > Number(doc.weekAnchorWeek || 0)) {
+    doc.weekAnchorWeek = Math.min(52, week + 1);
+    doc.weekAnchorAt = reviewedAt;
+  }
+  if (approved) {
+    // Re-screened findings replace the findings on file, so
+    // corrective work for a resolved pattern clears. Legacy retests
+    // with no findings list leave the findings as they are.
+    const assessment = asRecord(doc.assessment);
+    let stillFlagged: string[] = Array.isArray(assessment.findings)
+      ? (assessment.findings as unknown[]).map(String).filter((f) => CES_IDS_SERVER.includes(f))
+      : [];
+    if (Array.isArray(entry.findings)) {
+      stillFlagged = [...new Set((entry.findings as unknown[]).map(String).filter((f) => CES_IDS_SERVER.includes(f)))];
+      entry.previousFindingsCount = Array.isArray(assessment.findings) ? assessment.findings.length : 0;
+      entry.findings = stillFlagged;
+      if (doc.assessment && typeof doc.assessment === "object") {
+        (doc.assessment as Record<string, unknown>).findings = stillFlagged;
+      }
+    }
+    // Corrective steps move one step forward only for patterns
+    // still flagged, capped at the last step, and only on a clean
+    // approval or an approved re-screen. Same rule as the client.
+    if (entry.clean === true || Array.isArray(entry.findings)) {
+      const cesStep = ((doc.cesStep as Record<string, number> | undefined) || {}) as Record<string, number>;
+      for (const id of stillFlagged) cesStep[id] = Math.min((cesStep[id] || 0) + 1, 2);
+      doc.cesStep = cesStep;
+    }
+  }
   if (approved && entry.clean === true) {
     // Mirror of retestNextPhase in lib/store.ts: Week 12 moves to Phase
     // 4, or to Phase 5 when Derek has approved Phase 5 in Coach; a later
     // clean retest also opens Phase 5 for a Phase 4 client with approval.
+    // A retest never demotes: a Phase 3 starter whose first retest
+    // lands on Week 4 keeps Phase 3.
     const currentPhase = Number(doc.phaseOverride || (doc.assessment as Record<string, unknown> | undefined)?.startingPhase || 1);
-    const nextPhase = week >= 12 && doc.phase5Approved === true && currentPhase === 4 ? 5 : week === 4 ? 2 : week === 8 ? 3 : week === 12 ? 4 : currentPhase;
-    doc.phaseOverride = nextPhase;
-    const cesIds = ["feet-turn-out", "heel-rise", "overpronation", "knee-dominance", "knee-valgus", "knee-varus", "asymmetric-weight-shift", "excessive-anterior-pelvic-tilt", "excessive-forward-trunk-lean", "excessive-posterior-pelvic-tilt", "arms-fall-forward", "scapular-winging", "shoulder-elevation-forward-head", "shoulder-elevation-no-forward-head", "elbow-flexion", "non-neutral-wrist", "forward-head-posture"];
-    const cesStep = ((doc.cesStep as Record<string, number> | undefined) || {}) as Record<string, number>;
-    for (const id of cesIds) cesStep[id] = Math.min((cesStep[id] || 0) + 1, 2);
-    doc.cesStep = cesStep;
+    const mapped = week >= 12 && doc.phase5Approved === true && currentPhase === 4 ? 5 : week === 4 ? 2 : week === 8 ? 3 : week === 12 ? 4 : currentPhase;
+    doc.phaseOverride = Math.max(currentPhase, mapped);
     doc.xp = Number(doc.xp || 0) + 20;
   }
   if (approved) {
@@ -2357,7 +2660,15 @@ app.post("/api/coach/retest", async (c) => {
     // numbers must never earn gear.
     const balL = Number(entry.balanceLeftSec || 0);
     const balR = Number(entry.balanceRightSec || 0);
-    if (balL > 0 || balR > 0) doc.balanceBaseline = { left: balL, right: balR };
+    if (balL > 0 || balR > 0) {
+      // Blank means not measured, not zero: keep the old side value
+      // for a side the client left blank.
+      const prev = asRecord(doc.balanceBaseline);
+      doc.balanceBaseline = {
+        left: balL > 0 ? balL : Number(prev.left || 0),
+        right: balR > 0 ? balR : Number(prev.right || 0),
+      };
+    }
     // Full badge set, mirroring awardBadges in lib/store.ts. The
     // server state wins on reload, so it must award every badge the
     // client would, not just the phase ones: badges earned by
@@ -2375,11 +2686,7 @@ app.post("/api/coach/retest", async (c) => {
     const checkins = Array.isArray(doc.checkins) ? (doc.checkins as Record<string, unknown>[]) : [];
     const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
     const workoutsWeek = workouts.filter((w) => new Date(String(w.date || "")).getTime() >= weekAgo).length;
-    const cardioCredit = (e: Record<string, unknown>) => {
-      const mins = Number(e.minutes || 0);
-      if (!Number.isFinite(mins) || mins <= 0) return 0;
-      return e.zone === "HIIT" ? mins * 2 : mins;
-    };
+    const cardioCredit = cardioCreditForEntry;
     const cardioWeek = cardio.filter((e) => new Date(String(e.date || "")).getTime() >= weekAgo).reduce((s, e) => s + cardioCredit(e), 0);
     const cardioTotal = cardio.reduce((s, e) => s + cardioCredit(e), 0);
     // Consecutive check-in days ending today or yesterday. The server
@@ -2456,8 +2763,17 @@ app.post("/api/coach/assessment", async (c) => {
   if (doc.assessmentDone !== true || doc.assessmentStatus !== "pending") {
     return c.json({ error: "That assessment is not waiting for review." }, 400);
   }
+  const reviewedAt = new Date().toISOString();
   doc.assessmentStatus = approved ? "approved" : "not-yet";
-  doc.assessmentReviewedAt = new Date().toISOString();
+  doc.assessmentReviewedAt = reviewedAt;
+  if (approved) {
+    // Mirror applyAssessmentReview in lib/store.ts: the clock starts
+    // at approval, anchored at the placement block's first week.
+    const startingPhase = Number(asRecord(doc.assessment).startingPhase || 1);
+    doc.assessmentApprovedAt = reviewedAt;
+    doc.weekAnchorAt = reviewedAt;
+    doc.weekAnchorWeek = startingPhase >= 4 ? 13 : startingPhase === 3 ? 9 : startingPhase === 2 ? 5 : 1;
+  }
   await saveProfileDoc(db, userId, doc);
   return c.json({ ok: true, approved });
 });

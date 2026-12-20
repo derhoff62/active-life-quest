@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ctx } from '../App';
-import { WORKOUTS, PPL_WORKOUTS, UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, weeklyVolumeDetailForSplit, LEG_SUBGROUPS, filterGroupForExercise, exerciseNeeds, daysForTime, splitForDays, TRAINING_STYLES, CES_TEMPLATES, CES_TEMPLATE_VIDEOS, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, resolveSwapName, findExerciseByName, CLASS_WORKOUT_FOCUS, applyClassFocus, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, trackRepRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, JARGON_GLOSSES, MOVEMENT_WARMUP_LINE, CES_STEP_GLOSSES, workoutSplitLine, phaseMaxSets, resolveWorkoutId, resolveSessionExercises } from '../lib/data';
+import * as dataLib from '../lib/data';
+import * as storeLib from '../lib/store';
+import { WORKOUTS, PPL_WORKOUTS, UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, filterGroupForExercise, exerciseNeeds, TRAINING_STYLES, CES_TEMPLATES, CES_TEMPLATE_VIDEOS, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, resolveSwapName, findExerciseByName, CLASS_WORKOUT_FOCUS, planForPick, fitExercisesToMinutes, applyClassFocusToSession, applyWeekStepToSession, supersetLinesFor, repsForSwap, estimatedWorkoutMinutes, workoutTierMinutes, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, trackRepRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, JARGON_GLOSSES, MOVEMENT_WARMUP_LINE, CES_STEP_GLOSSES, workoutSplitLine, resolveWorkoutId, resolveSessionExercises, EXERCISE_MUSCLE, LEG_SUBGROUP, CONTRAINDICATIONS } from '../lib/data';
 import type { TrainingStyle, FilterGroup } from '../lib/data';
 import type { ExerciseFeedback } from '../lib/store';
 import { phaseForDoc, hasFullAccess, metCompanionIds, lastTimeFor, awardBadges, currentWeekForDoc, hasCleanApprovedRetest, hasCleanApprovedRetestWeek, assessmentApproved, assessmentPending, volumeTierForDoc, volumeSetsFor, latestWorkout, latestWorkoutDate, lastSplitIndex, latestWorkoutSplitGroups, clampWorkoutDate, workoutDateIso, workoutDateRange, todayDayKey, yesterdayDayKey, localDayKeyOf, evaluatePr, sanityCheck, isDeloadForDoc, weekLabelForDoc, correctivePlanForDoc, correctiveBlockActive, CORRECTIVE_BLOCK_LINE } from '../lib/store';
@@ -18,6 +20,141 @@ import ExampleVideo from './ExampleVideo';
 // "Workouts for Phase" list twice. First occurrence wins, so list
 // order and every by-id lookup (player, resume, split, volume) read
 // exactly what they read before. Routing and volume are untouched.
+
+// Must-fix slice (Dec 19, 2026 audit items 1, 3, 4, 8, 10): new
+// data/store interfaces are read defensively through the module
+// namespaces, so this file typechecks before those slices land and
+// picks them up unchanged when they do. Shapes are parsed loosely:
+// a function may return a number or an object holding one, a string
+// or an object holding a reason or line.
+const dataAny = dataLib as unknown as Record<string, unknown>;
+const storeAny = storeLib as unknown as Record<string, unknown>;
+type DocFlags = { healthFlags?: string[]; contraindications?: string[]; equipment?: string[] };
+export const DOCTOR_LINE = 'Sharp, new, or worsening pain: stop and see a doctor or physical therapist, and tell Derek.';
+function flagsOf(doc: DocFlags): string[] {
+  return [...(doc.healthFlags || []), ...(doc.contraindications || [])];
+}
+function callAny(fn: unknown, ...args: unknown[]): unknown {
+  if (typeof fn !== 'function') return undefined;
+  try { return (fn as (...a: unknown[]) => unknown)(...args); } catch { return undefined; }
+}
+function rulesOf(doc: DocFlags): Record<string, unknown> | null {
+  const r = callAny(dataAny.contraindicationRulesFor, flagsOf(doc));
+  return r && typeof r === 'object' ? (r as Record<string, unknown>) : null;
+}
+function contraReason(name: string, doc: DocFlags): string | null {
+  const flags = flagsOf(doc);
+  if (!flags.length) return null;
+  const r = callAny(dataAny.exerciseContraindicationReason, name, flags);
+  if (typeof r === 'string' && r) return r;
+  if (r && typeof r === 'object') {
+    const o = r as Record<string, unknown>;
+    const v = o.reason || o.line || o.action || o.message;
+    if (typeof v === 'string' && v) return v;
+    if (o.blocked || o.contraindicated) return 'it does not fit your health flags';
+  }
+  if (typeof dataAny.exerciseContraindicationReason === 'function') return null;
+  // Fallback only until the data slice lands: the plainest cases from
+  // the CONTRAINDICATIONS action copy, so a flagged client is never
+  // handed the move in the meantime.
+  const f = flags.join(' ').toLowerCase();
+  if (/osteoporosis/.test(f) && /russian twist|crunch|leg raise/.test(name.toLowerCase())) {
+    return 'twisting and loaded spine flexion do not fit your osteoporosis flag';
+  }
+  if (/pregnan/.test(f) && /glute bridge|dead bug|crunch|leg raise|russian twist|hip thrust/.test(name.toLowerCase())) {
+    return 'lying on your back does not fit your pregnancy flag';
+  }
+  if (/(blood pressure|hypertension|heart|coronary)/.test(f) && /barbell back squat|barbell deadlift|barbell bench/.test(name.toLowerCase())) {
+    return 'heavy barbell lifting does not fit your health flags';
+  }
+  return null;
+}
+function contraActionLines(doc: DocFlags): string[] {
+  const rules = rulesOf(doc);
+  const out: string[] = [];
+  if (rules) {
+    for (const key of ['actions', 'actionLines', 'lines', 'summary', 'notes']) {
+      const v = rules[key];
+      if (Array.isArray(v)) for (const x of v) { if (typeof x === 'string' && x) out.push(x); else if (x && typeof x === 'object' && typeof (x as Record<string, unknown>).action === 'string') out.push(String((x as Record<string, unknown>).action)); }
+      else if (typeof v === 'string' && v) out.push(v);
+    }
+    if (rules.noFoamRoll) out.push('No foam rolling for your health flags. Use the no-roller version shown in your corrective work.');
+    if (rules.noSupine) out.push('No lying on your back or stomach. Standing or seated versions are swapped in.');
+    if (rules.noTwist || rules.noLoadedTwist) out.push('No twisting under load. A steadier core move is swapped in.');
+    if (rules.noHeavy || rules.noHeavyLifting) out.push('No heavy lifting or holding your breath under load. Lighter, supported moves are swapped in.');
+    if (rules.noProne) out.push('No lying face down. Standing or seated versions are swapped in.');
+    if (rules.noHighImpact) out.push('No high impact moves like jumps or swings. Lower impact versions are swapped in.');
+    if (rules.noFloorTransfer) out.push('No getting down to the floor and back up as part of a move. Seated or standing versions with chair support are shown instead.');
+  }
+  if (!out.length) {
+    const flags = flagsOf(doc).map((x) => x.toLowerCase());
+    for (const c of CONTRAINDICATIONS) {
+      if (flags.some((x) => x.includes(c.flag.toLowerCase()) || c.flag.toLowerCase().includes(x))) out.push(c.action);
+    }
+  }
+  return [...new Set(out)];
+}
+function noFoamRollFor(doc: DocFlags): boolean {
+  const rules = rulesOf(doc);
+  if (rules?.noFoamRoll) return true;
+  const eff = effectiveEquipment(doc.equipment);
+  return !eff.includes('Foam roller') && !eff.includes('Gym full access');
+}
+function inhibitText(text: string, doc: DocFlags): string {
+  if (!/^\s*foam roll/i.test(text) || !noFoamRollFor(doc)) return text;
+  const rules = rulesOf(doc);
+  const area = (text.match(/foam roll (?:the )?([^.]+)\./i)?.[1] || 'the tight area').trim();
+  const why = rules?.noFoamRoll
+    ? 'Skip foam rolling for your health flags.'
+    : 'No foam roller needed.';
+  return `${why} Instead, press gently with your hands or a soft ball on ${area}, light pressure only, or skip the pressure and go to the stretch. Hold a tender spot for 30 to 60 seconds, and stop if it hurts.`;
+}
+function estMinutes(w: Workout, correctiveMinutes = 0, sessionMinutes?: number): number {
+  const r = callAny(dataAny.estimatedWorkoutMinutes, w, { correctiveMinutes, sessionMinutes });
+  if (typeof r === 'number' && r > 0) return Math.round(r);
+  if (r && typeof r === 'object') {
+    const o = r as Record<string, unknown>;
+    const v = Number(o.minutes ?? o.total ?? o.totalMinutes ?? o.estimate ?? 0);
+    if (v > 0) return Math.round(v);
+  }
+  return Math.round(w.minutes + correctiveMinutes);
+}
+function honestSplitLine(w: Workout, correctiveMinutes = 0): string {
+  const est = estMinutes(w, correctiveMinutes);
+  if (correctiveMinutes > 0) {
+    return `About ${est} minutes total, including about ${correctiveMinutes} minutes of corrective warm-up. The warm-up and cool-down are inside that total, not added on top.`;
+  }
+  return workoutSplitLine(est);
+}
+function painFlagOf(doc: unknown, volTier?: string): { active: boolean; line: string } {
+  const r = callAny(storeAny.painFlagForDoc, doc);
+  if (r && typeof r === 'object') {
+    const o = r as Record<string, unknown>;
+    if (o.active) { const base = typeof o.line === 'string' && o.line ? o.line : `You noted pain. ${DOCTOR_LINE}`; return { active: true, line: /quest/i.test(base) ? base : `${base} No quest, cardio, or corrective work today either.` }; }
+    if (o.active === false && volTier !== 'pain') return { active: false, line: '' };
+  }
+  if (volTier === 'pain') return { active: true, line: `You noted sharp, new, or worsening pain. ${DOCTOR_LINE} No workout, quest, cardio, or corrective work today.` };
+  return { active: false, line: '' };
+}
+function zone2Line(doc: unknown): string {
+  const r = callAny(storeAny.zone2TargetForDoc, doc);
+  if (typeof r === 'string' && r) return r;
+  if (r && typeof r === 'object') {
+    const o = r as Record<string, unknown>;
+    if (typeof o.line === 'string' && o.line) return o.line;
+    const lo = Number(o.min ?? o.low ?? o.from ?? 0);
+    const hi = Number(o.max ?? o.high ?? o.to ?? 0);
+    if (lo > 0 && hi >= lo) return `${lo} to ${hi} minutes this week`;
+    if (lo > 0) return `about ${lo} minutes this week`;
+  }
+  if (typeof r === 'number' && r > 0) return `about ${r} minutes this week`;
+  return '150 to 300 minutes this week';
+}
+const LIGHT_DAY_IDS = ['core-balance-mobility', 'core-balance-mobility-light'];
+function isLightDay(w: Workout): boolean {
+  return LIGHT_DAY_IDS.includes(w.id) || /core.*balance|balance.*mobility/i.test(w.title || '');
+}
+
 function dedupeWorkoutsById(list: Workout[]): Workout[] {
   const seen = new Set<string>();
   return list.filter((w) => {
@@ -27,13 +164,20 @@ function dedupeWorkoutsById(list: Workout[]): Workout[] {
   });
 }
 
-function resolveForDoc(ex: Parameters<typeof resolveExercise>[0], doc: { equipment: string[]; dislikedExercises?: string[]; hurtExercises?: string[] }) {
-  const disliked = (doc.dislikedExercises || []).includes(ex.id) || (doc.hurtExercises || []).includes(ex.id);
-  if (!disliked) return resolveExercise(ex, doc.equipment);
-  // A move the client marked as disliked or hurting is swapped out.
-  // Try the move's own swap first, then its fallback list, in order,
-  // the same as resolveExercise does for gear. A swap that is itself
-  // flagged, or that the client has no gear for, is skipped.
+type ResolveDoc = { equipment: string[]; dislikedExercises?: string[]; hurtExercises?: string[]; healthFlags?: string[]; contraindications?: string[] };
+
+function resolveForDoc(ex: Parameters<typeof resolveExercise>[0], doc: ResolveDoc) {
+  const flagged = (doc.dislikedExercises || []).includes(ex.id) || (doc.hurtExercises || []).includes(ex.id);
+  const contra = contraReason(ex.name, doc);
+  if (!flagged && !contra) {
+    const r = resolveExercise(ex, doc.equipment);
+    // The gear swap itself must also fit the health flags.
+    if (!contraReason(r.exercise.name, doc)) return r;
+  }
+  // A move the client marked, or one that does not fit their health
+  // flags, is swapped out. Try the move's own swap first, then its
+  // fallback list, in order. A swap that is itself flagged, does not
+  // fit the flags, or needs gear the client does not have is skipped.
   const candidates: string[] = [];
   if (ex.swap) candidates.push(resolveSwapName(ex.swap) ?? ex.swap);
   candidates.push(...(EXERCISE_FALLBACKS[ex.id] ?? []));
@@ -41,23 +185,78 @@ function resolveForDoc(ex: Parameters<typeof resolveExercise>[0], doc: { equipme
     const c = findExerciseByName(name);
     if (!c) continue;
     if ((doc.dislikedExercises || []).includes(c.id) || (doc.hurtExercises || []).includes(c.id)) continue;
+    if (contraReason(c.name, doc)) continue;
     if (resolveExercise(c, doc.equipment).unavailable) continue;
-    return { exercise: { ...c, sets: ex.sets, reps: ex.reps, restSec: ex.restSec, tempo: ex.tempo ?? c.tempo }, swappedFrom: ex.name, missingEquipment: 'you marked it', unavailable: false };
+    return {
+      exercise: { ...c, sets: ex.sets, reps: repsForSwap(ex, c), restSec: ex.restSec, tempo: ex.tempo ?? c.tempo, superset: ex.superset },
+      swappedFrom: ex.name,
+      missingEquipment: contra && !flagged ? `contraindication: ${contra}` : 'you marked it',
+      unavailable: false,
+    };
   }
-  return { exercise: ex, swappedFrom: null, missingEquipment: 'you marked it', unavailable: true };
+  return {
+    exercise: ex,
+    swappedFrom: null,
+    missingEquipment: contra && !flagged ? `contraindication: ${contra}` : 'you marked it',
+    unavailable: true,
+  };
 }
 
-function resolveSessionForDoc(exercises: Parameters<typeof resolveSessionExercises>[0], doc: { equipment: string[]; dislikedExercises?: string[]; hurtExercises?: string[] }) {
-  return resolveSessionExercises(exercises, doc.equipment, [...(doc.dislikedExercises || []), ...(doc.hurtExercises || [])]);
+function resolveSessionForDoc(exercises: Parameters<typeof resolveSessionExercises>[0], doc: ResolveDoc) {
+  const base = resolveSessionExercises(exercises, doc.equipment, [...(doc.dislikedExercises || []), ...(doc.hurtExercises || [])]);
+  // Contraindication pass (audit item 1): a resolved move that does
+  // not fit the health flags is swapped again here, so the player,
+  // the list, Best, tracks, and the volume table all show the move
+  // the client will actually do, never the flagged one.
+  const used = new Set(base.map((i) => i.resolved.exercise.name));
+  return base.map((item) => {
+    const reason = contraReason(item.resolved.exercise.name, doc);
+    if (!reason) return item;
+    const planned = item.planned;
+    const candidates: string[] = [];
+    if (planned.swap) candidates.push(resolveSwapName(planned.swap) ?? planned.swap);
+    candidates.push(...(EXERCISE_FALLBACKS[planned.id] ?? []));
+    if (item.resolved.exercise.swap) candidates.push(resolveSwapName(item.resolved.exercise.swap) ?? item.resolved.exercise.swap);
+    candidates.push(...(EXERCISE_FALLBACKS[item.resolved.exercise.id] ?? []));
+    for (const name of candidates) {
+      const c = findExerciseByName(name);
+      if (!c || used.has(c.name)) continue;
+      if ((doc.dislikedExercises || []).includes(c.id) || (doc.hurtExercises || []).includes(c.id)) continue;
+      if (contraReason(c.name, doc)) continue;
+      if (resolveExercise(c, doc.equipment).unavailable) continue;
+      used.delete(item.resolved.exercise.name);
+      used.add(c.name);
+      return {
+        planned,
+        resolved: {
+          exercise: { ...c, sets: planned.sets, reps: repsForSwap(planned, c), restSec: planned.restSec, tempo: planned.tempo ?? c.tempo, superset: planned.superset },
+          swappedFrom: planned.name,
+          missingEquipment: `contraindication: ${reason}`,
+          unavailable: false,
+        },
+      };
+    }
+    return {
+      planned,
+      resolved: {
+        exercise: item.resolved.exercise,
+        swappedFrom: item.resolved.swappedFrom,
+        missingEquipment: `contraindication: ${reason}`,
+        unavailable: true,
+      },
+    };
+  });
 }
 
 /** Plain-words reason a move was swapped, for the player and the list.
  * The old wording read "you do not have a you marked it", which is
  * not a sentence. */
 function swapBecause(r: { missingEquipment: string | null }): string {
-  return r.missingEquipment === 'you marked it'
-    ? 'because you marked it as one you do not like or that hurts'
-    : `because you do not have a ${r.missingEquipment}`;
+  if (r.missingEquipment === 'you marked it') return 'because you marked it as one you do not like or that hurts';
+  if (r.missingEquipment?.startsWith('contraindication:')) {
+    return `because ${r.missingEquipment.slice('contraindication:'.length).trim()}`;
+  }
+  return `because you do not have a ${r.missingEquipment}`;
 }
 
 // Per-set logging (Dec 19, 2026): Derek could not find a log set
@@ -154,6 +353,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   // without flagging it, and the move is back next time.
   const [hurtsReplacement, setHurtsReplacement] = useState<{ name: string; replacement: string } | null>(null);
   const [todayOnlySwap, setTodayOnlySwap] = useState<Record<string, string>>({});
+  const [correctivePain, setCorrectivePain] = useState<Record<string, string>>({});
   const [feedbackFor, setFeedbackFor] = useState<{ kind: 'dislike' | 'hurts'; exerciseId: string; exerciseName: string } | null>(null);
   const [muscleFilter, setMuscleFilter] = useState<'all' | FilterGroup>('all');
   const [equipFilter, setEquipFilter] = useState<string>('all');
@@ -262,6 +462,107 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   // shortened, bad is shortened a lot, pain blocks the workout. See
   // volumeTierForDoc in store.ts.
   const vol = volumeTierForDoc(doc);
+  const painFlag = painFlagOf(doc, vol.tier);
+  const contraLines = contraActionLines(doc);
+  // Record a pain report on the doc (audit item 10). Written with
+  // extra plain fields so Coach and painFlagForDoc can read it
+  // whichever shape they settle on. The move is flagged in the
+  // report even for a just-for-today swap.
+  const recordPain = (entry: Record<string, unknown>) => {
+    update((d) => {
+      const dd = d as unknown as Record<string, unknown>;
+      const prev = Array.isArray(dd.painReports) ? (dd.painReports as unknown[]) : [];
+      dd.painReports = [...prev, {
+        id: `pain${Date.now()}`,
+        date: new Date().toISOString(),
+        kind: 'hurts',
+        flagged: true,
+        doctorLineShown: true,
+        move: String(entry.exerciseName || entry.move || ''),
+        context: String(entry.context || entry.scope || 'workout'),
+        note: String(entry.note || 'This hurts'),
+        ...entry,
+      }];
+    });
+  };
+  const contraSummary = contraLines.length > 0 ? (
+    <div className="card gold-frame">
+      <h3>Worked around your health flags</h3>
+      {contraLines.map((line) => <p key={line} className="small">{line}</p>)}
+      <p className="small muted">Moves that do not fit are swapped out below, and the swap says why. Derek cannot fix, treat, or diagnose pain or a health condition. Check with your doctor before starting, and tell Derek if anything feels wrong.</p>
+    </div>
+  ) : null;
+  // One corrective step, with the plan's replacement text when the
+  // flags or gear changed it, a hurts button that records a pain
+  // report and shows an easier alternative, and a floor-transfer
+  // alternative when the step is done on the floor.
+  const correctiveStepBlock = (
+    plan: (typeof correctivePlan.templates)[number],
+    steps: string[],
+  ) => {
+    const t = plan.template;
+    const planAny = plan as unknown as {
+      stepText?: Record<string, string>;
+      skippedSteps?: { step: string; reason: string }[];
+      notes?: string[];
+    };
+    const altFor = (step: string): string => step === 'inhibit'
+      ? 'Skip the pressure. Do the gentle stretch for that area instead, or skip this step today.'
+      : step === 'lengthen'
+        ? 'Make the stretch smaller and shorter, seated or holding a chair. Stop before it hurts.'
+        : step === 'activation'
+          ? 'Do a smaller, slower version seated or standing with chair support, or skip it today.'
+          : 'Practice the pattern standing with chair support, smaller and slower, or skip it today.';
+    return (
+      <div>
+        {steps.map((step) => {
+          const rawText = planAny.stepText?.[step] || String((t as unknown as Record<string, string>)[step] || '');
+          const text = step === 'inhibit' ? inhibitText(rawText, doc) : rawText;
+          const key = `${t.id}:${step}`;
+          const floorStep = /floor|lying|lie on|hands and knees|on your back|on your stomach/i.test(text);
+          return (
+            <div key={step} style={{ margin: '6px 0' }}>
+              <p style={{ margin: '2px 0' }}><strong>{step[0].toUpperCase() + step.slice(1)}:</strong> {text}</p>
+              {floorStep && (
+                <p className="small muted" style={{ margin: '2px 0' }}>
+                  Hard to get down to the floor or back up? Do this step seated in a sturdy chair or standing holding a counter, same muscles, smaller range. Never force a floor transfer.
+                </p>
+              )}
+              {correctivePain[key] ? (
+                <p className="notice" style={{ margin: '4px 0' }}>
+                  Stop that step. {correctivePain[key]} {DOCTOR_LINE}
+                </p>
+              ) : (
+                <button
+                  onClick={() => {
+                    recordPain({
+                      exerciseName: `${t.plainName} ${step}`,
+                      move: `${t.plainName} ${step}`,
+                      context: 'corrective',
+                      scope: 'corrective',
+                      note: `Corrective step hurts: ${t.plainName}, ${step}.`,
+                    });
+                    setCorrectivePain((prev) => ({ ...prev, [key]: altFor(step) }));
+                    setNotice(`Pain recorded for ${t.plainName} (${step}). ${DOCTOR_LINE}`);
+                    toast('Pain recorded. Tell Derek what happened.');
+                  }}
+                >
+                  This step hurts
+                </button>
+              )}
+            </div>
+          );
+        })}
+        {(planAny.skippedSteps || []).filter((x) => steps.includes(x.step)).map((x) => (
+          <p key={`skip-${x.step}`} className="small muted">Skipped {x.step}: {x.reason}</p>
+        ))}
+        {(planAny.notes || []).map((note) => (
+          <p key={note} className="small muted">{note}</p>
+        ))}
+      </div>
+    );
+  };
+
   // Deload weeks (12, 24, 36, 48, 52) cap the best workout at 30
   // minutes and drop one set per move in the player, below.
   const deloadWeek = isDeloadForDoc(doc);
@@ -272,9 +573,34 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   // focus only adjusts the sets of the move that is actually done.
   const classId = doc.guardian?.classId;
   const classFocus = classId ? CLASS_WORKOUT_FOCUS[classId] : null;
+  const pickMinutes = (doc.sessionMinutes || 30) as 30 | 45 | 60;
+  // The dose the client actually does (Dec 19, 2026 time fit):
+  // resolved swaps first, then class focus and the Week 3 step as
+  // set-neutral moves that only stand when the session still fits
+  // the pick, then accessory and core sets trimmed if a swap made
+  // the session run long. Every estimate, list, and player read
+  // this dose, so the minutes shown are the minutes done.
+  const doseFor = (w: Workout, cap: number = pickMinutes) => {
+    const items = resolveSessionForDoc(w.exercises, doc);
+    const corr = (() => { try { return correctivePlanForDoc(doc, cap).inWorkoutMinutes || 0; } catch { return 0; } })();
+    let exercises = items.filter((i) => !i.resolved.unavailable).map((i) => i.resolved.exercise);
+    exercises = applyClassFocusToSession(exercises, classId, w.phase, cap, corr);
+    const { weekInStretch } = stretchForWeek(currentWeekForDoc(doc));
+    exercises = applyWeekStepToSession(exercises, w.phase, weekStepFor(weekInStretch).setsDelta, cap, corr);
+    exercises = fitExercisesToMinutes(exercises, w.phase, cap, corr);
+    const est = estimatedWorkoutMinutes({ ...w, exercises }, { correctiveMinutes: corr, sessionMinutes: cap });
+    return { items, exercises, est, corr };
+  };
+  const estFor = (w: Workout) => doseFor(w).est;
+  const splitLineFor = (w: Workout) => {
+    const dose = doseFor(w);
+    return honestSplitLine({ ...w, exercises: dose.exercises }, dose.corr);
+  };
   const focusFor = (w: Workout) => {
-    const deltas = w.exercises.map((e) => applyClassFocus(resolveForDoc(e, doc).exercise, classId, w.phase));
-    return deltas.some((d) => d.delta !== 0);
+    if (!classId) return false;
+    const dose = doseFor(w);
+    const planned = new Map(dose.items.map((i) => [i.resolved.exercise.name, i.resolved.exercise.sets]));
+    return dose.exercises.some((e) => planned.get(e.name) !== e.sets);
   };
   const full = hasFullAccess(doc);
   // Best workout for you today: picked from your main goal, your gear, and
@@ -288,7 +614,6 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const todayStr = todayDayKey();
   const trainedToday = doc.lastWorkoutDate === todayStr;
   const restLoggedToday = doc.quests.some((q) => (q as { kind?: string }).kind === 'rest-day' && String(q.date || '').slice(0, 10) === todayStr);
-  const daysNeeded = daysForTime(timeMin, phase);
   const weeklySets = PHASE_WEEKLY_SETS[phase] || '6 to 10';
   // How the client trains at 5 to 6 days a week. At 2 to 4 days it is
   // always Full-body. At 5 to 6 days the saved pick wins, defaulting to
@@ -300,9 +625,23 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   // main lifts turn a short block into a full session), so a saved
   // Short pick reads as Push / Pull / Legs there, here and everywhere
   // below that reads `style`.
-  const savedStyle: TrainingStyle = daysPerWeek >= 4 ? (doc.trainingStyle || 'full-body') : 'full-body';
-  const style: TrainingStyle = savedStyle === 'short' && phase >= 4 ? 'ppl' : savedStyle;
-  const split = splitForDays(daysPerWeek, phase, style, doc.sessionMinutes || 30);
+  const savedStyle: TrainingStyle = doc.trainingStyle || 'full-body';
+  // Minutes never get pushed past the pick (Derek, Dec 19, 2026).
+  // A saved days, style, and minutes pick that cannot fit the
+  // minutes and hit the weekly sets redistributes to the nearest
+  // plan that does, at the same minutes, and plan.line says why.
+  const plan = planForPick(daysPerWeek, phase, savedStyle, (doc.sessionMinutes || 30) as 30 | 45 | 60);
+  const style: TrainingStyle = plan.style;
+  const split = plan.split;
+  const choosePlan = (days: number, stylePick: TrainingStyle, minutes: 30 | 45 | 60) => {
+    const next = planForPick(days, phase, stylePick, minutes);
+    update((doc2) => {
+      doc2.trainingDays = next.days;
+      doc2.trainingStyle = next.style;
+      doc2.sessionMinutes = next.minutes;
+    });
+    toast(next.feasible ? `${next.split.label}.` : next.line);
+  };
   // Latest workout by DATE, not insertion order: a backdated workout
   // logged later must not rewind the split rotation. A custom workout
   // counts too: its biggest group picks up the rotation where it left
@@ -327,6 +666,45 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         && String(latestWorkout(doc)?.workoutId || '').startsWith('track-block-')
         && planned.workoutId.startsWith('track-block-')
       : trainedYesterday;
+
+  // Rest gate (audit item 8): the store gate wins when it lands.
+  // Corrective days, walking, balance, and the core, balance and
+  // mobility day stay open. Until then, the local rule is the same
+  // one Best already used, now applied to every start: no strength
+  // workout for muscles trained yesterday, and no second strength
+  // workout today.
+  const restGateFor = (w: Workout): { blocked: boolean; line: string } => {
+    if (isLightDay(w)) return { blocked: false, line: '' };
+    if (doc.sessions?.workoutId === w.id) return { blocked: false, line: '' };
+    const r = callAny(storeAny.restGateForDoc, doc, w);
+    if (r && typeof r === 'object') {
+      const o = r as Record<string, unknown>;
+      if (typeof o.blocked === 'boolean') {
+        return { blocked: o.blocked, line: typeof o.line === 'string' && o.line ? o.line : 'Those muscles need a rest day today. Walk, stretch, do your balance hold, or do your corrective day instead.' };
+      }
+    }
+    if (trainedToday && !LIGHT_DAY_IDS.includes(String(latestWorkout(doc)?.workoutId || ''))) {
+      return { blocked: true, line: 'You already did a strength workout today. A second one today is not more progress. Walk, stretch, do your balance hold, or do your corrective day instead.' };
+    }
+    if (!trainedYesterday) return { blocked: false, line: '' };
+    const groupOf = (id: string): string => {
+      if (/push/.test(id)) return 'push';
+      if (/pull/.test(id)) return 'pull';
+      if (/legs|lower/.test(id)) return /lower/.test(id) ? 'lower' : 'legs';
+      if (/upper/.test(id)) return 'upper';
+      if (id.startsWith('track-block-')) return 'short';
+      return 'full';
+    };
+    const g = groupOf(w.id);
+    const overlap = g === 'full' || lastGroups.includes(g)
+      || (g === 'upper' && (lastGroups.includes('push') || lastGroups.includes('pull') || lastGroups.includes('upper')))
+      || ((g === 'push' || g === 'pull') && lastGroups.includes('upper'))
+      || (g === 'lower' && lastGroups.includes('legs'))
+      || (g === 'legs' && lastGroups.includes('lower'))
+      || (g === 'short' && String(latestWorkout(doc)?.workoutId || '').startsWith('track-block-'));
+    if (!overlap) return { blocked: false, line: '' };
+    return { blocked: true, line: 'Those muscles trained yesterday, so they rest today. Walk, stretch, do your balance hold, or do your corrective day instead. A different muscle group, or this workout tomorrow, is fine.' };
+  };
 
   // Attention badges (Derek, Nov 28, 2026): Best for you today and
   // the current-phase list share one condition, a workout is due
@@ -379,7 +757,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     !(w.phase === 4 && !hasCleanApprovedRetestWeek(doc, 12)) &&
     !(w.phase === 5 && !(hasCleanApprovedRetest(doc) && doc.phase5Approved)) &&
     (full || w.id === 'day1-first') &&
-    w.exercises.every((e) => !resolveExercise(e, doc.equipment).unavailable);
+    resolveSessionForDoc(w.exercises, doc).every((i) => !i.resolved.unavailable);
 
   // Why a Start button is disabled, in plain words. Same rules as
   // unlocked(), plus the assessment, pain, and trial gates that
@@ -389,13 +767,20 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const lockReason = (w: Workout): string | null => {
     if (!doc.assessmentDone) return 'Do the assessment first. It sets your starting phase.';
     if (!assessmentApproved(doc)) return 'Locked until Derek reviews your assessment';
-    if (correctiveBlock) return 'Locked for now. Fix the imbalance first with your corrective day. A retest that improves, or Derek approving it in Coach, opens strength training.';
-    if (volumeTierForDoc(doc).tier === 'pain') return 'You noted sharp, new, or worsening pain. See a doctor or physical therapist. No workout today.';
+    if (correctiveBlock && !isLightDay(w)) return 'Locked for now. Fix the imbalance first with your corrective day. A retest that improves, or Derek approving it in Coach, opens strength training.';
+    if (painFlag.active) return painFlag.line;
+    const rest = restGateFor(w);
+    if (rest.blocked) return rest.line;
     if (w.phase > phase) return `Phase ${w.phase}. You are on Phase ${phase} right now.`;
     if (w.phase === 4 && !hasCleanApprovedRetestWeek(doc, 12)) return 'Locked until your Week 12 retest is approved with clean form.';
     if (w.phase === 5 && !(hasCleanApprovedRetest(doc) && doc.phase5Approved)) return 'Locked until a clean form retest and Derek approval in Coach.';
     if (!full && w.id !== 'day1-first') return 'Week 2 and later workouts need the trial or beta access. Start the trial or enter your beta code on Today.';
-    if (w.exercises.some((e) => resolveExercise(e, doc.equipment).unavailable)) return 'Some moves need gear you do not have. Change your equipment in the assessment.';
+    const unresolved = resolveSessionForDoc(w.exercises, doc).find((i) => i.resolved.unavailable);
+    if (unresolved) {
+      return unresolved.resolved.missingEquipment?.startsWith('contraindication:')
+        ? `A move in this workout does not fit your health flags and no safe swap fits your gear: ${unresolved.planned.name}. Tell Derek, and check with your doctor.`
+        : 'Some moves need gear you do not have. Change your equipment in the assessment.';
+    }
     return null;
   };
 
@@ -417,7 +802,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     if (!doc.assessmentDone) return 'Do the assessment first. It sets your starting phase.';
     if (!assessmentApproved(doc)) return 'Assessment waiting for Derek to review. Your workouts unlock once he approves it.';
     if (correctiveBlock) return 'Strength workouts are locked for now. Fix the imbalance first with your corrective day.';
-    if (volumeTierForDoc(doc).tier === 'pain') return 'You noted sharp, new, or worsening pain. See a doctor or physical therapist. No workout today.';
+    if (painFlag.active) return painFlag.line;
     if (!full) return 'Week 2 and later workouts need the trial or beta access. Start the trial or enter your beta code on Today.';
     return null;
   }
@@ -428,9 +813,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     ? Math.min(vol.tier === 'bad' ? 15 : vol.tier === 'ok' ? Math.min(timeMin, 30) : timeMin, 30)
     : vol.tier === 'bad' ? 15 : vol.tier === 'ok' ? Math.min(timeMin, 30) : timeMin;
   const best: Workout | null = useMemo(() => {
-    if (!assessmentApproved(doc) || isRestDay || correctiveBlock) return null;
-    // Pain in the last check-in: no workout is prescribed.
-    if (vol.tier === 'pain') return null;
+    if (!assessmentApproved(doc) || correctiveBlock) return null;
+    // Pain: no workout is prescribed.
+    if (painFlag.active) return null;
     const candidates = WORKOUTS.filter(unlocked);
     if (!candidates.length) return null;
     if (doc.workouts.length === 0) {
@@ -451,7 +836,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     // session), not just the longest workout of the phase. It is
     // returned even when it runs longer than the cap: it is shortened
     // in the player, not swapped for an earlier-phase workout.
-    if (daysPerWeek >= 4) {
+    {
       const plannedW = WORKOUTS.find((w) => w.id === planned.workoutId)
         || (planned.workoutId === 'core-balance-mobility' ? CORE_BALANCE_WORKOUT : undefined)
         || (planned.workoutId === 'core-balance-mobility-light' ? CORE_BALANCE_LIGHT_WORKOUT : undefined);
@@ -475,21 +860,22 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         : rotation[(lastIdx + 1) % Math.max(1, rotation.length)];
       if (nextW && unlocked(nextW)) return nextW;
     }
-    const fits = pool.filter((w) => w.minutes <= bestCap);
-    if (fits.length) return [...fits].sort((a, b) => b.minutes - a.minutes)[0];
+    const fits = pool.filter((w) => estFor(w) <= bestCap);
+    if (fits.length) return [...fits].sort((a, b) => estFor(b) - estFor(a))[0];
     // Nothing in the client's phase fits the cap: take the shortest
     // own-phase workout and shorten it in the player.
-    return [...pool].sort((a, b) => a.minutes - b.minutes)[0];
+    return [...pool].sort((a, b) => estFor(a) - estFor(b))[0];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc.assessmentDone, doc.assessmentStatus, isRestDay, timeMin, phase, full, doc.workouts.length, doc.equipment, daysPerWeek, planned, vol.tier, deloadWeek, bestCap]);
+  }, [doc.assessmentDone, doc.assessmentStatus, isRestDay, timeMin, phase, full, doc.workouts.length, doc.equipment, daysPerWeek, planned, vol.tier, deloadWeek, bestCap, painFlag.active]);
   // True when the Best pick runs longer than the time cap, so the
   // player shortens it by 1 set on each move.
-  const bestShortened = !!best && best.minutes > bestCap;
+  const bestShortened = !!best && workoutTierMinutes(best) > bestCap;
   const myTemplates = CES_TEMPLATES.filter((t) => doc.assessment?.findings.includes(t.id));
   const correctiveBlock = correctiveBlockActive(doc);
   const correctivePlan = correctivePlanForDoc(doc, doc.sessionMinutes || 30);
   const correctiveLoggedToday = doc.quests.some((q) => (q as { kind?: string }).kind === 'corrective-day' && String(q.date || '').slice(0, 10) === todayStr);
   function logCorrectiveDay() {
+    if (painFlag.active) { setNotice(painFlag.line); return; }
     if (correctiveLoggedToday) { setNotice('Corrective day already logged today.'); return; }
     update((d) => {
       d.quests.push({ id: `q${Date.now()}`, date: workoutDateIso(todayDayKey()), kind: 'corrective-day', minutes: correctivePlan.separateDayMinutes || correctivePlan.fullMinutes });
@@ -662,12 +1048,17 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       setNotice('Assessment waiting for Derek to review. Your workouts unlock once he approves it.');
       return;
     }
-    if (correctiveBlock) {
+    if (correctiveBlock && !isLightDay(w)) {
       setNotice(CORRECTIVE_BLOCK_LINE);
       return;
     }
-    if (volumeTierForDoc(doc).tier === 'pain') {
-      setNotice('You noted sharp, new, or worsening pain. See a doctor or physical therapist. No workout today.');
+    if (painFlag.active) {
+      setNotice(painFlag.line);
+      return;
+    }
+    const restGate = restGateFor(w);
+    if (restGate.blocked) {
+      setNotice(restGate.line);
       return;
     }
     if (w.phase === 4 && !hasCleanApprovedRetestWeek(doc, 12)) {
@@ -780,7 +1171,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     let bonus = 0;
     if (met.has('bram') && workoutsThisWeek === 0) { bonus += 5; bonusNames.push('Bram'); }
     if (met.has('ash') && workoutsThisWeek >= 1) { bonus += 5; bonusNames.push('Ash'); }
-    if (met.has('rowan') && minutes >= active.minutes * 0.8) { bonus += 5; bonusNames.push('Rowan'); }
+    if (met.has('rowan') && minutes >= estFor(active) * 0.8) { bonus += 5; bonusNames.push('Rowan'); }
     // Personal records (audit item 9): a PR beats the all-time best on
     // that move, judged by evaluatePr before this log saves. The first
     // log on a move is a baseline, never a PR, so workout 1 cannot dump
@@ -867,12 +1258,13 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       if (resolved.unavailable) continue;
       const done = resolved.exercise;
       if (flagged.has(done.id)) continue;
+      if (contraReason(done.name, doc)) continue;
       if (seen.has(done.id)) continue;
       seen.add(done.id);
       out.push({ id: done.id, name: done.name, restSec: done.restSec, swappedFrom: resolved.swappedFrom });
     }
     return out.sort((a, b) => a.name.localeCompare(b.name));
-  }, [doc.equipment, doc.dislikedExercises, doc.hurtExercises]);
+  }, [doc.equipment, doc.dislikedExercises, doc.hurtExercises, doc.healthFlags, doc.contraindications]);
 
   function addCustomRow() {
     const used = new Set(customRows.map((r) => r.exerciseId));
@@ -947,8 +1339,8 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       setNotice(CORRECTIVE_BLOCK_LINE);
       return;
     }
-    if (volumeTierForDoc(doc).tier === 'pain') {
-      setNotice('You noted sharp, new, or worsening pain. See a doctor or physical therapist. No workout today.');
+    if (painFlag.active) {
+      setNotice(painFlag.line);
       return;
     }
     if (!full) {
@@ -1069,7 +1461,14 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     // compounds heaviest first, accessories, core last. A home
     // fallback keeps its own order class instead of sitting in the
     // planned move's slot.
-    const sessionExercises = resolveSessionForDoc(active.exercises, doc);
+    const playerCap = activeShortened ? bestCap : pickMinutes;
+    const playerDose = doseFor(active, playerCap);
+    const fittedByName = new Map(playerDose.exercises.map((e) => [e.name, e]));
+    const sessionExercises = playerDose.items
+      .filter((item) => item.resolved.unavailable || fittedByName.has(item.resolved.exercise.name))
+      .map((item) => fittedByName.has(item.resolved.exercise.name)
+        ? { ...item, resolved: { ...item.resolved, exercise: fittedByName.get(item.resolved.exercise.name)! } }
+        : item);
     const rawEx0 = sessionExercises[Math.min(step, sessionExercises.length - 1)].planned;
     // "Just for today" wins for this move: a swap for this session
     // only, without flagging the move. Then the regression pick wins,
@@ -1079,8 +1478,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const rawEx = todaySwapName
       ? (findExerciseByName(todaySwapName) || rawEx0)
       : regressionName ? (findExerciseByName(regressionName) || rawEx0) : rawEx0;
-    const resolved = todaySwapName || regressionName ? resolveForDoc(rawEx, doc) : sessionExercises[Math.min(step, sessionExercises.length - 1)].resolved;
-    const focused = applyClassFocus(resolved.exercise, classId, active.phase);
+    const doseItem = sessionExercises[Math.min(step, sessionExercises.length - 1)];
+    const resolved = todaySwapName || regressionName
+      ? { ...resolveForDoc(rawEx, doc), exercise: { ...resolveForDoc(rawEx, doc).exercise, sets: doseItem.resolved.exercise.sets } }
+      : doseItem.resolved;
+    const focused = { exercise: resolved.exercise };
     // Week stepping, inside each 4-week block: Week 2 adds a rep on
     // main lifts, Week 3 adds a set on main lifts, Week 4 is the
     // retest week as written. Adaptive volume drops sets when recovery
@@ -1089,15 +1491,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const playerStep = weekStepFor(playerWeekInStretch);
     const playerDeload = isDeloadForDoc(doc);
     const isMainLift = MAIN_LIFT_IDS.includes(focused.exercise.id);
-    // Week 3 adds 1 set on main lifts, capped at the top of the Phase
-    // set range, so a Phase 1 main lift never runs 4 sets.
-    const steppedSets = Math.min(focused.exercise.sets + (isMainLift ? playerStep.setsDelta : 0), phaseMaxSets(active.phase));
+    // Week 3 set step is already in the dose (set-neutral, fits the
+    // pick). Week 2 adds a rep on main lifts here.
     const steppedReps = isMainLift ? addReps(focused.exercise.reps, playerStep.repsDelta) : focused.exercise.reps;
-    const volSets = volumeSetsFor(steppedSets, vol.tier);
-    // A shortened Best pick drops 1 more set on each move, on top of
-    // the recovery and deload drops, never below 1 set.
-    const shortenedSets = activeShortened ? Math.max(1, volSets - 1) : volSets;
-    const ex = { ...focused.exercise, sets: playerDeload ? Math.max(1, shortenedSets - 1) : shortenedSets, reps: steppedReps };
+    const volSets = volumeSetsFor(focused.exercise.sets, vol.tier);
+    const ex = { ...focused.exercise, sets: playerDeload ? Math.max(1, volSets - 1) : volSets, reps: steppedReps };
     // Logging stays under the original exercise, even when the client
     // is doing the easier version or a just-for-today swap, so Last
     // time and PRs always read against the planned move.
@@ -1113,7 +1511,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const warmupFirst = sessionExercises.find((item) => MAIN_LIFT_IDS.includes(item.resolved.exercise.id)) || sessionExercises[0];
     const warmupFirstName = warmupFirst.resolved.exercise.name;
     const activeCorrectivePlan = correctivePlanForDoc(doc, active.minutes);
-    const isLast = step >= active.exercises.length - 1;
+    const isLast = step >= sessionExercises.length - 1;
     // Sticky session header (Derek, Dec 19, 2026): the exercise title
     // moved out of the exercise card into a bar that stays at the top
     // while scrolling and logging, with the set count and the rest
@@ -1147,9 +1545,13 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <div className="card">
           <h2>{active.title}</h2>
           <p className="muted small">
-            Exercise {step + 1} of {active.exercises.length} · About {active.minutes} minutes · {active.note || ''}
+            Exercise {step + 1} of {sessionExercises.length} · About {playerDose.est} minutes · {active.note || ''}
           </p>
-          <p className="small">{workoutSplitLine(active.minutes)}</p>
+          <p className="small">{splitLineFor(active)}</p>
+          {supersetLinesFor(playerDose.exercises).map((line) => (
+            <p key={line} className="small"><strong>{line}</strong></p>
+          ))}
+          {painFlag.active && <p className="notice">{painFlag.line}</p>}
           <p className="small"><strong>How to progress this stretch:</strong> {playerStretch.progression}</p>
           {classFocus && (
             <p className="small"><strong>{classFocus.line}</strong></p>
@@ -1217,16 +1619,20 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             <p className="notice" style={{ marginTop: 10 }}>
               {resolved.missingEquipment === 'you marked it'
                 ? `You marked ${rawEx.name} as one you do not like or that hurts, and no swap fits your gear. Do the easier version below instead, or change your equipment in the assessment.`
-                : `You do not have a ${resolved.missingEquipment} for ${rawEx.name}, and no swap fits your gear. Do the easier version below instead, or change your equipment in the assessment.`}
+                : resolved.missingEquipment?.startsWith('contraindication:')
+                  ? `${rawEx.name} does not fit your health flags, and no safe swap fits your gear. Skip this move today, tell Derek, and check with your doctor.`
+                  : `You do not have a ${resolved.missingEquipment} for ${rawEx.name}, and no swap fits your gear. Do the easier version below instead, or change your equipment in the assessment.`}
             </p>
           )}
         </div>
+        {step === 0 && contraSummary}
         {myTemplates.length > 0 && step === 0 && (
           <div className="card gold-frame">
             <h3>Movement warm-up first</h3>
             <p>{MOVEMENT_WARMUP_LINE}</p>
             <p className="small"><strong>{activeCorrectivePlan.line}</strong></p>
             {activeCorrectivePlan.needsSeparateDay && <p className="small">{activeCorrectivePlan.separateDayLine}</p>}
+            {((activeCorrectivePlan as unknown as { contraindicationNotes?: string[] }).contraindicationNotes || []).map((note) => <p key={note} className="small">{note}</p>)}
             <p className="small muted">Do these corrective moves before the workout. They stay the same until a retest clears them. {CES_STEP_GLOSSES.map((g) => `${g.step}: ${g.gloss}`).join(' ')}</p>
             {activeCorrectivePlan.templates.map((plan) => {
               const t = plan.template;
@@ -1234,9 +1640,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               return (
                 <details key={t.id}>
                   <summary>{t.plainName} · about {plan.inWorkoutMinutes} min in this workout{plan.separateDayMinutes > 0 ? `, ${plan.separateDayMinutes} min on your corrective day` : ''}</summary>
-                  {plan.inWorkoutSteps.includes('inhibit') && <p><strong>Inhibit:</strong> {t.inhibit}</p>}
-                  {plan.inWorkoutSteps.includes('lengthen') && <p><strong>Lengthen:</strong> {t.lengthen}</p>}
-                  {plan.inWorkoutSteps.includes('activation') && <p><strong>Activation:</strong> {t.activation}</p>}
+                  {correctiveStepBlock(plan, plan.inWorkoutSteps.filter((x) => x !== 'integration'))}
                   {plan.inWorkoutSteps.length === 0 && <p className="small">This one moves to your separate corrective day, so this workout still fits.</p>}
                   {/* Derek's clip (Dec 5, 2026): the activation move
                       filmed by Derek shows right under the activation
@@ -1248,7 +1652,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                       <ExampleVideo src={CES_TEMPLATE_VIDEOS[t.id]} label="Derek's clip" />
                     </div>
                   )}
-                  {plan.inWorkoutSteps.includes('integration') && <p><strong>Integration:</strong> {t.integration}</p>}
+                  {plan.inWorkoutSteps.includes('integration') && correctiveStepBlock(plan, ['integration'])}
                   {plan.separateDaySteps.length > 0 && <p className="small muted">On your corrective day: {plan.separateDaySteps.join(', ')}.</p>}
                   <p className="small muted">Next step {stepN} of {t.progression.length}: {t.progression[stepN - 1]}</p>
                 </details>
@@ -1259,7 +1663,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         {step === 0 && (
           <div className="card gold-frame">
             <h3>Warm up first</h3>
-            <p>Warm up first. {active.minutes < 30 ? 2 : 5} minutes easy movement, then 1 light set of your first move. Then start your working sets.</p>
+            <p>Warm up first. {estFor(active) < 30 ? 2 : 5} minutes easy movement{myTemplates.length > 0 ? ', and your corrective work above counts as part of this warm-up, not extra time on top' : ''}, then 1 light set of your first move. Then start your working sets.</p>
             <p className="small">First move: {warmupFirstName}. Use a light weight you could lift for 3 more reps.</p>
             {warmupDone ? (
               <p className="small ok" style={{ margin: 0 }}>Warm-up done.</p>
@@ -1300,6 +1704,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             <summary>How to do it</summary>
             <ol>{ex.howTo.map((h, i) => <li key={i}>{h}</li>)}</ol>
             <p><strong>Easier version:</strong> {ex.regression}</p>
+            {/floor|lying|lie on|hands and knees|on your back|on your stomach/i.test(`${ex.name} ${ex.howTo.join(' ')}`) && (
+              <p className="small muted">Hard to get down to the floor or back up? Do the seated or standing version with a sturdy chair or counter for support, same muscles, smaller range. Never force a floor transfer. Tell Derek and he will swap it for good.</p>
+            )}
             {(() => {
               // The button switches to the easier move by id. The old
               // check looked the regression text up by name, so it only
@@ -1331,7 +1738,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           {progLine && <p className="small">{progLine}</p>}
           {hurtsReplacement && hurtsReplacement.name === rawEx.name && (
             <p className="notice" style={{ marginTop: 10 }}>
-              Stop this move. {hurtsReplacement.replacement ? `Do ${hurtsReplacement.replacement} instead today. ` : ''}Tell Derek what happened.
+              Stop this move. {hurtsReplacement.replacement ? `Do ${hurtsReplacement.replacement} instead today. ` : ''}{DOCTOR_LINE}
             </p>
           )}
           <div className="row" style={{ marginTop: 6 }}>
@@ -1366,6 +1773,17 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                         }
                         d.exerciseFeedback = [...(d.exerciseFeedback || []).filter((x) => x.exerciseId !== feedbackFor.exerciseId), fb];
                       });
+                      if (feedbackFor.kind === 'hurts' || reason === 'hurts') {
+                        recordPain({
+                          exerciseId: feedbackFor.exerciseId,
+                          exerciseName: feedbackFor.exerciseName,
+                          move: feedbackFor.exerciseName,
+                          context: 'workout',
+                          scope: 'flagged',
+                          reason,
+                          note: `${feedbackFor.exerciseName} hurts. Flagged and swapped out.`,
+                        });
+                      }
                       if (feedbackFor.kind === 'hurts') {
                         // Show the resolved replacement for this session
                         // right away: the move is swapped out from now
@@ -1376,7 +1794,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                           name: feedbackFor.exerciseName,
                           replacement: repl.exercise.name === feedbackFor.exerciseName ? '' : repl.exercise.name,
                         });
-                        setNotice(`${feedbackFor.exerciseName} flagged as hurting. It will be swapped out. Sharp, new, or worsening pain: see a doctor or physical therapist, and tell Derek.`);
+                        setNotice(`${feedbackFor.exerciseName} flagged as hurting and recorded for Derek. It will be swapped out. ${DOCTOR_LINE}`);
                         toast(`${feedbackFor.exerciseName} flagged. It will be swapped out.`);
                       } else {
                         setNotice(`Got it. ${feedbackFor.exerciseName} will be swapped out from now on.`);
@@ -1393,17 +1811,29 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               <button
                 style={{ marginTop: 8 }}
                 onClick={() => {
-                  // Just for today: swap the move for this session only,
-                  // without flagging it. It is back next time.
+                  // Just for today: swap the move for this session only.
+                  // It is back next time, but a hurts swap is still
+                  // recorded for Derek (audit item 10): pain does not
+                  // disappear because the swap was only for today.
+                  if (feedbackFor.kind === 'hurts') {
+                    recordPain({
+                      exerciseId: feedbackFor.exerciseId,
+                      exerciseName: feedbackFor.exerciseName,
+                      move: feedbackFor.exerciseName,
+                      context: 'workout',
+                      scope: 'just-for-today',
+                      note: `${feedbackFor.exerciseName} hurts today. Swapped just for today, move flagged in this report.`,
+                    });
+                  }
                   const nextDoc = feedbackFor.kind === 'hurts'
                     ? { ...doc, hurtExercises: [...(doc.hurtExercises || []), feedbackFor.exerciseId] }
                     : { ...doc, dislikedExercises: [...(doc.dislikedExercises || []), feedbackFor.exerciseId] };
                   const repl = resolveForDoc(rawEx, nextDoc);
                   if (repl.exercise.name === rawEx.name) {
-                    setNotice(`No swap fits your gear for ${rawEx.name} today. Tell Derek what happened.`);
+                    setNotice(feedbackFor.kind === 'hurts' ? `No swap fits your gear for ${rawEx.name} today. Pain recorded for Derek. Skip this move. ${DOCTOR_LINE}` : `No swap fits your gear for ${rawEx.name} today. Tell Derek what happened.`);
                   } else {
                     setTodayOnlySwap((s) => ({ ...s, [feedbackFor.exerciseId]: repl.exercise.name }));
-                    setNotice(`Swapped just for today: ${repl.exercise.name} instead of ${rawEx.name}. It will be back next time.`);
+                    setNotice(feedbackFor.kind === 'hurts' ? `Swapped just for today: ${repl.exercise.name} instead of ${rawEx.name}. Pain recorded for Derek, and the move is flagged in that report. It will be back next time unless Derek changes it. ${DOCTOR_LINE}` : `Swapped just for today: ${repl.exercise.name} instead of ${rawEx.name}. It will be back next time.`);
                     toast(`Swapped just for today: ${repl.exercise.name}.`);
                   }
                   setFeedbackFor(null);
@@ -1591,7 +2021,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               <>
                 <div className="card gold-frame" style={{ marginTop: 12 }}>
                   <h3>Cool down</h3>
-                  <p>{active.minutes < 30 ? 2 : 5} minutes easy walk and stretching the tightest area.</p>
+                  <p>{estFor(active) < 30 ? 2 : 5} minutes easy walk and stretching the tightest area. It is inside the about {estFor(active)} minute total, not added on top.</p>
                   {cooldownDone ? (
                     <p className="small ok" style={{ margin: 0 }}>Cool-down done.</p>
                   ) : (
@@ -1620,7 +2050,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                   );
                 })()}
                 <label htmlFor="fin-min" style={{ margin: 0 }}>How long did this workout take? (minutes)</label>
-                <input id="fin-min" inputMode="numeric" value={finishMinutes} onChange={(e) => setFinishMinutes(e.target.value)} placeholder={String(active.minutes)} style={{ maxWidth: 120 }} />
+                <input id="fin-min" inputMode="numeric" value={finishMinutes} onChange={(e) => setFinishMinutes(e.target.value)} placeholder={String(estFor(active))} style={{ maxWidth: 120 }} />
                 <label htmlFor="fin-date" style={{ margin: 0 }}>When did you do this workout?</label>
                 <input
                   id="fin-date"
@@ -1699,10 +2129,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       <div className="card" key={w.id}>
         <div className="row space">
           <h3 style={{ margin: 0 }}>{w.title}</h3>
-          <span className="pill">Phase {w.phase} · ~{w.minutes} min</span>
+          <span className="pill">Phase {w.phase} · about {estFor(w)} min</span>
         </div>
         <p className="muted small">{w.day}{w.note ? ` · ${w.note}` : ''}</p>
-        <p className="small muted">{workoutSplitLine(w.minutes)}</p>
+        <p className="small muted">{splitLineFor(w)}</p>
+        <p className="small">Fits your {doc.sessionMinutes || 30} minute pick at about {estFor(w)} minutes, warm-up, corrective work, and cool-down counted. {supersetLinesFor(doseFor(w).exercises).join(' ')}</p>
         <p>{resolved.map((r) => r.exercise.name).join(' · ')}</p>
         {swapped.length > 0 && (
           <p className="small muted">
@@ -1741,9 +2172,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       <div className="card">
         <h2>Workouts{assessmentPending(doc) ? ' (preview)' : ''}</h2>
         {assessmentPending(doc) ? (
-          <p>This is a preview of Phase {phase}: {PHASES.find((p) => p.phase === phase)?.name}. These workouts unlock once Derek approves your assessment. Your first workout after he approves is {WORKOUTS.find((w) => w.id === 'day1-first')?.title || 'Your First Workout'}, about {WORKOUTS.find((w) => w.id === 'day1-first')?.minutes || 12} minutes. The longer sessions below come after that first one.</p>
+          <p>This is a preview of Phase {phase}: {PHASES.find((p) => p.phase === phase)?.name}. These workouts unlock once Derek approves your assessment. Your first workout after he approves is {WORKOUTS.find((w) => w.id === 'day1-first')?.title || 'Your First Workout'}, about {(() => { const d1 = WORKOUTS.find((w) => w.id === 'day1-first'); return d1 ? estFor(d1) : 12; })()} minutes. The longer sessions below come after that first one.</p>
         ) : (
-          <p>Phase {phase}: {PHASES.find((p) => p.phase === phase)?.name}. Take 1 to 2 rest days between strength days.</p>
+          <p>Phase {phase}: {PHASES.find((p) => p.phase === phase)?.name}. {style === 'full-body' ? 'Take 1 to 2 rest days between strength days.' : 'Each muscle group rests before it trains hard again. Some overlap is normal, so keep a back to back day lighter if you are sore.'}</p>
         )}
         <p className="small muted">{JARGON_GLOSSES.xp} {JARGON_GLOSSES.pr}</p>
         {doc.assessmentDone && (() => {
@@ -1782,9 +2213,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             <summary>Your movement warm-up ({myTemplates.length} {myTemplates.length === 1 ? 'move' : 'moves'})</summary>
             <p className="small"><strong>{correctivePlan.line}</strong></p>
             {correctivePlan.needsSeparateDay && <p className="small">{correctivePlan.separateDayLine}</p>}
-            {myTemplates.map((t) => (
+            {correctivePlan.templates.map((plan) => { const t = plan.template; return (
               <div key={t.id}>
-                <p><strong>{t.plainName}:</strong> {t.activation}</p>
+                <p><strong>{t.plainName}</strong></p>
+                {correctiveStepBlock(plan, plan.inWorkoutSteps.length ? plan.inWorkoutSteps : plan.separateDaySteps)}
                 {CES_TEMPLATE_VIDEOS[t.id] && (
                   <div>
                     <p style={{ marginBottom: 4 }}><strong>Watch Derek do it</strong></p>
@@ -1792,11 +2224,13 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                   </div>
                 )}
               </div>
-            ))}
+            ); })}
           </details>
         )}
       </div>
 
+      {contraSummary}
+      {painFlag.active && <div className="notice">{painFlag.line}</div>}
       {correctiveBlock && (
         <div className="card gold-frame">
           <h3>Fix the imbalance first</h3>
@@ -1808,19 +2242,18 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <div className="card">
           <h3>Separate corrective day</h3>
           <p>{correctiveBlock ? `About ${correctivePlan.fullMinutes} minutes for the full corrective work. ` : ''}{correctivePlan.separateDayLine}</p>
+          {((correctivePlan as unknown as { contraindicationNotes?: string[] }).contraindicationNotes || []).map((note) => <p key={note} className="small">{note}</p>)}
           {correctivePlan.templates.map((plan) => (
             <details key={plan.template.id}>
               <summary>{plan.template.plainName}</summary>
-              {(correctiveBlock || plan.separateDaySteps.includes('inhibit')) && <p><strong>Inhibit:</strong> {plan.template.inhibit}</p>}
-              {(correctiveBlock || plan.separateDaySteps.includes('lengthen')) && <p><strong>Lengthen:</strong> {plan.template.lengthen}</p>}
-              {(correctiveBlock || plan.separateDaySteps.includes('activation')) && <p><strong>Activation:</strong> {plan.template.activation}</p>}
-              {(correctiveBlock || plan.separateDaySteps.includes('integration')) && <p><strong>Integration:</strong> {plan.template.integration}</p>}
+              {correctiveStepBlock(plan, correctiveBlock ? ['inhibit', 'lengthen', 'activation', 'integration'] : plan.separateDaySteps)}
             </details>
           ))}
           <p className="small muted">Corrective work is not a strength workout. It does not replace your rest days, and it does not move your phase forward on its own. A retest that improves, or Derek approving it in Coach, does that.</p>
-          <button className="primary" disabled={correctiveLoggedToday} onClick={logCorrectiveDay}>
-            {correctiveLoggedToday ? 'Corrective day logged today' : 'Log corrective day (+10 XP)'}
+          <button className="primary" disabled={correctiveLoggedToday || painFlag.active} onClick={logCorrectiveDay}>
+            {painFlag.active ? 'Corrective day blocked by pain' : correctiveLoggedToday ? 'Corrective day logged today' : 'Log corrective day (+10 XP)'}
           </button>
+          {painFlag.active && <p className="small muted">{painFlag.line}</p>}
         </div>
       )}
 
@@ -1860,10 +2293,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           ))}
         </div>
         <p className="small muted">
-          {timeMin === 15 && '15 min: easy to fit in. More sessions a week to hit the same total.'}
-          {timeMin === 30 && '30 min: a solid session that fits most days.'}
-          {timeMin === 45 && '45+ min: time for a full session. Fewer sessions a week to hit the same total.'}
-          {timeMin === 60 && '60 min: time for a full session plus a cool-down. Fewer sessions a week to hit the same total.'}
+          {timeMin === 15 && '15 min pick for today: a shortened session, accessory and core sets trimmed first so it fits.'}
+          {timeMin === 30 && '30 min pick: sessions fit 30 minutes, warm-up, corrective work, and cool-down counted. Shorter sessions mean more days a week to hit the same weekly sets.'}
+          {timeMin === 45 && '45 min pick: sessions fit 45 minutes, warm-up, corrective work, and cool-down counted.'}
+          {timeMin === 60 && '60 min pick: sessions fit 60 minutes, warm-up, corrective work, and cool-down counted. Longer sessions mean fewer days a week.'}
         </p>
         {!doc.assessmentDone && <p>Do the assessment first. It sets your starting phase, and then your best workout shows here.</p>}
         {assessmentPending(doc) && <p>Assessment waiting for Derek to review. Your workouts unlock once he approves it.</p>}
@@ -1873,7 +2306,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         {doc.assessmentDone && isRestDay && (
           <div>
             <p><strong>Today is an active rest day.</strong> {style === 'ppl' || style === 'upper-lower' ? 'You trained those same muscles yesterday, so they rest today. A different muscle group is next.' : 'You trained yesterday. Take 1 to 2 rest days between strength days.'}</p>
-            <p className="small muted">Rest well today: a gentle walk, your 2-minute balance hold, and your stretches. No strength workout today. The gym gives the stimulus, recovery builds on it.</p>
+            <p className="small muted">{painFlag.active ? 'Rest today. No balance hold, stretch quest, cardio, or corrective work while the pain flag is in force.' : 'Rest well today: a gentle walk, your 2-minute balance hold, and your stretches. No strength workout today. The gym gives the stimulus, recovery builds on it.'}</p>
             {restLoggedToday ? (
               <p>Today is an active rest day, and you logged it. Walk, stretch, balance, and rest well.</p>
             ) : (
@@ -1899,13 +2332,13 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         {doc.assessmentDone && correctiveBlock && (
           <p><strong>{CORRECTIVE_BLOCK_LINE}</strong></p>
         )}
-        {doc.assessmentDone && !isRestDay && best && (
+        {doc.assessmentDone && best && (
           <div>
-            <p><strong>{best.title}</strong> · Phase {best.phase} · about {best.minutes} minutes{assessmentPending(doc) ? ' (preview, unlocks after Derek approves)' : ''}</p>
-            {bestShortened && <p className="small"><strong>Shortened to fit {bestCap} minutes:</strong> 1 fewer set on each move, same Phase {phase} moves.</p>}
-            <p className="small muted">{workoutSplitLine(best.minutes)}</p>
+            <p><strong>{best.title}</strong> · Phase {best.phase} · about {estFor(best)} minutes{assessmentPending(doc) ? ' (preview, unlocks after Derek approves)' : ''}</p>
+            {bestShortened && <p className="small"><strong>Shortened to fit {bestCap} minutes today:</strong> accessory and core sets are trimmed first, compound lifts stay. The dose below runs about {doseFor(best, bestCap).est} minutes with warm-up, corrective work, and cool-down counted.</p>}
+            <p className="small muted">{splitLineFor(best)}</p>
             {myTemplates.length > 0 && <p className="small">{correctivePlanForDoc(doc, best.minutes).line}</p>}
-            <p className="small">Picked for your goal ({goalLabel}), your gear ({effectiveEquipment(doc.equipment).join(', ')}), and {timeMin === 45 ? '45 or more' : timeMin} minutes. {goalNote}</p>
+            <p className="small">Picked for your goal ({goalLabel}), your gear ({effectiveEquipment(doc.equipment).join(', ')}), and {timeMin} minutes. {goalNote}</p>
             {classFocus && (
               <p className="small"><strong>{classFocus.line}</strong></p>
             )}
@@ -1916,13 +2349,21 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               </details>
             )}
             <p className="small muted">{resolveSessionForDoc(best.exercises, doc).map((item) => item.resolved.exercise.name).join(' · ')}</p>
-            <button className="primary" onClick={() => startWorkout(best, { shorten: bestShortened })}>Start this workout</button>
+            {resolveSessionForDoc(best.exercises, doc).filter((i) => i.resolved.swappedFrom).map((i) => (
+              <p key={i.planned.id} className="small muted">Swapped: {i.resolved.exercise.name} in for {i.resolved.swappedFrom} ({swapBecause(i.resolved)}).</p>
+            ))}
+            {(() => { const reason = lockReason(best); return (
+              <>
+                <button className="primary" disabled={!!reason} onClick={() => startWorkout(best, { shorten: bestShortened })}>{reason ? 'Locked today' : 'Start this workout'}</button>
+                {reason && <p className="small muted">{reason}</p>}
+              </>
+            ); })()}
           </div>
         )}
-        {doc.assessmentDone && !isRestDay && !best && vol.tier === 'pain' && (
-          <p><strong>{vol.line}</strong></p>
+        {doc.assessmentDone && !best && painFlag.active && (
+          <p><strong>{painFlag.line}</strong></p>
         )}
-        {doc.assessmentDone && !isRestDay && !best && vol.tier !== 'pain' && (
+        {doc.assessmentDone && !isRestDay && !best && !painFlag.active && (
           <p>No workout fits right now. Pick one from the list below.</p>
         )}
       </details>
@@ -2056,7 +2497,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         return (
           <div className="card">
             <h3>Resume your workout</h3>
-            <p>You left {resumeW ? resumeW.title : 'a workout'} partway.</p>
+            <p>You left {resumeW ? resumeW.title : 'a workout'} partway.{resumeW ? ` The full session runs about ${estFor(resumeW)} minutes.` : ''}</p>
             <button
               className="primary"
               disabled={!!resumeReason || !resumeW}
@@ -2077,43 +2518,71 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <summary>
           <strong>Cardio this week</strong>
         </summary>
-        <p>{cardioWeek} of 150 to 300 minutes this week. <button className="primary" onClick={() => go('health', 'cardio')}>Log cardio in Health</button></p>
+        <p>{cardioWeek} cardio minutes logged this week. {zone2Line(doc)}</p>
+        <button className="primary" disabled={painFlag.active} onClick={() => go('health', 'cardio')}>{painFlag.active ? 'Cardio blocked by pain' : 'Log cardio in Health'}</button>
+        {painFlag.active && <p className="small muted">{painFlag.line}</p>}
       </details>
 
       <details>
         <summary>About your weekly sets and time</summary>
       <div className="card">
         <h3>Fit the workout to your time</h3>
-        <p>Shorter workouts need more days: at {timeMin === 45 ? '45 or more' : timeMin} minutes, train {timeMin === 15 ? '5 or 6' : daysNeeded} days a week to hit your Phase {phase} weekly sets ({weeklySets} per muscle). {style === 'ppl' ? 'Push, Pull, and Legs work different muscles, so each muscle gets 2 to 3 days off before its next session.' : style === 'short' ? 'Short sessions are short daily sessions, not full strength sessions, so they do not add heavy volume every day.' : 'Full-body days work the same muscles each day, so take 1 to 2 rest days between strength days.'}</p>
-        <p className="small muted">15 minutes: 5 or 6 days a week (short sessions). 30 minutes: 3 days a week. 45 or more minutes: {phase >= 3 ? '3' : '2'} days a week. 60 minutes: same as 45 or more, {phase >= 3 ? '3' : '2'} days a week. Take 1 to 2 rest days between strength days.</p>
+        <p>{plan.line}</p>
+        <p className="small muted">Sessions fit the pick: warm-up, corrective work (up to {pickMinutes >= 60 ? 10 : pickMinutes >= 45 ? 9 : 6} minutes inside the session), sets, rest, and cool-down are counted at the top of the rep range. Shorter sessions mean more days a week, not longer sessions. 30 minutes runs 6 split days. 45 minutes runs {phase <= 2 ? 'full-body 3 days, Upper / Lower 4 days, or split 6 days' : phase === 4 ? 'split 6 days' : 'Upper / Lower 4 days or split 6 days'}. 60 minutes runs full-body {phase <= 2 ? '2' : '3'} days, Upper / Lower 4 days, or split 6 days. Weekly target: {weeklySets} sets per muscle.</p>
       </div>
 
       <div className="card">
         <h3>Sets per muscle this week</h3>
-        <p className="small muted">From your current split, not from what you logged. Phase {phase} target: {PHASE_VOLUME_RANGE[phase] ? `${PHASE_VOLUME_RANGE[phase][0]} to ${PHASE_VOLUME_RANGE[phase][1]}` : '6 to 10'} sets per muscle per week.</p>
+        <p className="small muted">From your current split, counting the resolved moves you will actually do with your gear and health flags, not the planned names and not what you logged. Phase {phase} target: {PHASE_VOLUME_RANGE[phase] ? `${PHASE_VOLUME_RANGE[phase][0]} to ${PHASE_VOLUME_RANGE[phase][1]}` : '6 to 10'} sets per muscle per week.</p>
         {classFocus && <p className="small">With your {classId} focus, these are the sets you actually do.</p>}
         {(() => {
-          const vol = weeklyVolumeDetailForSplit(split, ALL_WORKOUTS, classId ?? undefined);
+          const vol = { chest: 0, back: 0, shoulders: 0, legs: 0, core: 0, squat: 0, hinge: 0, singleLeg: 0 };
+          for (const day of split.days) {
+            const w = ALL_WORKOUTS.find((x) => x.id === day.workoutId)
+              || (day.workoutId === 'core-balance-mobility' ? CORE_BALANCE_WORKOUT : undefined)
+              || (day.workoutId === 'core-balance-mobility-light' ? CORE_BALANCE_LIGHT_WORKOUT : undefined);
+            if (!w) continue;
+            for (const done of doseFor(w).exercises) {
+              const muscle = EXERCISE_MUSCLE[done.name];
+              if (muscle === 'chest') vol.chest += done.sets;
+              else if (muscle === 'back') vol.back += done.sets;
+              else if (muscle === 'shoulders') vol.shoulders += done.sets;
+              else if (muscle === 'legs') vol.legs += done.sets;
+              else if (muscle === 'core') vol.core += done.sets;
+              const sub = LEG_SUBGROUP[done.name];
+              if (sub === 'squat') vol.squat += done.sets;
+              else if (sub === 'hinge') vol.hinge += done.sets;
+              else if (sub === 'single-leg') vol.singleLeg += done.sets;
+            }
+          }
           const [lo, hi] = PHASE_VOLUME_RANGE[phase] || [6, 10];
           const rows: { label: string; v: number }[] = [
             { label: 'Chest', v: vol.chest },
             { label: 'Back', v: vol.back },
             { label: 'Shoulders', v: vol.shoulders },
-            ...LEG_SUBGROUPS.map((g) => ({ label: g.label, v: g.id === 'squat' ? vol.squat : g.id === 'hinge' ? vol.hinge : vol.singleLeg })),
+            { label: 'Legs', v: vol.legs },
             { label: 'Core', v: vol.core },
           ];
-          return rows.map((m) => {
-            const v = m.v;
-            const verdict = v < lo ? 'under target' : v > hi ? 'over target' : 'on target';
-            return (
-              <div key={m.label} style={{ margin: '6px 0' }}>
-                <p className="small" style={{ margin: '2px 0' }}>{m.label}: {v} sets a week · {verdict}</p>
-                <div className="progress-bar"><div style={{ width: `${Math.min(100, (v / hi) * 100)}%` }} /></div>
-              </div>
-            );
-          });
+          return (
+            <>
+              {rows.map((m) => {
+                const v = m.v;
+                const verdict = v < lo ? 'under target' : v > hi ? 'over target' : 'on target';
+                return (
+                  <div key={m.label} style={{ margin: '6px 0' }}>
+                    <p className="small" style={{ margin: '2px 0' }}>{m.label}: {v} sets a week · {verdict}</p>
+                    <div className="progress-bar"><div style={{ width: `${Math.min(100, (v / hi) * 100)}%` }} /></div>
+                  </div>
+                );
+              })}
+              <p className="small muted">Leg patterns this week: squat {vol.squat} sets, hinge {vol.hinge} sets, single-leg {vol.singleLeg} sets. The patterns rotate across the week and add up to the legs total.</p>
+              {vol.back === 0 && (
+                <p className="notice">Back is 0 sets a week with your current gear and health flags. That is a real gap in this plan for you, not a target met. Tell Derek, so he can add a row you can do, like a band row, suspension row, or pull-up version if you have the gear for one.</p>
+              )}
+            </>
+          );
         })()}
-        <p className="small muted">Legs are split into squat, hinge, and single-leg, so one big legs total never hides which pattern is light. Each pattern is judged against the same Phase {phase} target ({PHASE_VOLUME_RANGE[phase] ? `${PHASE_VOLUME_RANGE[phase][0]} to ${PHASE_VOLUME_RANGE[phase][1]}` : '6 to 10'} sets a week).</p>
+        <p className="small muted">Legs count as one muscle group against the Phase {phase} target. Squat, hinge, and single-leg patterns rotate across the week, so no pattern goes missing.</p>
       </div>
       </details>
 
@@ -2121,111 +2590,64 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <summary>
           <strong>My week: training days and splits</strong>
         </summary>
+        <p className="small">How long is each session?</p>
+        <div className="row">
+          {([30, 45, 60] as const).map((m) => (
+            <button
+              key={m}
+              onClick={() => choosePlan(daysPerWeek, savedStyle, m)}
+              style={pickMinutes === m ? { background: '#124571', color: '#fff' } : {}}
+            >
+              {m} minutes
+            </button>
+          ))}
+        </div>
+        <p className="small muted">Sessions fit the pick, warm-up, corrective work, and cool-down counted. A shorter pick means more days a week, never a longer session.</p>
         <p className="small">How many days a week do you train?</p>
         <div className="row">
-          {[2, 3, 4, 5, 6].map((d) => {
-            // At Phase 3 and up, 2 days a week cannot reach the weekly
-            // sets, so it is not offered.
-            const disabled = d === 2 && phase >= 3;
-            return (
-              <button
-                key={d}
-                disabled={disabled}
-                onClick={() => update((doc2) => {
-                  doc2.trainingDays = d;
-                  // Picking 2 days needs a longer session to hit the
-                  // weekly sets: 30 minutes is not enough there.
-                  if (d === 2 && doc2.sessionMinutes === 30) doc2.sessionMinutes = 45;
-                  // Full-body and Upper / Lower are not offered at 6 days a
-                  // week, so a client on either who picks 6 days moves to
-                  // Push / Pull / Legs. Push / Pull / Legs and Short are not
-                  // offered at 4 days, so picking 4 days moves back to
-                  // Full-body.
-                  const cur = doc2.trainingStyle || 'full-body';
-                  if (d === 6 && (cur === 'full-body' || cur === 'upper-lower')) doc2.trainingStyle = 'ppl';
-                  if (d === 4 && (cur === 'ppl' || cur === 'short')) doc2.trainingStyle = 'full-body';
-                  if (d <= 3) doc2.trainingStyle = 'full-body';
-                })}
-                style={(doc.trainingDays || 3) === d ? { background: '#124571', color: '#fff' } : {}}
-              >
-                {d} days
-              </button>
-            );
-          })}
+          {[2, 3, 4, 5, 6].map((d) => (
+            <button
+              key={d}
+              onClick={() => choosePlan(d, savedStyle, pickMinutes)}
+              style={plan.days === d ? { background: '#124571', color: '#fff' } : {}}
+            >
+              {d} days
+            </button>
+          ))}
         </div>
-        {phase >= 3 && <p className="small muted">At Phase 3 and up, 2 days a week is not enough to hit your weekly sets. 3 days is the minimum.</p>}
-        {(doc.trainingDays || 3) <= 3 && (
-          <div>
-            <p className="small">How long is each session?</p>
-            <div className="row">
-              {([30, 45, 60] as const).map((m) => {
-                // 30 minutes at 2 days a week cannot reach the weekly
-                // sets, so it is not offered there.
-                const disabled = m === 30 && (doc.trainingDays || 3) === 2;
-                return (
-                  <button
-                    key={m}
-                    disabled={disabled}
-                    onClick={() => update((doc2) => { doc2.sessionMinutes = m; })}
-                    style={(doc.sessionMinutes || 30) === m ? { background: '#124571', color: '#fff' } : {}}
-                  >
-                    {m} minutes
-                  </button>
-                );
-              })}
-            </div>
-            {(doc.trainingDays || 3) === 2 && <p className="small muted">30 minutes is not enough at 2 days a week to hit your weekly sets. Pick 45 or 60 minutes.</p>}
-            {phase >= 4 && <p className="small muted">At Phase 4 and 5, a full session takes about 60 minutes, so a 45 minute pick runs the full 60 minute session.</p>}
-          </div>
-        )}
-        {(doc.trainingDays || 3) >= 4 && (
-          <div>
-            <p className="small">How do you want to train {doc.trainingDays} days a week?</p>
-            <div className="row">
-              {TRAINING_STYLES.filter((s) => {
-                // Short has no blocks at Phase 4 and 5, so it is not
-                // offered there.
-                if (phase >= 4 && s.id === 'short') return false;
-                const d = doc.trainingDays || 3;
-                if (d === 4) return s.id === 'full-body' || s.id === 'upper-lower';
-                if (d === 5) return true;
-                return s.id === 'ppl' || s.id === 'short';
-              }).map((s) => (
-                <button
-                  key={s.id}
-                  onClick={() => {
-                    update((doc2) => { doc2.trainingStyle = s.id; });
-                    toast(`${s.name} picked. ${s.id === 'ppl' || s.id === 'upper-lower' ? 'Each muscle rests 2 to 3 days between sessions.' : s.id === 'short' ? '15 to 25 minutes a day, 5 or 6 days a week. Shorter workouts mean more days a week.' : 'Take 1 to 2 rest days between strength days.'}`);
-                  }}
-                  style={style === s.id ? { background: '#124571', color: '#fff' } : {}}
-                >
-                  {s.name}
-                </button>
-              ))}
-            </div>
-            <p className="small muted">{TRAINING_STYLES.find((s) => s.id === style)?.blurb}</p>
-            {style === 'short' && <p className="small"><strong>Shorter workouts mean more days a week: short sessions run 5 or 6 days a week, while a 45 minute session needs 2 or 3 days a week.</strong></p>}
-            {style === 'full-body' && <p className="small muted">Full-body trains the same muscles on back-to-back days. It is not offered at 6 days a week.</p>}
-            {style === 'upper-lower' && <p className="small muted">Upper days work chest, back, shoulders, arms, and core. Lower days work legs, glutes, and core. Each muscle rests 2 to 3 days before its next session.</p>}
-          </div>
-        )}
+        <p className="small">How do you want to train?</p>
+        <div className="row">
+          {TRAINING_STYLES.map((s) => (
+            <button
+              key={s.id}
+              onClick={() => choosePlan(daysPerWeek, s.id, pickMinutes)}
+              style={style === s.id ? { background: '#124571', color: '#fff' } : {}}
+            >
+              {s.name}
+            </button>
+          ))}
+        </div>
+        <p className="small muted">{TRAINING_STYLES.find((s) => s.id === style)?.blurb}</p>
+        <p className="small">{plan.line}</p>
         <p><strong>{split.label}</strong></p>
         {split.days.map((day) => {
-          const w = ALL_WORKOUTS.find((x) => x.id === day.workoutId);
+          const w = ALL_WORKOUTS.find((x) => x.id === day.workoutId)
+            || (day.workoutId === 'core-balance-mobility' ? CORE_BALANCE_WORKOUT : undefined)
+            || (day.workoutId === 'core-balance-mobility-light' ? CORE_BALANCE_LIGHT_WORKOUT : undefined);
           return (
             <p key={day.name} className="small" style={{ margin: '4px 0' }}>
-              {day.name}: {w ? w.title : day.workoutId}
+              {day.name}: {w ? `${w.title} · about ${estFor(w)} minutes` : day.workoutId}
             </p>
           );
         })}
-        <p className="small muted">{style === 'ppl' ? 'Each muscle rests 2 to 3 days between its sessions. Day 7 is a full rest day.' : style === 'short' ? 'Small daily session, 5 or 6 days a week. A rest day sits between block days, so your legs rest before the next block. Day 7 is a full rest day.' : 'Take 1 to 2 rest days between strength days. The other days are active rest days.'}</p>
+        <p className="small muted">{style === 'ppl' ? 'Each muscle group rests before it trains hard again, with some overlap like back and legs on back to back days. Day 7 is a full rest day.' : style === 'short' ? 'Short daily sessions, 6 days a week. Day 7 is a full rest day. If you are sore or tired, take the day off instead.' : style === 'upper-lower' ? 'Upper and lower days alternate, so each group rests before it trains hard again. Lower days run shorter than upper days, and the estimate says so.' : 'Take 1 to 2 rest days between strength days. The other days are active rest days.'}</p>
       </details>
 
       <details className="card">
         <summary>
           <strong>Reference tracks</strong>
         </summary>
-        <p className="small muted">Extra tracks to try, built from the same moves. No brand credit, just the workout.</p>
+        <p className="small muted">Extra tracks to try, built from the same moves. Optional extras, trimmed to fit your session pick when you start one, accessory and core sets first.</p>
         {classFocus && (
           <p className="small"><strong>{classFocus.line}</strong></p>
         )}
@@ -2234,11 +2656,14 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             const trackReason = lockReason(trackWorkout);
             return (
               <div key={t.id} style={{ borderTop: '1px solid #d7e3ee', padding: '8px 0' }}>
-                <p><strong>{t.name}</strong> · about {t.minutes} min</p>
+                <p><strong>{t.name}</strong> · about {estFor(trackWorkout)} min inside your {doc.sessionMinutes || 30} minute pick</p>
                 <p className="small muted">{t.blurb}</p>
-                <p className="small muted">{workoutSplitLine(t.minutes)}</p>
+                <p className="small muted">{splitLineFor(trackWorkout)}</p>
                 {t.advancedOnly && <p className="small muted">Advanced clients only. Stop if form slips.</p>}
-                <p className="small">{t.exercises.map((e2) => e2.name).join(' · ')}</p>
+                <p className="small">{resolveSessionForDoc(t.exercises, doc).map((i) => i.resolved.exercise.name).join(' · ')}</p>
+                {resolveSessionForDoc(t.exercises, doc).filter((i) => i.resolved.swappedFrom).map((i) => (
+                  <p key={i.planned.id} className="small muted">Swapped: {i.resolved.exercise.name} in for {i.resolved.swappedFrom} ({swapBecause(i.resolved)}).</p>
+                ))}
                 <button className="primary" disabled={!!trackReason} onClick={() => startWorkout(trackWorkout)}>
                   {trackReason ? 'Locked' : 'Start this track'}
                 </button>

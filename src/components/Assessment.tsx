@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Ctx } from '../App';
-import { ASSESSMENT_EXAMPLES, ASSESSMENT_QUESTIONS, CES_TEMPLATES, CONTRAINDICATIONS, DEFAULT_EQUIPMENT, EQUIPMENT_NOTES, EQUIPMENT_OPTIONS, FOCUS_AREAS, recommendPhase } from '../lib/data';
-import { bestBalanceSec, lastLoggedLabel, loggedToday, hasApprovedRetest, pendingRetests, retestStatus, retestNextPhase, assessmentStatus, phaseForDoc, severeImbalanceForDoc, correctivePlanForDoc, correctiveBlockActive, CORRECTIVE_BLOCK_LINE } from '../lib/store';
+import { ASSESSMENT_EXAMPLES, ASSESSMENT_QUESTIONS, CES_TEMPLATES, CONTRAINDICATIONS, contraindicationRulesFor, DEFAULT_EQUIPMENT, EQUIPMENT_NOTES, EQUIPMENT_OPTIONS, FOCUS_AREAS, recommendPhase } from '../lib/data';
+import { bestBalanceSec, currentWeekForDoc, lastLoggedLabel, loggedToday, hasApprovedRetest, pendingRetests, retestStatus, retestNextPhase, assessmentStatus, phaseForDoc, severeImbalanceForDoc, correctivePlanForDoc, correctiveBlockActive, CORRECTIVE_BLOCK_LINE } from '../lib/store';
 import { RETEST_WEEKS, weekLabel } from '../lib/yearPlan';
 import { nextRetestDueWeek } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
@@ -9,6 +9,33 @@ import type { AssessmentResult, FindingId, FormRating } from '../lib/types';
 import ExampleVideo from './ExampleVideo';
 
 const FINDING_LABELS: { id: FindingId; label: string }[] = CES_TEMPLATES.map((t) => ({ id: t.id, label: t.plainName }));
+
+export interface ContraRule { flag: string; appliesTo?: string; action: string }
+
+// Contraindication action copy for the flags on a profile, from
+// contraindicationRulesFor in lib/data. The table is the fallback
+// for a flag the rules do not categorize.
+function contraRulesFor(flags: string[]): ContraRule[] {
+  const actions = contraindicationRulesFor(flags).actions;
+  if (actions.length > 0) return actions;
+  const alias: Record<string, string> = { 'Heart condition': 'Coronary or heart condition' };
+  const wanted = flags.map((f) => alias[f] || f);
+  return CONTRAINDICATIONS.filter((c) => wanted.includes(c.flag));
+}
+
+function ContraList({ flags }: { flags: string[] }) {
+  const rules = contraRulesFor(flags);
+  if (rules.length === 0) return null;
+  return (
+    <div>
+      {rules.map((r) => (
+        <p key={r.flag} className="small" style={{ margin: '6px 0' }}>
+          <strong>{r.flag}:</strong> {r.action}
+        </p>
+      ))}
+    </div>
+  );
+}
 
 // Step 2 answers (Dec 18, 2026 audit item 8): these used to print as
 // bullets with nowhere to type, so Derek never got the answers. They now
@@ -131,6 +158,11 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
   const [answers, setAnswers] = useState<AssessmentAnswers>({ ...EMPTY_ANSWERS, ...(draft?.answers || {}), parq: {} });
   const [retestWeek, setRetestWeek] = useState(4);
   const [retestClean, setRetestClean] = useState(false);
+  // Re-screen: start from the patterns currently on file, unpick the
+  // ones that look resolved, pick any new ones. Derek reviews the
+  // list before any corrective work clears.
+  const [retestFindings, setRetestFindings] = useState<FindingId[]>(() => [...(doc.assessment?.findings || [])]);
+  const [retestOverrideNote, setRetestOverrideNote] = useState('');
   const [retestBalL, setRetestBalL] = useState('');
   const [retestBalR, setRetestBalR] = useState('');
   const [retestMsg, setRetestMsg] = useState('');
@@ -181,7 +213,6 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
   const result = doc.assessment;
 
   function finish() {
-    const rec = recommendPhase(findings.length, experience, years, { squatForm: squat, hingeForm: hinge, benchForm: bench });
     // Match each picked flag to its contraindication by exact name, with
     // one alias (Heart condition is the Coronary entry). The old fuzzy
     // match could pair a flag with the wrong entry.
@@ -189,6 +220,17 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
     const contra = CONTRAINDICATIONS.filter((c) =>
       flags.some((f) => c.flag === f || c.flag === alias[f]),
     ).map((c) => c.flag);
+    // Placement reads balance, age, and health load too, not just the
+    // screen. Blank balance means not measured, so it passes as
+    // undefined and never counts as a zero hold. Age is optional.
+    const measuredBalance = [Number(balL), Number(balR)].filter((n) => Number.isFinite(n) && n > 0);
+    const ageNum = Number(age);
+    const rec = recommendPhase(findings.length, experience, years, { squatForm: squat, hingeForm: hinge, benchForm: bench }, {
+      balanceMinSec: measuredBalance.length > 0 ? Math.min(...measuredBalance) : undefined,
+      age: Number.isFinite(ageNum) && ageNum > 0 ? ageNum : undefined,
+      healthFlagCount: new Set([...flags, ...parqYes]).size,
+      contraindicationCount: contra.length,
+    });
     const firstTime = !doc.assessmentDone;
     const savedAnswers: AssessmentAnswers = { ...answers, parq: parqAnswers };
     update((d) => {
@@ -206,6 +248,13 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
         reason: rec.reason,
         answers: savedAnswers,
       };
+      // Age and measured flags ride with the assessment so Coach and
+      // the server see the same placement inputs. Blank balance is
+      // not measured, never a zero hold.
+      const extra = assessment as unknown as Record<string, unknown>;
+      extra.age = Number.isFinite(ageNum) && ageNum > 0 ? ageNum : null;
+      extra.balanceLeftMeasured = Number(balL) > 0;
+      extra.balanceRightMeasured = Number(balR) > 0;
       d.assessment = assessment;
       // The goal answer also lands in the existing mainGoal field Derek
       // already sees in Coach. Blank keeps the goal picked earlier.
@@ -214,13 +263,16 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
       // The first assessment is provisional until Derek reviews it in
       // Coach. A retake re-submits it for review too.
       d.assessmentStatus = 'pending';
+      d.assessmentSubmittedAt = new Date().toISOString();
       // Health-screen answers are health flags too: a yes to any of them
       // is saved on the profile so Derek sees it, not thrown away. The
       // full Yes and No set rides along in assessment.answers.parq.
       d.healthFlags = [...new Set([...flags, ...parqYes])];
       d.equipment = equipment.length > 0 ? equipment : [...DEFAULT_EQUIPMENT];
       d.contraindications = contra;
-      d.balanceBaseline = { left: Number(balL) || 0, right: Number(balR) || 0 };
+      d.balanceBaseline = Number(balL) > 0 || Number(balR) > 0
+        ? { left: Number(balL) || 0, right: Number(balR) || 0 }
+        : null;
       // Clearance only counts when a yes answer needed it. Changing
       // every yes back to no must not leave a stale "doctor cleared".
       d.doctorCleared = needsClearance && doctorCleared === true;
@@ -237,6 +289,17 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
       // 60 XP is for the first assessment only. Retaking it to update
       // answers does not earn again.
       if (firstTime) d.xp += 60;
+      // A retake is a new screen: a corrective override or a HIIT
+      // clearance from the old assessment does not carry over. Derek
+      // grants them again in Coach after he reviews the retake. The
+      // server clears them the same way on a retake submission.
+      if (!firstTime) {
+        d.correctiveOverrideApproved = false;
+        delete d.correctiveOverrideReviewedAt;
+        delete d.correctiveOverrideAt;
+        d.hiitClearedByCoach = false;
+        delete (d as unknown as Record<string, unknown>).hiitClearedReviewedAt;
+      }
     });
     clearDraft();
     setDone(true);
@@ -309,7 +372,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
           {severeImbalanceForDoc(doc).severe && (
             <p className="notice">{correctiveBlockActive(doc) ? CORRECTIVE_BLOCK_LINE : 'Your assessment flagged enough movement patterns that Derek may keep you in a corrective-first block: fix the imbalance first, then move forward. He decides when he reviews it, and a retest that improves opens strength training.'}</p>
           )}
-          <p>Balance baseline: {(result.balanceLeftSec || 0) > 0 || (result.balanceRightSec || 0) > 0 ? `${result.balanceLeftSec}s left, ${result.balanceRightSec}s right.` : 'not set yet.'} A baseline is your starting number, so you can see change later. This is a general balance check, not a formal test.</p>
+          <p>Balance baseline: {(result.balanceLeftSec || 0) > 0 ? `${result.balanceLeftSec}s left` : 'left not measured'}, {(result.balanceRightSec || 0) > 0 ? `${result.balanceRightSec}s right` : 'right not measured'}. A baseline is your starting number, so you can see change later. Blank meant not measured, not a zero hold, and it does not count against you. This is a general balance check, not a formal test.</p>
           <p>Your equipment: Workouts swap out moves you cannot do with this gear.</p>
           <div className="equip-list">
             {(doc.equipment && doc.equipment.length > 0 ? doc.equipment : DEFAULT_EQUIPMENT).map((e) => (
@@ -338,7 +401,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
           <h3>Retests every 4 weeks</h3>
           <details>
             <summary>About retests {(nextRetestDueWeek(doc) !== null || pendingRetests(doc).length > 0) && <AttentionBadge />}</summary>
-            <p className="small muted">A retest is a short check, not the full assessment. Do one every 4 weeks, at the week shown on the buttons below. There is a review retest too, then you keep going with a new goal. You may not be able to see your own imbalance, so Derek reviews your movement screen before your phase moves. A retest Derek approves as clean moves you to the next phase and moves your corrective steps one step forward. Every fourth retest week is also a deload week. A deload is a lighter week on purpose, with lighter loads, so your body can recover. The next stretch only opens after that retest is approved.</p>
+            <p className="small muted">A retest is a short check, not the full assessment. Do one every 4 weeks, at the week shown on the buttons below. There is a review retest too, then you keep going with a new goal. You may not be able to see your own imbalance, so Derek reviews your movement screen before your phase moves. A retest Derek approves as clean moves you to the next phase. Corrective work for a pattern clears only when a retest Derek approves shows that pattern is gone. Patterns you still pick stay in your warm-up and move one step forward. Every fourth retest week is also a deload week. A deload is a lighter week on purpose, with lighter loads, so your body can recover. The next stretch only opens after that retest is approved.</p>
           </details>
           {pendingRetests(doc).length > 0 && (
             <p className="notice">Waiting for Derek to review: {pendingRetests(doc).map((r) => weekLabel(Number((r as { week?: number }).week || 0))).join(', ')}. Your phase does not move until he approves it.</p>
@@ -358,14 +421,46 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
               <button key={w} type="button" aria-pressed={retestWeek === w} onClick={() => setRetestWeek(w)} style={retestWeek === w ? { background: '#124571', color: '#fff' } : {}}>{retestWeek === w ? '✓ ' : ''}{weekLabel(w)}</button>
             ))}
           </div>
+          {(() => {
+            const cur = currentWeekForDoc(doc);
+            const early = retestWeek > cur;
+            return (
+              <div>
+                <p className="small muted">You are in Week {cur}. A retest opens when you reach its week, so the {weekLabel(retestWeek)} retest {early ? `opens in Week ${retestWeek}` : 'is open now'}. Retesting early does not move your phase sooner, Derek still reviews every retest.</p>
+                {early && (
+                  <div>
+                    <label htmlFor="retest-override-note">Derek told me to retest early (write what he said)</label>
+                    <input id="retest-override-note" value={retestOverrideNote} onChange={(e) => setRetestOverrideNote(e.target.value)} placeholder="Only if Derek asked for an early retest. He sees this note when he reviews it." />
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+          <label>Movement patterns you still notice (re-screen)</label>
+          <p className="small muted">This starts with the patterns from your last screen. Unpick any that look resolved, pick any new ones you notice. Corrective work for a pattern clears only when Derek approves a retest that no longer flags it. If you are not sure, leave it picked and Derek will check.</p>
+          <div className="row">
+            {FINDING_LABELS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                aria-pressed={retestFindings.includes(f.id)}
+                onClick={() => setRetestFindings((prev) => (prev.includes(f.id) ? prev.filter((x) => x !== f.id) : [...prev, f.id]))}
+                style={retestFindings.includes(f.id) ? { background: '#124571', color: '#fff' } : {}}
+              >
+                {retestFindings.includes(f.id) ? '✓ ' : ''}{f.label}
+              </button>
+            ))}
+          </div>
+          <p className="small muted">{retestFindings.length === 0 ? 'No patterns picked. That is a clean re-screen, and Derek still reviews it before correctives clear.' : `${retestFindings.length} pattern${retestFindings.length === 1 ? '' : 's'} still picked. Those stay in your corrective warm-up after Derek reviews this retest.`}</p>
           <label>Balance now (seconds each side, general check)</label>
+          <p className="small muted">Leave a side blank if you did not measure it. Blank means not measured, not zero seconds, and it does not count against you or trigger a lock on its own.</p>
           <div className="grid2">
             <input inputMode="numeric" value={retestBalL} onChange={(e) => setRetestBalL(e.target.value)} placeholder={(result.balanceLeftSec || 0) > 0 || (result.balanceRightSec || 0) > 0 ? `Left (was ${result.balanceLeftSec}s)` : 'Left (no baseline yet)'} />
             <input inputMode="numeric" value={retestBalR} onChange={(e) => setRetestBalR(e.target.value)} placeholder={(result.balanceLeftSec || 0) > 0 || (result.balanceRightSec || 0) > 0 ? `Right (was ${result.balanceRightSec}s)` : 'Right (no baseline yet)'} />
           </div>
           <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontWeight: 400 }}>
-            <input type="checkbox" checked={retestClean} onChange={(e) => setRetestClean(e.target.checked)} style={{ width: 'auto', minHeight: 0, marginTop: 4 }} />
-            I think my movement looks clean this time.
+            <input type="checkbox" checked={retestClean && retestFindings.length === 0} disabled={retestFindings.length > 0} onChange={(e) => setRetestClean(e.target.checked)} style={{ width: 'auto', minHeight: 0, marginTop: 4 }} />
+            I think my movement looks clean this time.{retestFindings.length > 0 ? ' (Unpick every pattern above first, clean means none flagged.)' : ''}
           </label>
           <p className="small muted">That is your view, not the verdict. Derek reviews every retest, because you cannot always see your own imbalance. For sharp, new, or worsening pain, see a doctor or physical therapist.</p>
           <p className="small muted">If Derek asks to see your movement, email is the way to send video: film your overhead squat and single-leg squat and email the video to activelifepersonal@gmail.com. Put your name and the week in the subject, like: Your Name – Week 4 Retest.</p>
@@ -398,21 +493,39 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
                 setRetestMsg(`Do the ${weekLabel(prevRetest)} retest first.`);
                 return;
               }
+              const curWeek = currentWeekForDoc(doc);
+              if (retestWeek > curWeek && !retestOverrideNote.trim()) {
+                setRetestMsg(`You are in Week ${curWeek}. The ${weekLabel(retestWeek)} retest opens in Week ${retestWeek}. If Derek told you to retest early, write what he said in the note above and save again. He sees that note when he reviews it.`);
+                return;
+              }
+              const cleanNow = retestClean && retestFindings.length === 0;
               const nextPhase = retestNextPhase(doc, retestWeek);
               update((d) => {
-                d.retests.push({ week: retestWeek, date: new Date().toISOString(), clean: retestClean, balanceLeftSec: Number(retestBalL) || 0, balanceRightSec: Number(retestBalR) || 0, status: 'pending' } as never);
+                d.retests.push({
+                  week: retestWeek,
+                  date: new Date().toISOString(),
+                  clean: cleanNow,
+                  findings: [...retestFindings],
+                  balanceLeftSec: Number(retestBalL) || 0,
+                  balanceRightSec: Number(retestBalR) || 0,
+                  balanceLeftMeasured: Number(retestBalL) > 0,
+                  balanceRightMeasured: Number(retestBalR) > 0,
+                  ...(retestWeek > curWeek && retestOverrideNote.trim() ? { coachOverrideNote: retestOverrideNote.trim().slice(0, 300) } : {}),
+                  status: 'pending',
+                } as never);
                 // The balance baseline does NOT move here: the retest
                 // is still pending. It only moves when Derek approves
                 // it (applyRetestReview), so unreviewed numbers never
                 // earn gear.
               });
-              setRetestMsg(`Retest saved. Derek will review your movement before your phase moves. If he approves it as clean, you move to Phase ${nextPhase} and earn +20 XP.`);
+              setRetestMsg(`Retest saved with ${retestFindings.length} pattern${retestFindings.length === 1 ? '' : 's'} still flagged. Derek will review your movement before your phase moves or any corrective work clears. If he approves it as clean, you move to Phase ${nextPhase} and earn +20 XP.`);
               toast('Retest saved. Waiting for Derek to review it.');
               // Reset the form so the next retest starts unchecked too:
               // a leftover tick from this save must never carry over.
               setRetestClean(false);
               setRetestBalL('');
               setRetestBalR('');
+              setRetestOverrideNote('');
             }}
           >
             Save my retest
@@ -514,9 +627,18 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
             <p className="small muted">Derek cannot fix pain. These moves help you move better with less discomfort. For sharp, new, worsening, or non-improving pain, see a doctor or physical therapist.</p>
           </details>
         ))}
-        {doc.contraindications.length > 0 && (
+        {(doc.contraindications.length > 0 || (doc.healthFlags || []).length > 0) && (
           <div className="notice">
-            <strong>Notes for your plan:</strong> {doc.contraindications.join(', ')}. Derek will adjust your plan for these himself when he reviews your assessment. They do not change your workouts on their own.
+            <p style={{ margin: '2px 0' }}><strong>Notes for your plan.</strong> The app swaps out or changes moves that clash with these notes, and Derek reviews them when he reviews your assessment. Tell Derek if anything changes.</p>
+            <ContraList flags={doc.contraindications} />
+            {(() => {
+              const covered = new Set(contraRulesFor(doc.contraindications).map((r) => r.flag));
+              const alias: Record<string, string> = { 'Heart condition': 'Coronary or heart condition' };
+              const other = (doc.healthFlags || []).filter((f) => !covered.has(alias[f] || f));
+              return other.length > 0 ? (
+                <p className="small" style={{ margin: '6px 0' }}>Also on file for Derek to review: {other.join(', ')}. Skip any move that hurts, and tell Derek in a check-in.</p>
+              ) : null;
+            })()}
           </div>
         )}
       </div>
@@ -571,6 +693,12 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
               </button>
             ))}
           </div>
+          {flags.length > 0 && (
+            <div className="notice" style={{ marginTop: 14 }}>
+              <p style={{ margin: '2px 0' }}><strong>What these flags change:</strong> the app swaps out or changes moves that clash with these notes, and Derek reviews them when he reviews your assessment.</p>
+              <ContraList flags={flags} />
+            </div>
+          )}
           {needsClearance && (
             <div className="notice" style={{ marginTop: 14 }} role="alert">
               <p><strong>You answered yes to {parqYes.length} health question{parqYes.length === 1 ? '' : 's'}.</strong> Talk to your doctor before the movement part, and only carry on once your doctor clears you to start training. Derek cannot clear you himself, and he cannot fix, treat, or diagnose pain or a health condition.</p>
@@ -630,6 +758,9 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
           <textarea id="a-goal" rows={2} value={answers.mainGoal12Weeks} onChange={(e) => setAnswer('mainGoal12Weeks', e.target.value)} placeholder="In your own words, for example: get stronger and keep up with my grandkids." />
           <label htmlFor="a-history">What is your health and training history?</label>
           <textarea id="a-history" rows={3} value={answers.healthAndTrainingHistory} onChange={(e) => setAnswer('healthAndTrainingHistory', e.target.value)} placeholder="Anything Derek should know about your health and what training you have done over the years." />
+          <label htmlFor="a-age-main">Age (optional)</label>
+          <p className="small muted">Age helps Derek place you safely. Leave it blank if you prefer not to say, placement still works from your screen, balance, and health flags.</p>
+          <input id="a-age-main" inputMode="numeric" value={age} onChange={(e) => setAge(e.target.value)} placeholder="e.g. 45" style={{ maxWidth: 160 }} />
           <label>Training experience</label>
           <select value={experience} onChange={(e) => setExperience(e.target.value as never)}>
             <option value="new">New to training</option>
@@ -700,10 +831,6 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
                   <option value="female">Female</option>
                   <option value="male">Male</option>
                 </select>
-              </div>
-              <div>
-                <label htmlFor="a-age">Age</label>
-                <input id="a-age" inputMode="numeric" value={age} onChange={(e) => setAge(e.target.value)} placeholder="e.g. 45" />
               </div>
               <div>
                 <label htmlFor="a-height">Height (inches)</label>
@@ -783,7 +910,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
             </div>
           </div>
           <h3 style={{ marginTop: 16 }}>Balance baseline (general check)</h3>
-          <p className="small muted">A baseline is your starting number, so you can see change later. Stand near something stable. Hold one leg up as long as you can. Stop if you feel unsteady.</p>
+          <p className="small muted">A baseline is your starting number, so you can see change later. Stand near something stable. Hold one leg up as long as you can. Stop if you feel unsteady. Leave a side blank if you did not measure it. Blank means not measured, not zero seconds, and it does not count against you or lock your workouts on its own.</p>
           <div className="grid2">
             <div>
               <label htmlFor="a-bal-l">Left leg (seconds)</label>

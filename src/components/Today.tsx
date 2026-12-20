@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import type { Ctx } from '../App';
 import * as api from '../lib/api';
-import { PHASES, WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, WEEK13, CLASS_GOOD_FOR, GOAL_TYPES, splitForDays, foodQuestForDate, DELOAD_LINE, JARGON_GLOSSES } from '../lib/data';
-import type { TrainingStyle } from '../lib/data';
+import * as dataLib from '../lib/data';
+import * as storeLib from '../lib/store';
+import { PHASES, WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, WEEK13, CLASS_GOOD_FOR, GOAL_TYPES, planForPick, resolveSessionExercises, applyClassFocusToSession, applyWeekStepToSession, fitExercisesToMinutes, weekStepFor, foodQuestForDate, DELOAD_LINE, JARGON_GLOSSES, CONTRAINDICATIONS } from '../lib/data';
 import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, isTodayLocal, todayDayKey, yesterdayDayKey, awardBadges, streakDaysForDoc, checkinStreakDays, awardStreakBonuses, messageXpEarnedToday, STREAK_BONUSES, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, hasFullAccess, volumeTierForDoc, recoveryPartsLine, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked, monthlyChallengeForDoc, weekLabelForDoc, isDeloadForDoc, truePrCount, correctiveBlockActive, CORRECTIVE_BLOCK_LINE, correctivePlanForDoc } from '../lib/store';
 import { stretchForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
 import type { AssessmentVideo } from '../lib/store';
@@ -12,6 +13,18 @@ import { retestDue, unreadCount, mainGoalType } from '../lib/badges';
 import GuardianEmote, { EMOTES } from './GuardianEmote';
 import Faq from './Faq';
 import { autoMood } from '../lib/mood';
+
+
+// Must-fix slice (Dec 19, 2026 audit items 1, 3, 8, 10): new
+// data/store interfaces read defensively through the namespaces, so
+// this file typechecks before those slices land and uses them when
+// they do. Same parsing as Workouts.tsx.
+const dataAny = dataLib as unknown as Record<string, unknown>;
+const storeAny = storeLib as unknown as Record<string, unknown>;
+function callAny(fn: unknown, ...args: unknown[]): unknown {
+  if (typeof fn !== 'function') return undefined;
+  try { return (fn as (...a: unknown[]) => unknown)(...args); } catch { return undefined; }
+}
 
 export default function Today({ ctx }: { ctx: Ctx }) {
   const { doc, update, go, toast } = ctx;
@@ -50,38 +63,18 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   // logged later must not rewind the next-workout rotation.
   const lastWorkoutId = latestWorkout(doc) ? String(latestWorkout(doc)!.workoutId || '') : '';
   const lastIdx = phaseWorkouts.findIndex((w) => w.id === lastWorkoutId);
+  const plan = planForPick(doc.trainingDays || 3, phase, doc.trainingStyle || 'full-body', (doc.sessionMinutes || 30) as 30 | 45 | 60);
   const nextWorkout =
     doc.workouts.length === 0
       ? WORKOUTS.find((w) => w.id === 'day1-first')
-      : (doc.trainingDays || 3) >= 4
-        ? (() => {
-          // At 4 to 6 days the next workout is the next day in the
-          // client's own split (Push, Pull, Legs, Upper / Lower, or the
-          // next short session), not a mix of full-body and split days.
-          // Short has no blocks at Phase 4 and 5, so a saved Short
-          // pick reads as Push / Pull / Legs there.
-          const style: TrainingStyle = doc.trainingStyle || 'ppl';
-          const effStyle: TrainingStyle = style === 'short' && phase >= 4 ? 'ppl' : style;
-          const split = splitForDays(doc.trainingDays || 3, phase, effStyle, doc.sessionMinutes || 30);
-          // A custom workout counts too: its biggest group picks up the
-          // rotation, so a custom legs day is followed by push, not legs.
-          const idx = lastSplitIndex(doc, split.days, effStyle);
-          const next = split.days[(idx + 1) % split.days.length];
+      : (() => {
+          const idx = lastSplitIndex(doc, plan.split.days, plan.style);
+          const next = plan.split.days[(idx + 1) % plan.split.days.length];
           return WORKOUTS.find((w) => w.id === next.workoutId)
             || (next.workoutId === 'core-balance-mobility' ? CORE_BALANCE_WORKOUT : undefined)
             || (next.workoutId === 'core-balance-mobility-light' ? CORE_BALANCE_LIGHT_WORKOUT : undefined)
             || phaseWorkouts[(lastIdx + 1) % Math.max(1, phaseWorkouts.length)];
-        })()
-        : (doc.sessionMinutes === 45 || doc.sessionMinutes === 60)
-          // Long sessions alternate A and B. Phase 4 and 5 run the
-          // 60-minute A/B pair for a 45-minute pick.
-          ? (() => {
-            const split = splitForDays(doc.trainingDays || 3, phase, 'full-body', doc.sessionMinutes || 30);
-            const idx = lastSplitIndex(doc, split.days, 'full-body');
-            const next = split.days[(idx + 1) % split.days.length];
-            return WORKOUTS.find((w) => w.id === next.workoutId) || phaseWorkouts[(lastIdx + 1) % Math.max(1, phaseWorkouts.length)];
-          })()
-          : phaseWorkouts[(lastIdx + 1) % Math.max(1, phaseWorkouts.length)] || WORKOUTS.find((w) => w.phase === phase);
+        })();
   const unfinished = doc.sessions;
   const week12Done = hasApprovedRetest(doc, 12);
   // Where you are in this stretch, and results so far, not
@@ -105,7 +98,6 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   const firstWeekCheckinDone = (doc.checkins || []).length > 0;
   const firstWeekBalanceDone = (doc.balanceTests || []).length > 0 || ((doc.balanceBaseline?.left || 0) > 0 || (doc.balanceBaseline?.right || 0) > 0);
   const firstWeekDoneCount = [firstWeekWorkoutDone, firstWeekCheckinDone, firstWeekBalanceDone].filter(Boolean).length;
-  const strengthDaysThisWeek = doc.trainingDays || 3;
   // Local days, not UTC: a check-in logged late evening Pacific is
   // today, and yesterday is yesterday, on the device clock.
   const todayStr = todayDayKey();
@@ -121,6 +113,79 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   // Check-in adaptive volume: today's workout follows the last
   // check-in (today, or yesterday). See volumeTierForDoc in store.ts.
   const vol = volumeTierForDoc(doc);
+  const painFlag = (() => {
+    const r = callAny(storeAny.painFlagForDoc, doc);
+    if (r && typeof r === 'object') {
+      const o = r as Record<string, unknown>;
+      if (o.active) { const baseLine = typeof o.line === 'string' && o.line ? o.line : 'You noted pain. Sharp, new, or worsening pain: stop and see a doctor or physical therapist, and tell Derek.'; return { active: true, line: /quest/i.test(baseLine) ? baseLine : `${baseLine} No quest, cardio, or corrective work today either.` }; }
+      if (o.active === false && vol.tier !== 'pain') return { active: false, line: '' };
+    }
+    return vol.tier === 'pain'
+      ? { active: true, line: 'You noted sharp, new, or worsening pain. Stop and see a doctor or physical therapist, and tell Derek. No workout, quest, cardio, or corrective work today.' }
+      : { active: false, line: '' };
+  })();
+  const estFor = (w: { minutes: number; phase?: number; exercises?: Parameters<typeof resolveSessionExercises>[0] } | undefined | null): number => {
+    if (!w) return 0;
+    const cap = doc.sessionMinutes || 30;
+    let corr = 0;
+    try { corr = correctivePlanForDoc(doc, cap).inWorkoutMinutes || 0; } catch { corr = 0; }
+    let exercises = w.exercises
+      ? resolveSessionExercises(w.exercises, doc.equipment, [...(doc.dislikedExercises || []), ...(doc.hurtExercises || [])])
+          .filter((i) => !i.resolved.unavailable)
+          .map((i) => i.resolved.exercise)
+      : [];
+    const wPhase = w.phase || phase;
+    exercises = applyClassFocusToSession(exercises, doc.guardian?.classId, wPhase, cap, corr);
+    const { weekInStretch } = stretchForWeek(currentWeekForDoc(doc));
+    exercises = applyWeekStepToSession(exercises, wPhase, weekStepFor(weekInStretch).setsDelta, cap, corr);
+    exercises = fitExercisesToMinutes(exercises, wPhase, cap, corr);
+    const r = callAny(dataAny.estimatedWorkoutMinutes, { ...w, exercises }, { correctiveMinutes: corr, sessionMinutes: cap });
+    if (typeof r === 'number' && r > 0) return Math.round(r);
+    return Math.min(cap, Math.round(w.minutes));
+  };
+  const zone2Line = (() => {
+    const r = callAny(storeAny.zone2TargetForDoc, doc);
+    if (typeof r === 'string' && r) return r;
+    if (r && typeof r === 'object') {
+      const o = r as Record<string, unknown>;
+      if (typeof o.line === 'string' && o.line) return o.line;
+      const lo = Number(o.min ?? o.low ?? o.minutes ?? 0);
+      if (lo > 0) return `Zone 2 target: about ${lo} minutes a week, easy enough to talk in full sentences.`;
+    }
+    return 'Cardio target: build toward 150 to 300 minutes a week, easy enough to talk in full sentences.';
+  })();
+  const contraLines = (() => {
+    const flags = [...(doc.healthFlags || []), ...(doc.contraindications || [])];
+    if (!flags.length) return [] as string[];
+    const rules = callAny(dataAny.contraindicationRulesFor, flags);
+    const out: string[] = [];
+    if (rules && typeof rules === 'object') {
+      const o = rules as Record<string, unknown>;
+      for (const key of ['actions', 'actionLines', 'lines', 'reasons', 'notes', 'summary']) {
+        const v = o[key];
+        if (Array.isArray(v)) for (const x of v) { if (typeof x === 'string' && x) out.push(x); else if (x && typeof x === 'object' && typeof (x as Record<string, unknown>).action === 'string') out.push(String((x as Record<string, unknown>).action)); }
+        else if (typeof v === 'string' && v) out.push(v);
+      }
+      if (o.noFoamRoll) out.push('No foam rolling for your health flags. Your corrective work shows the no-roller version.');
+      if (o.noSupine || o.avoidSupine) out.push('No lying on your back or stomach. Standing or seated versions are swapped in.');
+      if (o.noTwist || o.noLoadedTwist || o.avoidTwist || o.avoidLoadedTwist) out.push('No twisting under load. A steadier core move is swapped in.');
+      if (o.noProne) out.push('No lying face down. Standing or seated versions are swapped in.');
+      if (o.noHighImpact) out.push('No high impact moves like jumps or swings. Lower impact versions are swapped in.');
+      if (o.noFloorTransfer) out.push('No getting down to the floor and back up as part of a move. Seated or standing versions with chair support are shown instead.');
+    }
+    if (!out.length) {
+      const lower = flags.map((x) => x.toLowerCase());
+      for (const c of CONTRAINDICATIONS) {
+        if (lower.some((x) => x.includes(c.flag.toLowerCase()) || c.flag.toLowerCase().includes(x))) out.push(c.action);
+      }
+    }
+    return [...new Set(out)];
+  })();
+  const restCopy = (doc.trainingDays || 3) >= 4 && doc.trainingStyle && doc.trainingStyle !== 'full-body'
+    ? 'Each muscle group rests before it trains hard again, with some overlap on back to back days.'
+    : (doc.trainingDays || 3) >= 4
+      ? 'Full-body at 4 or 5 days trains the same muscles on back to back days, so it cannot fit 1 to 2 rest days between every strength day. Train shows the spacing warning and the rest gate.'
+      : 'Take 1 to 2 rest days between strength days.';
   const rec = recoveryScore(
     lastCheckin?.sleepHours ?? lastSleep?.hours ?? 7,
     lastCheckin?.soreness ?? 3,
@@ -323,9 +388,10 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                 </ul>
               </div>
             )}
-            {assessmentApproved(doc) && !doc.workouts.length && <p>Your next step: do Day 1. It takes about 10 to 15 minutes.</p>}
-            {assessmentApproved(doc) && doc.workouts.length > 0 && <p>Your next step: your Phase {phase} workout. {phaseInfo?.name}. Take 1 to 2 rest days between strength days.</p>}
+            {assessmentApproved(doc) && !doc.workouts.length && <p>Your next step: do Day 1. Plan on about {estFor(nextWorkout) || 15} minutes, warm-up and cool-down counted.</p>}
+            {assessmentApproved(doc) && doc.workouts.length > 0 && <p>Your next step: your Phase {phase} workout{nextWorkout ? `, ${nextWorkout.title}, about ${estFor(nextWorkout)} minutes` : ''}. {phaseInfo?.name}. {restCopy}</p>}
             {assessmentApproved(doc) && vol.tier !== 'none' && <p className="small"><strong>{vol.line}</strong></p>}
+            {painFlag.active && <p className="notice">{painFlag.line}</p>}
             {yearWeek === 1 && (
               <p className="small">First week: {firstWeekDoneCount} of 3. {firstWeekWorkoutDone ? '✓' : '○'} 1 short workout · {firstWeekCheckinDone ? '✓' : '○'} 1 check-in · {firstWeekBalanceDone ? '✓' : '○'} 1 balance hold.{firstWeekDoneCount === 3 ? ' First week done. Nice start.' : ''}</p>
             )}
@@ -380,8 +446,8 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           {isDeloadForDoc(doc) && <p className="small"><strong>{DELOAD_LINE}</strong></p>}
           <p className="small muted">Results so far: {truePrCount(doc)} personal record{truePrCount(doc) === 1 ? '' : 's'} · {yearCardioTotal.toLocaleString()} cardio minutes · Streak {yearStreak} {yearStreak === 1 ? 'day' : 'days'}{yearWaistChange !== null ? ` · Waist ${yearWaistChange > 0 ? '+' : ''}${yearWaistChange} in since your first measurement` : ''} · {doc.badges.length} {doc.badges.length === 1 ? 'badge' : 'badges'}</p>
           <p className="small">This month's challenge: {yearChallenge.challenge.detail} {yearChallenge.line}</p>
-          <p className="small">This week: {strengthDaysThisWeek} strength {strengthDaysThisWeek === 1 ? 'day' : 'days'}, about {doc.sessionMinutes || 30} minutes a session, plus walks and a daily check-in. Shorter sessions need more days: 15 minutes is 5 or 6 days a week, 30 minutes is 3 days a week, and 45 or more minutes is {phase >= 3 ? '3' : '2'} days a week.</p>
-          <p className="small muted">Cardio target: 150 to 300 minutes this week. Weigh in once, same day each week. Take 1 to 2 rest days between strength days.</p>
+          <p className="small">This week: {plan.days} strength days, {doc.sessionMinutes || 30} minute sessions{nextWorkout ? `, next session about ${estFor(nextWorkout)} minutes with warm-up, cool-down, and corrective work counted` : ''}, plus walks and a daily check-in. {plan.line}</p>
+          <p className="small muted">{zone2Line} Weigh in once, same day each week. {restCopy}</p>
           <div className="row"><button onClick={() => go('journey', undefined, 'road-ahead')}>See the road ahead</button><button onClick={() => go('progress')}>See my results</button></div>
         </details>
       )}
@@ -531,6 +597,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           {balanceAttention && <AttentionBadge />}
         </summary>
         <p className="small muted">Stand on one leg for 2 minutes, switching sides. Hold a chair or wall if you need it. Once a day.</p>
+        {painFlag.active && <p className="notice">{painFlag.line}</p>}
         {(() => {
           // Local day, not UTC: a quest done late evening Pacific is
           // done today, not tomorrow.
@@ -539,9 +606,9 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           return (
             <button
               className="primary"
-              disabled={questBusy}
+              disabled={questBusy || painFlag.active}
               onClick={() => {
-                if (questBusy) return;
+                if (questBusy || painFlag.active) return;
                 setQuestBusy(true);
                 window.setTimeout(() => setQuestBusy(false), 700);
                 // First daily quest of the day adds +1 mana, one attack
@@ -556,7 +623,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                 toast(firstQuestToday && doc.mana < 10 ? 'Balance quest done. +15 XP, +1 mana.' : 'Balance quest done. +15 XP.');
               }}
             >
-              {questBusy ? 'Saving…' : 'I did my 2-minute balance quest'}
+              {painFlag.active ? 'Balance quest blocked by pain' : questBusy ? 'Saving…' : 'I did my 2-minute balance quest'}
             </button>
           );
         })()}
@@ -568,6 +635,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           {stretchAttention && <AttentionBadge />}
         </summary>
         <p className="small muted">Five minutes of easy stretching, from your corrective work or any stretch you know. Once a day, +1 attack in boss fights. {dailyUnlocked(doc, 'stretch') ? '' : `Unlocks at Level ${DAILY_UNLOCK_LEVELS.stretch}.`}</p>
+        {painFlag.active && <p className="notice">{painFlag.line}</p>}
         {(() => {
           const done = doc.quests.some((q) => q.kind === 'stretch-quest' && isTodayLocal(q.date));
           if (done) return <p className="small ok">Done today. Stretch logged.</p>;
@@ -581,9 +649,9 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           return (
             <button
               className="primary"
-              disabled={questBusy}
+              disabled={questBusy || painFlag.active}
               onClick={() => {
-                if (questBusy) return;
+                if (questBusy || painFlag.active) return;
                 setQuestBusy(true);
                 window.setTimeout(() => setQuestBusy(false), 700);
                 update((d) => {
@@ -593,7 +661,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                 toast(doc.mana < 10 ? 'Stretch done. +1 mana.' : 'Stretch done.');
               }}
             >
-              {questBusy ? 'Saving…' : doc.mana < 10 ? 'I did my 5-minute stretch (+1 mana)' : 'I did my 5-minute stretch'}
+              {painFlag.active ? 'Stretch blocked by pain' : questBusy ? 'Saving…' : doc.mana < 10 ? 'I did my 5-minute stretch (+1 mana)' : 'I did my 5-minute stretch'}
             </button>
           );
         })()}
@@ -606,6 +674,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
             {!foodDoneToday && !foodSkippedToday && <AttentionBadge />}
           </summary>
           <p className="small muted">One small food step a day. No calorie counting, no tracking. Skip it any time.</p>
+          {painFlag.active && <p className="notice">{painFlag.line}</p>}
           {(() => {
             const quest = foodQuestForDate(new Date());
             const done = doc.quests.some((q) => (q as { kind?: string }).kind === 'food-quest' && isTodayLocal(q.date));
@@ -618,9 +687,9 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                 <div className="row">
                   <button
                     className="primary"
-                    disabled={questBusy}
+                    disabled={questBusy || painFlag.active}
                     onClick={() => {
-                      if (questBusy) return;
+                      if (questBusy || painFlag.active) return;
                       setQuestBusy(true);
                       window.setTimeout(() => setQuestBusy(false), 700);
                       const firstQuestToday = !loggedToday(doc.quests, 'food-quest') && !loggedToday(doc.quests, 'balance-quest');
@@ -628,7 +697,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                       toast(firstQuestToday && doc.mana < 10 ? 'Food quest done. +5 XP, +1 mana.' : 'Food quest done. +5 XP.');
                     }}
                   >
-                    {questBusy ? 'Saving…' : 'I did it (+5 XP)'}
+                    {painFlag.active ? 'Quest blocked by pain' : questBusy ? 'Saving…' : 'I did it (+5 XP)'}
                   </button>
                   <button
                     onClick={() => {
@@ -730,7 +799,15 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         </summary>
         <p>Phase {phase}: {phaseInfo?.name}{assessmentPending(doc) ? ' (provisional, until Derek approves your assessment)' : ''}. {phaseInfo?.description}</p>
         <p className="small muted">{phaseInfo?.why}</p>
-        {correctiveBlockActive(doc) ? <p className="small"><strong>{CORRECTIVE_BLOCK_LINE}</strong> Corrective day: about {correctivePlanForDoc(doc, doc.sessionMinutes || 30).fullMinutes} minutes in Train.</p> : nextWorkout && <p className="small">{assessmentPending(doc) ? 'First workout after Derek approves' : 'Next workout'}: {nextWorkout.title}, about {nextWorkout.minutes} minutes.{!hasFullAccess(doc) && nextWorkout.id !== 'day1-first' ? ' It unlocks with the trial or beta access. Train shows the Week 1 workout open now.' : ''}</p>}
+        {correctiveBlockActive(doc) ? <p className="small"><strong>{CORRECTIVE_BLOCK_LINE}</strong> Corrective day: about {correctivePlanForDoc(doc, doc.sessionMinutes || 30).fullMinutes} minutes in Train.{painFlag.active ? ` ${painFlag.line}` : ''}</p> : nextWorkout && <p className="small">{assessmentPending(doc) ? 'First workout after Derek approves' : 'Next workout'}: {nextWorkout.title}, about {estFor(nextWorkout)} minutes inside your {doc.sessionMinutes || 30} minute pick, warm-up, cool-down, and corrective work counted.{!hasFullAccess(doc) && nextWorkout.id !== 'day1-first' ? ' It unlocks with the trial or beta access. Train shows the Week 1 workout open now.' : ''}</p>}
+        {contraLines.length > 0 && (
+          <div>
+            <p className="small"><strong>Worked around your health flags:</strong></p>
+            {contraLines.map((line) => <p key={line} className="small">{line}</p>)}
+            <p className="small muted">Moves that do not fit are swapped out in Train, and the swap says why. Check with your doctor before starting.</p>
+          </div>
+        )}
+        {painFlag.active && <p className="notice">{painFlag.line}</p>}
       </details>
 
       <details className="card">
