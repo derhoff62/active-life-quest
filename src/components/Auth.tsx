@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import * as api from '../lib/api';
 import { PRICES, TRIAL_DAYS } from '../lib/data';
+import { LOGO_CIRCLE } from '../lib/logo';
 
 export default function Auth({ onAuth, largeText, onTextSize }: {
   onAuth: (a: { email: string; displayName: string }) => void;
@@ -60,7 +61,8 @@ export default function Auth({ onAuth, largeText, onTextSize }: {
 
   return (
     <div>
-      <div className="banner">
+      <div className="banner banner-signin">
+        <img className="signin-logo" src={LOGO_CIRCLE} alt="Active Life Personal Training by Derek logo" />
         <h1>Active Life Quest</h1>
         <p>Assessment first, then a plan built around you. Gamified weight loss and corrective movement for beginners.</p>
       </div>

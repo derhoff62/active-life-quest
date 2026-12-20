@@ -17,6 +17,7 @@ import TabNoticeCard from './components/TabNotice';
 import { showToast, showReward } from './lib/toast';
 import { diffRewards } from './lib/rewards';
 import Coach from './components/Coach';
+import { RUNNER_MARK } from './lib/logo';
 
 /* Six tabs, one row (Nov 25, 2026): 12 tabs in two rows was too much to
    scan, and clients could not find companions or badges. What was
@@ -605,9 +606,12 @@ export default function App() {
   if (loadError && auth) {
     return (
       <div className="app">
-        <div className="banner">
+        <div className="banner banner-with-mark">
+          <img className="banner-mark" src={RUNNER_MARK} alt="" aria-hidden="true" />
+          <div>
           <h1>Active Life Quest</h1>
           <p>Your profile could not be loaded.</p>
+          </div>
         </div>
         <div className="card">
           <p>{loadError}</p>
@@ -629,9 +633,12 @@ export default function App() {
   if (loading || !doc) {
     return (
       <div className="app">
-        <div className="banner">
+        <div className="banner banner-with-mark">
+          <img className="banner-mark" src={RUNNER_MARK} alt="" aria-hidden="true" />
+          <div>
           <h1>Active Life Quest</h1>
           <p>Loading your quest...</p>
+          </div>
         </div>
       </div>
     );
@@ -684,7 +691,9 @@ export default function App() {
     <div className={`${doc.largeText ? 'large-text' : ''}${doc.reducedMotion ? ' reduced-motion' : ''}`}>
       <div className="app">
         <ToastHost />
-        <div className="banner">
+        <div className="banner banner-with-mark">
+          <img className="banner-mark" src={RUNNER_MARK} alt="" aria-hidden="true" />
+          <div>
           <h1>Active Life Quest</h1>
           {/* Name, level, and XP live once, on the avatar card at the
               top of every tab. The banner keeps only plan status. */}
@@ -692,6 +701,7 @@ export default function App() {
           {(saveState === 'pending' || saveState === 'saving') && <p className="small">Saving...</p>}
           {saveState === 'saved' && <p className="small">Saved</p>}
           {saveState === 'error' && <p className="small">Not saved yet. See the message below.</p>}
+          </div>
         </div>
 
         {saveState === 'error' && saveError && (
