@@ -5,7 +5,7 @@ import Metrics, { metricSeries, TrendChart } from './Metrics';
 import Community from './Community';
 import { GOAL_TYPES, BADGES } from '../lib/data';
 import { stretchForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
-import { levelForXp, titleForLevel, daysInMonthSet, streakDaysForDoc, currentWeekForDoc, cardioCreditedSum, latestWorkout, assessmentPending, lastSleepLabel, weekLabelForDoc, truePrs, zone2TargetForDoc } from '../lib/store';
+import { assessmentApproved, levelForXp, titleForLevel, daysInMonthSet, streakDaysForDoc, currentWeekForDoc, cardioCreditedSum, latestWorkout, assessmentPending, lastSleepLabel, weekLabelForDoc, truePrs, zone2TargetForDoc } from '../lib/store';
 import { retestDue, weighInDue, mainGoalType } from '../lib/badges';
 import { autoMood } from '../lib/mood';
 import AttentionBadge from './AttentionBadge';
@@ -154,7 +154,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
           visible at the top of Progress even when every section is
           collapsed, same small card as on Today. */}
       <div className="card gold-frame">
-        <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={autoMood(doc)?.face} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
+        <GuardianAvatar guardian={doc.guardian} backItemAllowed={assessmentApproved(doc)} level={level} size="large" face={autoMood(doc)?.face} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
       </div>
       {/* Collapse (Derek, Nov 28, 2026): the hero summary starts
           closed, with a badge when the assessment is waiting for
@@ -299,7 +299,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
                 <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', height: '100%' }}>
                   <span className="small" style={{ fontWeight: 700, color: '#124571' }}>{w.count}</span>
                   <div style={{ width: '100%', maxWidth: 34, height: `${Math.max(4, (w.count / maxPerWeek) * 72)}px`, background: i === workoutsPerWeek.length - 1 ? '#c9a227' : '#0b5592', borderRadius: '6px 6px 0 0' }} />
-                  <span className="small muted" style={{ fontSize: '0.7rem', marginTop: 4 }}>{w.label}</span>
+                  <span className="small muted" style={{ fontSize: '0.8rem', marginTop: 4 }}>{w.label}</span>
                 </div>
               ))}
             </div>

@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { subscribeToast, type ToastItem } from '../lib/toast';
 import { bossAvatarId, type RewardPicture } from '../lib/rewards';
 import { ARMOR } from '../lib/data';
-import { GENERATED_BADGES } from '../lib/generatedBadges';
 import GuardianAvatar from './GuardianAvatar';
-import CompanionAvatar, { BossAvatar } from './CompanionAvatar';
-import { BadgeMedallion, BADGE_GROUPS } from './Badges';
-import { GearIcon } from './Armor';
+import { GearIcon } from './GearIcon';
+// Companion/boss portraits and generated badge art are hundreds of
+// KB of base64; load them only when a reward popup needs a picture,
+// not on every first load (Dec 20, 2026 perf audit).
+const CompanionAvatar = lazy(() => import('./CompanionAvatar'));
+const BossAvatar = lazy(() => import('./CompanionAvatar').then((m) => ({ default: m.BossAvatar })));
+const RewardBadgePic = lazy(() => import('./RewardBadgePic'));
+const picFallback = <span aria-hidden="true" style={{ display: 'inline-block', width: 56, height: 56, borderRadius: '50%', background: '#124571' }} />;
 
 /** Picture for one reward line (Derek, Dec 19, 2026): gear icon, badge
  * medallion, guardian avatar, companion or boss portrait, streak
@@ -23,21 +27,16 @@ function RewardPic({ picture }: { picture: RewardPicture }) {
       const piece = ARMOR.find((p) => p.id === picture.pieceId);
       return piece ? <span className="reward-pic" aria-hidden="true"><GearIcon piece={piece} size={56} /></span> : null;
     }
-    case 'badge': {
-      const img = GENERATED_BADGES[picture.badgeId];
-      const group = BADGE_GROUPS.find((g) => g.ids.includes(picture.badgeId))?.title || '';
+    case 'badge':
       return (
         <span className="reward-pic badge-pop" aria-hidden="true">
-          {img
-            ? <img src={img} alt="" width={56} height={56} style={{ borderRadius: '50%' }} />
-            : <BadgeMedallion group={group} size={56} />}
+          <Suspense fallback={picFallback}><RewardBadgePic badgeId={picture.badgeId} /></Suspense>
         </span>
       );
-    }
     case 'companion':
-      return <span className="reward-pic" aria-hidden="true"><CompanionAvatar id={picture.companionId} /></span>;
+      return <span className="reward-pic" aria-hidden="true"><Suspense fallback={picFallback}><CompanionAvatar id={picture.companionId} /></Suspense></span>;
     case 'boss':
-      return <span className="reward-pic" aria-hidden="true"><BossAvatar id={bossAvatarId(picture.bossId)} /></span>;
+      return <span className="reward-pic" aria-hidden="true"><Suspense fallback={picFallback}><BossAvatar id={bossAvatarId(picture.bossId)} /></Suspense></span>;
     case 'streak':
       return (
         <span className="reward-pic" aria-hidden="true">

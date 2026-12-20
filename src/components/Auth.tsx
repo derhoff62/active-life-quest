@@ -75,6 +75,7 @@ export default function Auth({ onAuth, largeText, onTextSize, initialEmail, init
   function switchMode(next: Mode) {
     if (busyRef.current) return;
     setMode(next);
+    setShowPassword(false);
     setConfirming(false);
     setError('');
     setInfo('');

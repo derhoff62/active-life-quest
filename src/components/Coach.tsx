@@ -137,6 +137,13 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
   const [betaLoadFailed, setBetaLoadFailed] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [confirmCesClear, setConfirmCesClear] = useState(false);
+  // Safety gates (audit slice 2): clearing a pain flag, granting or
+  // removing HIIT clearance, the corrective override, and Phase 5
+  // approval were all one tap, next to each other, on a long card.
+  // First tap only arms the button and renames it with the client;
+  // second tap does it. Keyed to the client, cleared on switch.
+  const [confirmSafety, setConfirmSafety] = useState('');
+  useEffect(() => { setConfirmSafety(''); }, [selected?.id]);
   const [confirmOpenId, setConfirmOpenId] = useState('');
   const [confirmClose, setConfirmClose] = useState(false);
   // Which client is open right now, for async completions: a save
@@ -306,8 +313,8 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
       <div className="card">
         <h2>Coach sign-in (Derek only)</h2>
         <p className="muted">Derek only. Enter your Coach PIN. It stays masked as you type.</p>
-        {firstSet && <div className="ok">PIN created. Keep it somewhere safe.</div>}
-        {error && <div className="error">{error}</div>}
+        {firstSet && <div className="ok" role="status">PIN created. Keep it somewhere safe.</div>}
+        {error && <div className="error" role="alert">{error}</div>}
         <label htmlFor="coach-pin">Coach PIN (4 to 8 digits)</label>
         <input id="coach-pin" type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} onKeyDown={(e) => { if (e.key === 'Enter') void withBusy('unlock', unlock); }} maxLength={8} placeholder="4 to 8 digits" />
         {needsBootstrap && (
@@ -463,7 +470,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
         {api.getMode() === 'server' && clientsState === 'loading' && <p className="muted">Loading clients...</p>}
         {api.getMode() === 'server' && clientsState === 'error' && (
           <div>
-            <p className="error">Clients could not be loaded. Check your connection, then try again. Nothing was changed.</p>
+            <p className="error" role="alert">Clients could not be loaded. Check your connection, then try again. Nothing was changed.</p>
             <button className="primary" onClick={() => void loadClients()}>Try loading clients again</button>
           </div>
         )}
@@ -702,7 +709,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                   <div className="row">
                     <button
                       disabled={busy === 'pain-clear' || (openReports.length === 0 && !painActive)}
-                      onClick={() => withBusy('pain-clear', async () => {
+                      onClick={() => { if (confirmSafety !== `${selected.id}:pain-clear`) { setConfirmSafety(`${selected.id}:pain-clear`); return; } setConfirmSafety(''); void withBusy('pain-clear', async () => {
                         try {
                           const now = new Date().toISOString();
                           if (api.getMode() === 'server') await coachPost('/api/coach/pain-clear', { userId: selected.id });
@@ -711,10 +718,11 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                           setSafetyMsg(`Pain flag cleared for ${selected.displayName || selected.email}. The reports stay on file.`);
                           toast('Pain flag cleared.');
                         } catch { setSafetyMsg('That could not be saved. Try again.'); }
-                      })}
+                      }); }}
                     >
-                      {busy === 'pain-clear' ? 'Saving…' : openReports.length === 0 && !painActive ? 'No pain flag to clear' : 'Clear pain flag'}
+                      {busy === 'pain-clear' ? 'Saving…' : openReports.length === 0 && !painActive ? 'No pain flag to clear' : confirmSafety === `${selected.id}:pain-clear` ? `Tap again to clear the pain flag for ${selected.displayName || selected.email}` : 'Clear pain flag'}
                     </button>
+                    {confirmSafety === `${selected.id}:pain-clear` && <button type="button" className="primary" onClick={() => setConfirmSafety('')}>Cancel, keep the flag</button>}
                   </div>
                   <h5 style={{ margin: '10px 0 2px' }}>HIIT clearance</h5>
                   <p className="small" style={{ margin: '2px 0' }}>{hiitGateLine(selected.data)}</p>
@@ -723,7 +731,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                     <button
                       className="primary"
                       disabled={busy === 'hiit-clear' || hiitCleared}
-                      onClick={() => withBusy('hiit-clear', async () => {
+                      onClick={() => { if (confirmSafety !== `${selected.id}:hiit-on`) { setConfirmSafety(`${selected.id}:hiit-on`); return; } setConfirmSafety(''); void withBusy('hiit-clear', async () => {
                         try {
                           const now = new Date().toISOString();
                           if (api.getMode() === 'server') await coachPost('/api/coach/hiit-clear', { userId: selected.id, cleared: true });
@@ -732,13 +740,13 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                           setSafetyMsg(`HIIT cleared for ${selected.displayName || selected.email}.`);
                           toast('HIIT cleared.');
                         } catch { setSafetyMsg('That could not be saved. Try again.'); }
-                      })}
+                      }); }}
                     >
-                      {busy === 'hiit-clear' ? 'Saving…' : hiitCleared ? 'Cleared for HIIT (current)' : 'Clear for HIIT'}
+                      {busy === 'hiit-clear' ? 'Saving…' : hiitCleared ? 'Cleared for HIIT (current)' : confirmSafety === `${selected.id}:hiit-on` ? `Tap again to clear ${selected.displayName || selected.email} for HIIT` : 'Clear for HIIT'}
                     </button>
                     <button
                       disabled={busy === 'hiit-clear' || !hiitCleared}
-                      onClick={() => withBusy('hiit-clear', async () => {
+                      onClick={() => { if (confirmSafety !== `${selected.id}:hiit-off`) { setConfirmSafety(`${selected.id}:hiit-off`); return; } setConfirmSafety(''); void withBusy('hiit-clear', async () => {
                         try {
                           const now = new Date().toISOString();
                           if (api.getMode() === 'server') await coachPost('/api/coach/hiit-clear', { userId: selected.id, cleared: false });
@@ -747,10 +755,11 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                           setSafetyMsg(`HIIT clearance removed for ${selected.displayName || selected.email}. HIIT locks again unless the gate opens it another way.`);
                           toast('HIIT clearance removed.');
                         } catch { setSafetyMsg('That could not be saved. Try again.'); }
-                      })}
+                      }); }}
                     >
-                      {busy === 'hiit-clear' ? 'Saving…' : 'Remove HIIT clearance'}
+                      {busy === 'hiit-clear' ? 'Saving…' : confirmSafety === `${selected.id}:hiit-off` ? `Tap again to remove HIIT clearance for ${selected.displayName || selected.email}` : 'Remove HIIT clearance'}
                     </button>
+                    {(confirmSafety === `${selected.id}:hiit-on` || confirmSafety === `${selected.id}:hiit-off`) && <button type="button" className="primary" onClick={() => setConfirmSafety('')}>Cancel</button>}
                   </div>
                   {safetyMsg && <p className={safetyMsg.includes('could not') ? 'error' : 'ok'} role={safetyMsg.includes('could not') ? 'alert' : 'status'}>{safetyMsg}</p>}
                 </div>
@@ -761,7 +770,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
           <div className="card">
             <h4 style={{ margin: '0 0 4px' }}>Change this client's check-ins</h4>
             <p className="small muted">Daily check-in is in the app, where the client completes their tasks. Live video calls are 30 minutes each, at most once a week. Pick 1, 2, 3, or 4 a month.</p>
-            <label>Check-in type</label>
+            <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>Check-in type</p>
             <div className="row">
               {([['text', 'Text check-in in the app'], ['live-call', 'Live video call']] as const).map(([v, label]) => (
                 <button
@@ -789,7 +798,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
             </div>
             {selected.data.checkinMode === 'live-call' && (
               <>
-                <label>How many video calls a month?</label>
+                <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>How many video calls a month?</p>
                 <p className="small muted">Video check-ins are 30 minutes each, at most once a week. Pick 1, 2, 3, or 4 a month.</p>
                 <div className="row">
                   {checkinFrequenciesForMode(selected.data.checkinMode).map(({ value: v, label }) => (
@@ -1225,7 +1234,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                     <button
                       className="primary"
                       disabled={busy === 'corrective-override' || !!selected.data.correctiveOverrideApproved}
-                      onClick={() => withBusy('corrective-override', async () => {
+                      onClick={() => { if (confirmSafety !== `${selected.id}:override-on`) { setConfirmSafety(`${selected.id}:override-on`); return; } setConfirmSafety(''); void withBusy('corrective-override', async () => {
                         try {
                           if (api.getMode() === 'server') await api.coachSetCorrectiveOverride(selected.id, true);
                           if (api.getMode() === 'local') update((d) => { const now = new Date().toISOString(); d.correctiveOverrideApproved = true; d.correctiveOverrideReviewedAt = now; (d as unknown as Record<string, unknown>).correctiveOverrideAt = now; });
@@ -1235,13 +1244,13 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                           setCorrectiveMsg(`Approved to move forward for ${selected.displayName || selected.email}. Strength workouts open.`);
                           toast('Corrective override approved.');
                         } catch { setCorrectiveMsg('That could not be saved. Try again.'); }
-                      })}
+                      }); }}
                     >
-                      {busy === 'corrective-override' ? 'Saving…' : 'Approve moving forward'}
+                      {busy === 'corrective-override' ? 'Saving…' : confirmSafety === `${selected.id}:override-on` ? `Tap again to approve moving forward for ${selected.displayName || selected.email}` : 'Approve moving forward'}
                     </button>
                     <button
                       disabled={busy === 'corrective-override' || !selected.data.correctiveOverrideApproved}
-                      onClick={() => withBusy('corrective-override', async () => {
+                      onClick={() => { if (confirmSafety !== `${selected.id}:override-off`) { setConfirmSafety(`${selected.id}:override-off`); return; } setConfirmSafety(''); void withBusy('corrective-override', async () => {
                         try {
                           if (api.getMode() === 'server') await api.coachSetCorrectiveOverride(selected.id, false);
                           if (api.getMode() === 'local') update((d) => { const now = new Date().toISOString(); d.correctiveOverrideApproved = false; d.correctiveOverrideReviewedAt = now; (d as unknown as Record<string, unknown>).correctiveOverrideAt = now; });
@@ -1251,10 +1260,11 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                           setCorrectiveMsg('Override removed. The corrective-first block applies again if the threshold is still met.');
                           toast('Corrective override removed.');
                         } catch { setCorrectiveMsg('That could not be saved. Try again.'); }
-                      })}
+                      }); }}
                     >
-                      {busy === 'corrective-override' ? 'Saving…' : 'Remove override'}
+                      {busy === 'corrective-override' ? 'Saving…' : confirmSafety === `${selected.id}:override-off` ? `Tap again to remove the override for ${selected.displayName || selected.email}` : 'Remove override'}
                     </button>
+                    {(confirmSafety === `${selected.id}:override-on` || confirmSafety === `${selected.id}:override-off`) && <button type="button" className="primary" onClick={() => setConfirmSafety('')}>Cancel</button>}
                   </div>
                   {correctiveMsg && <p className={correctiveMsg.includes('could not') ? 'error' : 'ok'} role={correctiveMsg.includes('could not') ? 'alert' : 'status'}>{correctiveMsg}</p>}
                 </div>
@@ -1270,7 +1280,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
               <button
                 className="primary"
                 disabled={busy === 'phase5' || !!selected.data.phase5Approved}
-                onClick={() => withBusy('phase5', async () => {
+                onClick={() => { if (confirmSafety !== `${selected.id}:phase5-on`) { setConfirmSafety(`${selected.id}:phase5-on`); return; } setConfirmSafety(''); void withBusy('phase5', async () => {
                   try {
                     if (api.getMode() === 'server') await api.coachSetPhase5(selected.id, true);
                     if (api.getMode() === 'local') update((d) => { d.phase5Approved = true; });
@@ -1280,13 +1290,13 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                     setPhase5Msg(`Phase 5 approved for ${selected.displayName || selected.email}. The client also needs a clean retest to open it.`);
                     toast('Phase 5 approved.');
                   } catch { setPhase5Msg('That could not be saved. Try again.'); }
-                })}
+                }); }}
               >
-                {busy === 'phase5' ? 'Saving…' : 'Approve Phase 5'}
+                {busy === 'phase5' ? 'Saving…' : confirmSafety === `${selected.id}:phase5-on` ? `Tap again to approve Phase 5 for ${selected.displayName || selected.email}` : 'Approve Phase 5'}
               </button>
               <button
                 disabled={busy === 'phase5' || !selected.data.phase5Approved}
-                onClick={() => withBusy('phase5', async () => {
+                onClick={() => { if (confirmSafety !== `${selected.id}:phase5-off`) { setConfirmSafety(`${selected.id}:phase5-off`); return; } setConfirmSafety(''); void withBusy('phase5', async () => {
                   try {
                     if (api.getMode() === 'server') await api.coachSetPhase5(selected.id, false);
                     if (api.getMode() === 'local') update((d) => { d.phase5Approved = false; });
@@ -1296,10 +1306,11 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                     setPhase5Msg('Phase 5 approval removed.');
                     toast('Phase 5 approval removed.');
                   } catch { setPhase5Msg('That could not be saved. Try again.'); }
-                })}
+                }); }}
               >
-                {busy === 'phase5' ? 'Saving…' : 'Remove approval'}
+                {busy === 'phase5' ? 'Saving…' : confirmSafety === `${selected.id}:phase5-off` ? `Tap again to remove Phase 5 approval for ${selected.displayName || selected.email}` : 'Remove approval'}
               </button>
+              {(confirmSafety === `${selected.id}:phase5-on` || confirmSafety === `${selected.id}:phase5-off`) && <button type="button" className="primary" onClick={() => setConfirmSafety('')}>Cancel</button>}
             </div>
             {phase5Msg && <p className={phase5Msg.includes('could not') ? 'error' : 'ok'} role={phase5Msg.includes('could not') ? 'alert' : 'status'}>{phase5Msg}</p>}
           </div>
@@ -1343,7 +1354,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                 {busy === 'calorie' ? 'Saving…' : 'Turn calculator off'}
               </button>
             </div>
-            {calorieMsg && <p className={calorieMsg.includes('could not') ? 'error' : 'ok'}>{calorieMsg}</p>}
+            {calorieMsg && <p className={calorieMsg.includes('could not') ? 'error' : 'ok'} role={calorieMsg.includes('could not') ? 'alert' : 'status'}>{calorieMsg}</p>}
           </div>
 
           <div className="card">

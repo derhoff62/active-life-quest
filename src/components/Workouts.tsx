@@ -720,6 +720,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const { weekInStretch } = stretchForWeek(currentWeekForDoc(doc));
     exercises = applyWeekStepToSession(exercises, w.phase, weekStepFor(weekInStretch).setsDelta, cap, corr);
     exercises = fitExercisesToMinutes(exercises, w.phase, cap, corr);
+    // Deload drop lives in the dose, so the list, the minutes, and
+    // the player all show the same sets. It used to drop only in
+    // the player, so every estimate overstated a deload session.
+    if (deloadWeek) exercises = exercises.map((e) => ({ ...e, sets: Math.max(1, e.sets - 1) }));
     const estFull = estimatedWorkoutMinutes({ ...w, exercises }, { correctiveMinutes: corr, sessionMinutes: cap });
     // Recovery trim last, so minutes recompute on the dose actually
     // done. Weekly projection passes recovery: false, because one
@@ -1899,7 +1903,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const steppedReps = isMainLift ? addReps(focused.exercise.reps, playerStep.repsDelta) : focused.exercise.reps;
     // Recovery trim is already in the dose (doseFor), compounds kept.
     // A deload week drops one more set on every move.
-    const ex = { ...focused.exercise, sets: playerDeload ? Math.max(1, focused.exercise.sets - 1) : focused.exercise.sets, reps: steppedReps };
+    const ex = { ...focused.exercise, reps: steppedReps };
     // Logging stays under the original exercise, even when the client
     // is doing the easier version or a just-for-today swap, so Last
     // time and PRs always read against the planned move.
@@ -1924,7 +1928,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     // first move when the workout has no main lift.
     const warmupFirst = sessionExercises.find((item) => MAIN_LIFT_IDS.includes(item.resolved.exercise.id)) || sessionExercises[0];
     const warmupFirstName = warmupFirst.resolved.exercise.name;
-    const activeCorrectivePlan = correctivePlanForDoc(doc, active.minutes);
+    const activeCorrectivePlan = correctivePlanForDoc(doc, playerCap);
     const isLast = step >= sessionExercises.length - 1;
     // Sticky session header (Derek, Dec 19, 2026): the exercise title
     // moved out of the exercise card into a bar that stays at the top
@@ -1996,7 +2000,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       setPendingFeedbackReason(null);
       setFeedbackFor(null);
     };
-    const totalPlannedSets = sessionExercises.reduce((t, item) => t + (playerDeload ? Math.max(1, item.resolved.exercise.sets - 1) : item.resolved.exercise.sets), 0);
+    const totalPlannedSets = sessionExercises.reduce((t, item) => t + item.resolved.exercise.sets, 0);
     const totalLoggedSets = sessionExercises.reduce((t, item) => t + setsOf(log[item.planned.id]).length, 0);
     return (
       <div>
@@ -2020,7 +2024,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         )}
         <div className="card">
           <h2>{active.title}</h2>
-          <p className="small muted">One exercise at a time. Log each set below, rest when the timer shows, then tap Next exercise. Leaving saves your spot and logged sets.</p>
+          <p className="small muted">One exercise at a time. Log each set below, rest when the timer shows, then tap Next exercise. Superset pairs move you to the partner move on their own, with rest after the round. Leaving saves your spot and logged sets.</p>
           <p className="muted small">
             Exercise {step + 1} of {sessionExercises.length} · About {playerDose.est} minutes · {active.note || ''}
           </p>
@@ -2366,6 +2370,36 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               const nextLog = { ...log, [logKey]: entryFromSets(sets, ex.restSec) };
               setLog(nextLog);
               setNotice('');
+              // Supersets alternate in the player, the way the time
+              // model and the superset line already assume: log a
+              // set, move straight to the partner with no rest,
+              // rest once after the round at the longest rest in
+              // the group. Walking all sets of one partner first
+              // made every session run longer than its estimate.
+              const group = ex.superset
+                ? sessionExercises.map((item, i) => ({ item, i })).filter(({ item }) => item.resolved.exercise.superset === ex.superset && !item.resolved.unavailable)
+                : [];
+              if (group.length > 1 && sets.length <= ex.sets) {
+                const loggedOf = (item: (typeof group)[number]['item']) => setsOf(nextLog[item.planned.id]).length;
+                const nextPartner = group.find(({ item, i }) => i !== step && loggedOf(item) < sets.length && loggedOf(item) < item.resolved.exercise.sets);
+                if (nextPartner) {
+                  clearRest(nextLog, nextPartner.i);
+                  setStep(nextPartner.i);
+                  toast(`Set ${sets.length} logged. Superset: now ${nextPartner.item.resolved.exercise.name}, no rest between partners.`);
+                  return;
+                }
+                const remaining = group.find(({ item }) => loggedOf(item) < item.resolved.exercise.sets);
+                if (remaining) {
+                  const groupRest = Math.max(...group.map(({ item }) => item.resolved.exercise.restSec || 0));
+                  startRest(groupRest, `Round ${sets.length} done. Rest, then ${remaining.item.resolved.exercise.name}.`, nextLog, remaining.i);
+                  setStep(remaining.i);
+                  toast(`Round ${sets.length} logged. Rest ${groupRest} seconds.`);
+                  return;
+                }
+                clearRest(nextLog, step);
+                toast(`All ${ex.sets} sets logged.`);
+                return;
+              }
               if (sets.length < ex.sets) {
                 // Rest starts on its own, right after the set.
                 startRest(ex.restSec, `${ex.name}: set ${sets.length} of ${ex.sets} logged. Rest, then set ${sets.length + 1}.`, nextLog, step);
@@ -2905,7 +2939,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                 <p className="small muted">This says today is a rest day. It does not block a walk or balance practice.</p>
               </div>
             )}
-            {notice && <p className="notice" style={{ marginTop: 8 }}>{notice}</p>}
+            {notice && <p className="notice" role="status" style={{ marginTop: 8 }}>{notice}</p>}
           </div>
         )}
         {!isRestDay && trainedToday && style === 'full-body' && (

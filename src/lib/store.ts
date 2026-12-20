@@ -7,8 +7,10 @@ export { estimatedWorkoutMinutes } from './data';
 import { DELOAD_WEEKS, MONTHLY_CHALLENGES, RETEST_WEEKS, elapsedMonthForDays, weekLabel, weekStretchLabel } from './yearPlan';
 import { armorKind } from './equip';
 import type { SplitDay, TrainingStyle } from './data';
-import { BUILD_OPTIONS, DEFAULT_HAIR, GUARDIAN_COLORS, GUARDIAN_GEMS, HAIR_OPTIONS, SKIN_TONES, WING_TO_SLOT, isBackItemChoice, isWingChoice } from './guardianOptions';
+import { BUILD_OPTIONS, DEFAULT_HAIR, GUARDIAN_COLORS, GUARDIAN_GEMS, HAIR_COLORS, HAIR_OPTIONS, SKIN_TONES, WING_TO_SLOT, isBackItemChoice, isWingChoice } from './guardianOptions';
 import type { BackItemChoice, BackItemSlot, WingChoice, WingId } from './guardianOptions';
+import { sanitizeBadgeCosmetics } from './badgeCosmetics';
+import type { BadgeCosmeticPicks } from './badgeCosmetics';
 
 export const GUARDIAN_MOODS = ['celebrate', 'determined', 'tired', 'strong', 'struggling', 'thumbs-up'] as const;
 export type GuardianMood = (typeof GUARDIAN_MOODS)[number];
@@ -21,6 +23,7 @@ export interface GuardianState {
   cape: boolean;
   look?: 'Female' | 'Male';
   hair?: string;
+  hairColor?: string;
   build?: 'Slim' | 'Athletic' | 'Strong';
   // Skin tone name, one of SKIN_TONES in guardianOptions. Optional on
   // old profiles: store.ts fills in 'Light' (the tone the avatar
@@ -59,6 +62,13 @@ export interface GuardianState {
   // Spellweaver wings). Undefined = first tier from Level 8, none
   // below. Legacy wing picks migrate to their slot in normalize.
   backItem?: BackItemChoice;
+  // Badge cosmetics (Derek, Dec 20, 2026): one earned cosmetic per
+  // slot (frame, title, aura, hair, cape, gem, emote, pin), keyed
+  // by slot, value is the badge id that unlocked it. Looks only,
+  // never a number. Normalize strips any pick whose badge is not
+  // earned, and the server save gate mirrors that, so a cosmetic
+  // can never be self-granted. Undefined on old profiles.
+  badgeCosmetics?: BadgeCosmeticPicks;
 }
 
 export interface ProgressPhoto {
@@ -575,6 +585,9 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
     if (!out.guardian.hair || !validHair.includes(out.guardian.hair)) {
       out.guardian.hair = DEFAULT_HAIR[look];
     }
+    if (!out.guardian.hairColor || !(HAIR_COLORS as readonly string[]).includes(out.guardian.hairColor)) {
+      out.guardian.hairColor = 'Brown';
+    }
     if (!(BUILD_OPTIONS as readonly string[]).includes(out.guardian.build || '')) {
       out.guardian.build = 'Athletic';
     }
@@ -635,6 +648,13 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
       const v = out.guardian[f];
       if (!v || !validColors.includes(v)) out.guardian[f] = out.guardian.color;
     }
+    // Badge cosmetics: keep only real picks in the right slot whose
+    // badge is actually earned. A badge removed by deleting a
+    // mistapped workout takes its cosmetic with it here.
+    out.guardian.badgeCosmetics = sanitizeBadgeCosmetics(
+      out.guardian.badgeCosmetics,
+      Array.isArray(out.badges) ? out.badges.filter((b): b is string => typeof b === 'string') : [],
+    );
   }
   // A check-in pick saved by an older version can pair a live video call
   // with a text frequency, or a text check-in with a weekly frequency.
@@ -1104,7 +1124,7 @@ export function correctivePlanForDoc(doc: ProfileDoc, sessionMinutes: number): C
   // Priority order is the order the assessment flagged them, so the
   // first flagged template is the first one worked in the workout.
   const byId = new Map(CES_TEMPLATES.map((t) => [t.id, t]));
-  const templates = (doc.assessment?.findings || [])
+  const templates = [...new Set(doc.assessment?.findings || [])]
     .map((id) => byId.get(id))
     .filter((t): t is (typeof CES_TEMPLATES)[number] => Boolean(t));
   const capMinutes = correctiveCapMinutes(sessionMinutes);
@@ -1357,8 +1377,9 @@ export function cardioCreditMinutes(entry: { minutes?: unknown; zone?: unknown; 
 
 /** Credited cardio minutes across entries, optionally only since a time. */
 export function cardioCreditedSum(entries: { date?: string; minutes?: unknown; zone?: unknown; intervalMinutes?: unknown }[] | undefined, sinceMs?: number): number {
+  const futureCap = Date.now() + 24 * 60 * 60 * 1000;
   return (entries || [])
-    .filter((c) => sinceMs === undefined || new Date(String(c.date)).getTime() >= sinceMs)
+    .filter((c) => { const t = new Date(String(c.date)).getTime(); return Number.isFinite(t) && t <= futureCap && (sinceMs === undefined || t >= sinceMs); })
     .reduce((s, c) => s + cardioCreditMinutes(c), 0);
 }
 
@@ -1402,7 +1423,7 @@ export interface HiitGate {
   line: string;
 }
 
-const HIIT_FLAG = /heart|coronary|blood pressure|hypertension|pregnan/i;
+const HIIT_FLAG = /heart|coronary|blood pressure|hypertension|pregnan|osteoporosis|osteopenia|diabet|bleeding|blood thinner|anticoagulant|injury|surgery|dvt|blood clot|cancer/i;
 
 /** HIIT gate (Dec 19, 2026): HIIT is not a day-one option. It unlocks
  * once the assessment is approved and either the client is in Phase 2
@@ -1931,16 +1952,34 @@ export function workoutGroupFor(workout: { id?: string; title?: string; day?: st
   return null;
 }
 
-function latestWorkoutGroups(doc: ProfileDoc): string[] {
-  const latest = latestWorkout(doc);
-  if (!latest) return [];
-  const wid = resolveWorkoutId(String(latest.workoutId || ''));
+function workoutGroupsOf(entry: LogEntry): string[] {
+  const wid = resolveWorkoutId(String(entry.workoutId || ''));
   if (wid === CUSTOM_WORKOUT_ID) {
-    const log = (latest as { log?: Record<string, { s?: string }> }).log;
+    const log = (entry as { log?: Record<string, { s?: string }> }).log;
     return customGroupsForLog(log).filter((g) => g !== 'core');
   }
   const group = workoutGroupFor(wid);
   return group ? GROUP_MUSCLES[group] || [] : [];
+}
+
+/** Muscle groups trained today or yesterday, across every workout
+ * logged those days. Reading only the latest workout let a core
+ * day logged after a strength workout hide it, so a second
+ * same-muscle strength workout the same day slipped the gate. */
+function recentWorkoutGroups(doc: ProfileDoc): { groups: string[]; when: string } {
+  const today = todayDayKey();
+  const yesterday = yesterdayDayKey();
+  const groups = new Set<string>();
+  let when = '';
+  for (const w of doc.workouts || []) {
+    const day = dayKeyOf(String(w.date || ''));
+    if (day !== today && day !== yesterday) continue;
+    const gs = workoutGroupsOf(w);
+    if (gs.length && day === today) when = 'today';
+    else if (gs.length && !when) when = 'yesterday';
+    for (const g of gs) groups.add(g);
+  }
+  return { groups: [...groups], when };
 }
 
 export function restGateForDoc(doc: ProfileDoc, workout: Workout | { id?: string; title?: string; day?: string }): RestGate {
@@ -1948,11 +1987,11 @@ export function restGateForDoc(doc: ProfileDoc, workout: Workout | { id?: string
   if (!group || group === 'short') {
     return { blocked: false, line: 'Rest rule: this is not a strength day, so it stays open.', groups: [] };
   }
-  const latestDate = latestWorkoutDate(doc);
-  if (!latestDate || (latestDate !== todayDayKey() && latestDate !== yesterdayDayKey())) {
+  const recent = recentWorkoutGroups(doc);
+  if (!recent.when) {
     return { blocked: false, line: 'Rest rule: your muscles have had their rest. Train as planned.', groups: [] };
   }
-  const trained = latestWorkoutGroups(doc);
+  const trained = recent.groups;
   const wanted = GROUP_MUSCLES[group] || [];
   const overlap = wanted.filter((g) => trained.includes(g));
   if (overlap.length === 0) {
@@ -1961,7 +2000,7 @@ export function restGateForDoc(doc: ProfileDoc, workout: Workout | { id?: string
   const overrideDay = doc.restOverrideApprovedAt ? dayKeyOf(doc.restOverrideApprovedAt) : '';
   const overrideLive = doc.restOverrideApproved === true
     && (!overrideDay || overrideDay === todayDayKey() || overrideDay === yesterdayDayKey());
-  const when = latestDate === todayDayKey() ? 'today' : 'yesterday';
+  const when = recent.when;
   const names = overlap.join(' and ');
   if (overrideLive) {
     return { blocked: false, line: `You trained ${names} ${when}. Derek overrode the rest rule in Coach for this one. Keep it honest and stop if form falls apart.`, groups: overlap };
@@ -2058,8 +2097,8 @@ export interface VolumeAdjustment {
   loadLine: string;
   line: string;
 }
-const PAIN_NOTE = /\b(pain|painful|hurts?|hurting|numb|numbness|tingling|chest (tightness|pain|pressure)|shortness of breath|short of breath|faint|fainted|fainting|dizzy|dizziness|swelling|swollen|sharp|stabbing|worsening|getting worse)\b/i;
-const PAIN_NEGATED = /\b(no|not|never|without|isn't|isnt|don't|dont|doesn't|doesnt|free of)\s+(any\s+|more\s+)?(pain|painful|hurts?|hurting|numbness|tingling|dizziness|swelling|chest pain)\b|\bpain[-\s]?free\b|\bnot hurting\b/gi;
+const PAIN_NOTE = /\b(pain|painful|hurts?|hurting|numb|numbness|tingling|chest (tightness|pain|pressure)|shortness of breath|short of breath|faint|fainted|fainting|dizzy|dizziness|swelling|swollen|stabbing|worsening|getting worse)\b/i;
+const PAIN_NEGATED = /\b(no|not|never|without|isn't|isnt|don't|dont|doesn't|doesnt|free of)\s+(any\s+|more\s+|sharp\s+|real\s+)?(pain|painful|hurts?|hurting|numb|numbness|tingling|dizzy|dizziness|faint|fainting|swelling|swollen|chest pain|chest pressure|shortness of breath)\b|\bpain[-\s]?free\b|\bnot hurting\b|\bpain is gone\b|\bno longer (hurts|in pain)\b/gi;
 
 /** True when a note reports pain or a red-flag symptom. Plain
  * negations do not count: "no pain", "pain free", and "not hurting"
@@ -2087,13 +2126,17 @@ export interface PainFlag {
 export function painFlagForDoc(doc: ProfileDoc): PainFlag {
   const clearedAt = doc.painClearedAt || '';
   const hits: string[] = [];
+  // A future-dated report (clock skew or a bad save) is ignored:
+  // Derek clearing the flag today could never clear a date that
+  // has not happened yet, so it would block training for good.
+  const futureCap = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
   for (const report of doc.painReports || []) {
     const date = String(report.date || '');
-    if (date && date > clearedAt) hits.push(date);
+    if (date && date > clearedAt && date <= futureCap) hits.push(date);
   }
   for (const checkin of doc.checkins || []) {
     const date = String(checkin.date || '');
-    if (date && date > clearedAt && painNoteMatches(String((checkin as { note?: string }).note || ''))) {
+    if (date && date > clearedAt && date <= futureCap && painNoteMatches(String((checkin as { note?: string }).note || ''))) {
       hits.push(date);
     }
   }
@@ -2133,22 +2176,31 @@ export function volumeTierForDoc(doc: ProfileDoc): VolumeAdjustment {
     return { ...base, tier: 'pain', line: pain.line };
   }
   if (checkins.length === 0) return planned;
-  const last = checkins[checkins.length - 1] as { date?: string; note?: string; energy?: number; sleepHours?: number; soreness?: number } | undefined;
+  // Latest check-in by date, not insertion order: a backdated
+  // check-in logged later must not hide today's.
+  const last = [...checkins].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')))[checkins.length - 1] as { date?: string; note?: string; energy?: number; sleepHours?: number; soreness?: number } | undefined;
   if (!last) return planned;
   const lastD = new Date(String(last.date || ''));
   const lastDate = Number.isNaN(lastD.getTime()) ? '' : localDayKey(lastD);
   if (lastDate !== todayDayKey() && lastDate !== yesterdayDayKey()) {
     return { ...planned, line: 'No check-in in the last day. Train as planned.' };
   }
-  const lastSleep = (doc.sleep || [])[(doc.sleep || []).length - 1] as { hours?: number } | undefined;
+  // Sleep from the log only when it is last night's (logged today
+  // or yesterday). A stale sleep entry from weeks ago must not
+  // set today's tier.
+  const lastSleep = [...(doc.sleep || [])]
+    .filter((e) => { const d = new Date(String(e.date || '')); return !Number.isNaN(d.getTime()) && (localDayKey(d) === todayDayKey() || localDayKey(d) === yesterdayDayKey()); })
+    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')))
+    .pop() as { hours?: number } | undefined;
+  const sleepKnown = typeof last.sleepHours === 'number' || typeof lastSleep?.hours === 'number';
   const sleepHours = typeof last.sleepHours === 'number' ? last.sleepHours : (typeof lastSleep?.hours === 'number' ? lastSleep.hours : 7);
   const energy = typeof last.energy === 'number' ? last.energy : 7;
   const soreness = typeof last.soreness === 'number' ? last.soreness : 3;
   const recovery = recoveryScore(sleepHours, soreness, energy, true);
   const tier = volumeTierFromInputs(sleepHours, energy, recovery);
   const reasons: string[] = [];
-  if (sleepHours < 5) reasons.push(`sleep was ${fmtHours(sleepHours)}, under 5 hours`);
-  else if (sleepHours < 6.5) reasons.push(`sleep was ${fmtHours(sleepHours)}, under 6.5 hours`);
+  if (sleepKnown && sleepHours < 5) reasons.push(`sleep was ${fmtHours(sleepHours)}, under 5 hours`);
+  else if (sleepKnown && sleepHours < 6.5) reasons.push(`sleep was ${fmtHours(sleepHours)}, under 6.5 hours`);
   if (energy <= 3) reasons.push(`energy is ${energy} of 10, 3 or less`);
   else if (energy <= 5) reasons.push(`energy is ${energy} of 10, 5 or less`);
   if (recovery < 50) reasons.push(`recovery is ${recovery} of 100, under 50`);
@@ -2156,7 +2208,9 @@ export function volumeTierForDoc(doc: ProfileDoc): VolumeAdjustment {
   if (tier === 'bad' && sleepHours >= 5 && energy > 3 && recovery >= 50) {
     reasons.push(`sleep under 6 hours with energy ${energy} of 10 together`);
   }
-  const inputs = `Sleep ${fmtHours(sleepHours)}, energy ${energy} of 10, recovery ${recovery} of 100.`;
+  const inputs = sleepKnown
+    ? `Sleep ${fmtHours(sleepHours)}, energy ${energy} of 10, recovery ${recovery} of 100.`
+    : `Sleep not logged, so today reads from energy ${energy} of 10 and recovery ${recovery} of 100. Log last night in Health and the next check-in gets sharper.`;
   const shared = {
     ...base, sleepHours, energy, soreness, recovery,
     checkinDate: String(last.date || ''), reasons,
@@ -2848,23 +2902,25 @@ function recomputedArmorIds(doc: ProfileDoc): string[] {
  * counts only after Derek approves the assessment, finishing a
  * phase means a clean approved retest, never placement. */
 export function earnedBackItemSlots(doc: ProfileDoc): BackItemSlot[] {
+  // Every slot is approval-gated, same as gear. The server save gate
+  // in src/server/api.ts mirrors this exactly (Dec 20, 2026 audit:
+  // it used to let level/boss/streak through pre-approval, used the
+  // current streak instead of the longest ever, and accepted a
+  // Week 12 retest that was merely not pending).
   if (!assessmentApproved(doc)) return [];
   const level = levelForXp(doc.xp);
-  const approved = assessmentApproved(doc);
-  const balanceBest = approved
-    ? Math.max(
-        doc.balanceBaseline?.left || 0,
-        doc.balanceBaseline?.right || 0,
-        ...(doc.balanceTests || []).map((t) => Math.max(Number(t.leftSec || 0), Number(t.rightSec || 0))),
-      )
-    : 0;
+  const balanceBest = Math.max(
+    doc.balanceBaseline?.left || 0,
+    doc.balanceBaseline?.right || 0,
+    ...(doc.balanceTests || []).map((t) => Math.max(Number(t.leftSec || 0), Number(t.rightSec || 0))),
+  );
   const bossesBeaten = Object.values(doc.bossHp || {}).filter((hp) => hp <= 0).length;
   const out: BackItemSlot[] = [];
   if (level >= 8) out.push('level8');
   if (balanceBest >= 45) out.push('balance');
   if (bossesBeaten >= 3) out.push('boss');
-  if (hasCleanApprovedRetestWeek(doc, 12) || (approved && (doc.phaseOverride ?? 0) >= 4)) out.push('phase3');
-  if (approved && longestCheckinStreak(doc) >= 30) out.push('streak');
+  if (hasCleanApprovedRetestWeek(doc, 12) || (doc.phaseOverride ?? 0) >= 4) out.push('phase3');
+  if (longestCheckinStreak(doc) >= 30) out.push('streak');
   if (level >= 12) out.push('level12');
   return out;
 }

@@ -40,7 +40,7 @@ export const GUARDIAN_GEMS = [
 ] as const;
 
 export const GEM_HEX: Record<string, string> = {
-  Sapphire: '#2f6fd0',
+  Sapphire: '#2f7fe0',
   Ruby: '#c22747',
   Emerald: '#1e9e5a',
   Topaz: '#e8a91c',
@@ -49,7 +49,7 @@ export const GEM_HEX: Record<string, string> = {
 };
 
 export const GEM_LIGHT_HEX: Record<string, string> = {
-  Sapphire: '#8db4f2',
+  Sapphire: '#a8c8ff',
   Ruby: '#f08a9d',
   Emerald: '#7ed3a4',
   Topaz: '#f7cf6b',
@@ -108,6 +108,36 @@ export const DEFAULT_HAIR: Record<GuardianLook, string> = {
   Female: 'Long',
   Male: 'ShortBeard',
 };
+// Hair colors (Dec 20, 2026 audit): style had a picker but color was
+// fixed brown for everyone. Brown is the shipped tone, so old
+// profiles keep their exact look. Each entry is [light, dark,
+// highlight]; the dark end doubles as beard/brow shade, light enough
+// on Gray/White that brows still read against skin.
+export const HAIR_COLORS = ['Brown', 'Black', 'Blonde', 'Auburn', 'Gray', 'White'] as const;
+export const HAIR_COLOR_HEX: Record<string, [string, string, string]> = {
+  Brown: ['#8a4b2a', '#46230f', '#c98a4b'],
+  Black: ['#3a3f47', '#14171c', '#7d8794'],
+  Blonde: ['#e3b95c', '#9a742a', '#f7dc9a'],
+  Auburn: ['#b5522a', '#5e2410', '#e88a52'],
+  Gray: ['#9aa3ab', '#565e66', '#ccd3da'],
+  White: ['#eef1f4', '#a9b2ba', '#ffffff'],
+};
+export const DEFAULT_HAIR_COLOR = 'Brown';
+export function hairColorFor(v: string | undefined): string {
+  return v && (HAIR_COLORS as readonly string[]).includes(v) ? v : DEFAULT_HAIR_COLOR;
+}
+
+// Per-class starting colors for onboarding (Dec 20, 2026 audit).
+// One source, so the class buttons, draft restore, skip, and the
+// untouched check can never disagree. Cape is an accent that
+// contrasts the body (Ranger Forest-on-Forest and Spellweaver
+// Purple-on-Purple capes were invisible against the torso).
+export const CLASS_DEFAULT_COLORS: Record<GuardianClassId, { body: string; arm: string; leg: string; cape: string }> = {
+  Guardian: { body: 'Navy', arm: 'Navy', leg: 'Navy', cape: 'Crimson' },
+  Ranger: { body: 'Forest', arm: 'Forest', leg: 'Brown', cape: 'Brown' },
+  Spellweaver: { body: 'Purple', arm: 'Purple', leg: 'Purple', cape: 'Teal' },
+};
+
 export function hairForLook(look: GuardianLook | undefined, hair: string | undefined): string {
   const l: GuardianLook = look === 'Male' ? 'Male' : 'Female';
   const opts = HAIR_OPTIONS[l];

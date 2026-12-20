@@ -2509,7 +2509,12 @@ WORKOUTS.push(...LONG_FULL_BODY_B_WORKOUTS);
 // main-lift rest stays 3 minutes, strength and power pairs in
 // Phase 5), and accessory work rotates A/B across the week so
 // weekly sets per muscle stay in the phase range at the days the
-// plan asks for. Core anti-rotation work is dosed at 5 to 8 reps
+// plan asks for. Superset partners are paired so no accessory or
+// core move is walked before a compound it would fatigue (a fly
+// before the bench, a curl before the row, a side plank before a
+// lunge): compounds first, accessories next, core last, in the
+// player order as well as on paper. Core anti-rotation work is
+// dosed at 5 to 8 reps
 // each side and labelled that way, not at main-lift rep ranges.
 // Row format: name, sets, reps, rest seconds, superset group.
 type DoseRow = [string, number, string, number, string?];
@@ -2525,63 +2530,63 @@ const TIME_FIT_DOSE: Record<string, DoseRow[]> = {
   'p5a': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Barbell Back Squat', 2, '3 reps', 180, 'a'], ['Dumbbell Bench Press', 2, '5 reps', 180], ['Side Plank', 2, '30 seconds each side', 30]],
   'p5b': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Split Squat', 1, '5 reps each leg', 120, 'a'], ['Seated Cable Row', 2, '5 reps', 180], ['Pallof Press', 2, '5 reps each side', 30]],
   'p1-45': [['Dumbbell Goblet Squat', 2, '12 reps', 45, 'a'], ['Seated Cable Row', 2, '12 reps', 45, 'a'], ['Dumbbell Bench Press', 2, '12 reps', 45, 'b'], ['Romanian Deadlift', 1, '12 reps', 45, 'b'], ['Dumbbell Overhead Press', 2, '12 reps', 45, 'c'], ['Pallof Press', 1, '8 reps each side', 30, 'c'], ['Side Plank', 1, '15 seconds each side', 30]],
-  'p1-45-b': [['Glute Bridge', 1, '12 reps', 30, 'a'], ['Lat Pulldown', 2, '12 reps', 45, 'a'], ['Push-Up', 2, '12 reps', 45, 'b'], ['Lateral Lunge', 1, '8 reps each leg', 45, 'b'], ['Dumbbell Lateral Raise', 2, '12 reps', 45, 'c'], ['Side Plank', 2, '15 seconds each side', 30, 'c']],
+  'p1-45-b': [['Glute Bridge', 1, '12 reps', 30, 'c'], ['Lat Pulldown', 2, '12 reps', 45], ['Push-Up', 2, '12 reps', 45, 'b'], ['Lateral Lunge', 1, '8 reps each leg', 45, 'b'], ['Dumbbell Lateral Raise', 2, '12 reps', 45, 'c'], ['Side Plank', 2, '15 seconds each side', 30, 'c']],
   'p2-45': [['Barbell Back Squat', 3, '8 reps', 45, 'a'], ['Seated Cable Row', 3, '10 reps', 45, 'a'], ['Dumbbell Bench Press', 3, '10 reps', 45, 'b'], ['Romanian Deadlift', 1, '10 reps', 45, 'b'], ['Dumbbell Overhead Press', 3, '10 reps', 45, 'c'], ['Side Plank', 4, '30 seconds each side', 30, 'c']],
-  'p2-45-b': [['Glute Bridge', 2, '12 reps', 30, 'a'], ['Lat Pulldown', 3, '10 reps', 45, 'a'], ['Push-Up', 3, '10 reps', 45, 'b'], ['Lateral Lunge', 1, '10 reps each leg', 45, 'b'], ['Dumbbell Lateral Raise', 3, '10 reps', 45, 'c'], ['Pallof Press', 2, '6 reps each side', 30, 'c']],
-  'p3-45': [['Barbell Back Squat', 2, '6 reps', 90], ['Dumbbell Bench Press', 2, '8 reps', 90, 'a'], ['Seated Cable Row', 2, '10 reps', 90, 'a'], ['Romanian Deadlift', 1, '8 reps', 90, 'b'], ['Dumbbell Chest Fly', 2, '10 reps', 30, 'b'], ['Dumbbell Biceps Curl', 1, '10 reps', 30, 'b'], ['Dumbbell Overhead Press', 2, '8 reps', 90, 'c'], ['Dumbbell Lateral Raise', 2, '10 reps', 30, 'c'], ['Side Plank', 3, '30 seconds each side', 30]],
-  'p3-45-b': [['Barbell Deadlift', 2, '6 reps', 90], ['Push-Up', 2, '8 reps', 90, 'a'], ['Lat Pulldown', 2, '8 reps', 90, 'a'], ['Split Squat', 1, '10 reps each leg', 45, 'b'], ['Dumbbell Biceps Curl', 2, '10 reps', 30, 'b'], ['Dumbbell Chest Fly', 1, '10 reps', 30, 'b'], ['Seated Dumbbell Overhead Press', 2, '8 reps', 90, 'c'], ['Dumbbell Lateral Raise', 2, '10 reps', 30, 'c'], ['Pallof Press', 1, '6 reps each side', 30, 'd'], ['Side Plank', 1, '30 seconds each side', 30, 'd']],
+  'p2-45-b': [['Glute Bridge', 2, '12 reps', 30, 'c'], ['Lat Pulldown', 3, '10 reps', 45], ['Push-Up', 3, '10 reps', 45, 'b'], ['Lateral Lunge', 1, '10 reps each leg', 45, 'b'], ['Dumbbell Lateral Raise', 3, '10 reps', 45, 'c'], ['Pallof Press', 2, '6 reps each side', 30, 'c']],
+  'p3-45': [['Barbell Back Squat', 2, '6 reps', 90], ['Dumbbell Bench Press', 2, '8 reps', 90, 'a'], ['Seated Cable Row', 2, '10 reps', 90, 'a'], ['Romanian Deadlift', 1, '8 reps', 90], ['Dumbbell Chest Fly', 2, '10 reps', 30, 'c'], ['Dumbbell Biceps Curl', 1, '10 reps', 30, 'c'], ['Dumbbell Overhead Press', 2, '8 reps', 90, 'c'], ['Dumbbell Lateral Raise', 2, '10 reps', 30, 'c'], ['Side Plank', 3, '30 seconds each side', 30]],
+  'p3-45-b': [['Barbell Deadlift', 2, '6 reps', 90], ['Push-Up', 2, '8 reps', 90, 'a'], ['Lat Pulldown', 2, '8 reps', 90, 'a'], ['Split Squat', 1, '10 reps each leg', 45, 'b'], ['Dumbbell Biceps Curl', 2, '10 reps', 30, 'b'], ['Dumbbell Chest Fly', 1, '10 reps', 30, 'b'], ['Seated Dumbbell Overhead Press', 2, '8 reps', 90, 'b'], ['Dumbbell Lateral Raise', 2, '10 reps', 30, 'b'], ['Pallof Press', 1, '6 reps each side', 30, 'd'], ['Side Plank', 1, '30 seconds each side', 30, 'd']],
   'p4-45': [['Barbell Back Squat', 3, '3 reps', 180], ['Dumbbell Bench Press', 3, '5 reps', 180], ['Dumbbell Chest Fly', 2, '8 reps', 30, 'a'], ['Dumbbell Biceps Curl', 3, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 3, '8 reps', 30, 'a'], ['Side Plank', 3, '45 seconds each side', 30]],
-  'p4-45-b': [['Barbell Deadlift', 3, '3 reps', 180], ['Seated Cable Row', 3, '5 reps', 180], ['Incline Dumbbell Bench Press', 3, '8 reps', 30, 'a'], ['Dumbbell Pullover', 2, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 3, '8 reps', 30, 'a'], ['Pallof Press', 3, '5 reps each side', 30]],
+  'p4-45-b': [['Barbell Deadlift', 3, '3 reps', 180], ['Seated Cable Row', 3, '5 reps', 180], ['Dumbbell Chest Fly', 3, '8 reps', 30, 'a'], ['Dumbbell Pullover', 2, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 3, '8 reps', 30, 'a'], ['Pallof Press', 3, '5 reps each side', 30]],
   'p5-45': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Barbell Back Squat', 3, '3 reps', 180, 'a'], ['Dumbbell Bench Press', 3, '5 reps', 180, 'b'], ['Seated Cable Row', 3, '5 reps', 180, 'b'], ['Dumbbell Overhead Press', 2, '5 reps', 180, 'c'], ['Dumbbell Lateral Raise', 1, '8 reps', 30, 'c'], ['Side Plank', 3, '30 seconds each side', 30]],
   'p5-45-b': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Split Squat', 1, '5 reps each leg', 120, 'a'], ['Push-Up', 3, '5 reps', 180, 'b'], ['Lat Pulldown', 3, '5 reps', 180, 'b'], ['Seated Dumbbell Overhead Press', 2, '5 reps', 180, 'c'], ['Dumbbell Lateral Raise', 1, '8 reps', 30, 'c'], ['Pallof Press', 3, '5 reps each side', 30]],
   'p1-60': [['Dumbbell Goblet Squat', 3, '12 reps', 45, 'a'], ['Seated Cable Row', 3, '12 reps', 45, 'a'], ['Dumbbell Bench Press', 3, '12 reps', 45, 'b'], ['Romanian Deadlift', 1, '12 reps', 45, 'b'], ['Dumbbell Overhead Press', 3, '12 reps', 45, 'c'], ['Pallof Press', 1, '8 reps each side', 30, 'c'], ['Side Plank', 2, '15 seconds each side', 30]],
   'p1-60-b': [['Split Squat', 1, '8 reps each leg', 45, 'a'], ['Lat Pulldown', 3, '12 reps', 45, 'a'], ['Push-Up', 3, '12 reps', 45, 'b'], ['Dumbbell Sumo Squat', 2, '12 reps', 45, 'b'], ['Dumbbell Lateral Raise', 3, '12 reps', 45, 'c'], ['Side Plank', 3, '15 seconds each side', 30, 'c']],
   'p2-60': [['Barbell Back Squat', 4, '8 reps', 60, 'a'], ['Seated Cable Row', 4, '10 reps', 45, 'a'], ['Dumbbell Bench Press', 4, '10 reps', 45, 'b'], ['Romanian Deadlift', 3, '10 reps', 45, 'b'], ['Dumbbell Overhead Press', 4, '10 reps', 45, 'c'], ['Side Plank', 4, '30 seconds each side', 30, 'c']],
-  'p2-60-b': [['Glute Bridge', 2, '12 reps', 30, 'a'], ['Lat Pulldown', 4, '10 reps', 45, 'a'], ['Push-Up', 4, '10 reps', 45, 'b'], ['Lateral Lunge', 2, '10 reps each leg', 45, 'b'], ['Dumbbell Lateral Raise', 4, '10 reps', 45, 'c'], ['Pallof Press', 3, '6 reps each side', 30, 'c'], ['Side Plank', 1, '30 seconds each side', 30]],
-  'p3-60': [['Barbell Back Squat', 3, '6 reps', 90], ['Dumbbell Bench Press', 4, '8 reps', 90, 'a'], ['Seated Cable Row', 4, '10 reps', 90, 'a'], ['Romanian Deadlift', 2, '8 reps', 90, 'b'], ['Dumbbell Chest Fly', 1, '10 reps', 30, 'b'], ['Dumbbell Overhead Press', 3, '8 reps', 90, 'c'], ['Dumbbell Lateral Raise', 2, '10 reps', 30, 'c'], ['Side Plank', 4, '30 seconds each side', 30]],
-  'p3-60-b': [['Barbell Deadlift', 3, '6 reps', 90], ['Push-Up', 4, '8 reps', 90, 'a'], ['Lat Pulldown', 4, '8 reps', 90, 'a'], ['Split Squat', 1, '10 reps each leg', 45, 'b'], ['Dumbbell Biceps Curl', 1, '10 reps', 30, 'b'], ['Seated Dumbbell Overhead Press', 3, '8 reps', 90, 'c'], ['Dumbbell Lateral Raise', 2, '10 reps', 30, 'c'], ['Pallof Press', 2, '6 reps each side', 30, 'd'], ['Side Plank', 2, '30 seconds each side', 30, 'd']],
+  'p2-60-b': [['Glute Bridge', 2, '12 reps', 30, 'c'], ['Lat Pulldown', 4, '10 reps', 45], ['Push-Up', 4, '10 reps', 45, 'b'], ['Lateral Lunge', 2, '10 reps each leg', 45, 'b'], ['Dumbbell Lateral Raise', 4, '10 reps', 45, 'c'], ['Pallof Press', 3, '6 reps each side', 30, 'c'], ['Side Plank', 1, '30 seconds each side', 30, 'c']],
+  'p3-60': [['Barbell Back Squat', 3, '6 reps', 90], ['Dumbbell Bench Press', 4, '8 reps', 90, 'a'], ['Seated Cable Row', 4, '10 reps', 90, 'a'], ['Romanian Deadlift', 2, '8 reps', 90], ['Dumbbell Chest Fly', 1, '10 reps', 30, 'c'], ['Dumbbell Overhead Press', 3, '8 reps', 90, 'c'], ['Dumbbell Lateral Raise', 2, '10 reps', 30, 'c'], ['Side Plank', 4, '30 seconds each side', 30]],
+  'p3-60-b': [['Barbell Deadlift', 3, '6 reps', 90], ['Push-Up', 4, '8 reps', 90, 'a'], ['Lat Pulldown', 4, '8 reps', 90, 'a'], ['Split Squat', 1, '10 reps each leg', 45, 'b'], ['Dumbbell Biceps Curl', 1, '10 reps', 30, 'b'], ['Seated Dumbbell Overhead Press', 3, '8 reps', 90, 'b'], ['Dumbbell Lateral Raise', 2, '10 reps', 30, 'b'], ['Pallof Press', 2, '6 reps each side', 30, 'd'], ['Side Plank', 2, '30 seconds each side', 30, 'd']],
   'p4-60': [['Barbell Back Squat', 3, '3 reps', 180], ['Dumbbell Bench Press', 3, '5 reps', 180], ['Dumbbell Overhead Press', 2, '5 reps', 180], ['Dumbbell Chest Fly', 2, '8 reps', 30, 'a'], ['Dumbbell Biceps Curl', 4, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 3, '8 reps', 30, 'a'], ['Leg Curl', 2, '8 reps', 30, 'b'], ['Side Plank', 4, '45 seconds each side', 30, 'b']],
-  'p4-60-b': [['Barbell Deadlift', 3, '3 reps', 180], ['Seated Cable Row', 3, '5 reps', 180], ['Seated Dumbbell Overhead Press', 2, '5 reps', 180], ['Dumbbell Pullover', 2, '8 reps', 30, 'a'], ['Incline Dumbbell Bench Press', 4, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 3, '8 reps', 30, 'a'], ['Split Squat', 2, '5 reps each leg', 120, 'b'], ['Pallof Press', 4, '5 reps each side', 30, 'b']],
+  'p4-60-b': [['Barbell Deadlift', 3, '3 reps', 180], ['Seated Cable Row', 3, '5 reps', 180], ['Seated Dumbbell Overhead Press', 2, '5 reps', 180], ['Dumbbell Pullover', 2, '8 reps', 30, 'a'], ['Dumbbell Chest Fly', 4, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 3, '8 reps', 30, 'a'], ['Split Squat', 2, '5 reps each leg', 120, 'b'], ['Pallof Press', 4, '5 reps each side', 30, 'b']],
   'p5-60': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Barbell Back Squat', 3, '3 reps', 180, 'a'], ['Dumbbell Bench Press', 4, '5 reps', 180, 'b'], ['Seated Cable Row', 4, '5 reps', 180, 'b'], ['Dumbbell Overhead Press', 3, '5 reps', 180, 'c'], ['Dumbbell Lateral Raise', 1, '8 reps', 30, 'c'], ['Side Plank', 4, '30 seconds each side', 30]],
   'p5-60-b': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Split Squat', 2, '5 reps each leg', 120, 'a'], ['Push-Up', 4, '5 reps', 180, 'b'], ['Lat Pulldown', 4, '5 reps', 180, 'b'], ['Seated Dumbbell Overhead Press', 3, '5 reps', 180, 'c'], ['Dumbbell Lateral Raise', 1, '8 reps', 30, 'c'], ['Pallof Press', 4, '5 reps each side', 30]],
   'p1push': [['Dumbbell Bench Press', 2, '12 reps', 45, 'a'], ['Dumbbell Lateral Raise', 2, '12 reps', 45, 'a'], ['Dumbbell Chest Fly', 2, '12 reps', 45]],
   'p1push-b': [['Dumbbell Overhead Press', 2, '12 reps', 45, 'a'], ['Dumbbell Chest Fly', 2, '12 reps', 45, 'a'], ['Dumbbell Lateral Raise', 2, '12 reps', 45]],
-  'p1pull': [['Seated Cable Row', 2, '12 reps', 45, 'a'], ['Side Plank', 2, '15 seconds each side', 30, 'a'], ['Romanian Deadlift', 1, '12 reps', 45, 'b'], ['Dumbbell Biceps Curl', 1, '12 reps', 45, 'b']],
+  'p1pull': [['Seated Cable Row', 2, '12 reps', 45, 'a'], ['Side Plank', 2, '15 seconds each side', 30, 'a'], ['Romanian Deadlift', 1, '12 reps', 45], ['Dumbbell Biceps Curl', 1, '12 reps', 45, 'a']],
   'p1pull-b': [['Lat Pulldown', 2, '12 reps', 45, 'a'], ['Pallof Press', 1, '8 reps each side', 30, 'a'], ['Glute Bridge', 1, '12 reps', 30, 'b'], ['Dumbbell Biceps Curl', 1, '12 reps', 45, 'b'], ['Side Plank', 1, '15 seconds each side', 30]],
-  'p1legs': [['Dumbbell Goblet Squat', 2, '12 reps', 45, 'a'], ['Side Plank', 2, '15 seconds each side', 30, 'a'], ['Lateral Lunge', 1, '8 reps each leg', 45]],
+  'p1legs': [['Dumbbell Goblet Squat', 2, '12 reps', 45, 'a'], ['Side Plank', 2, '15 seconds each side', 30], ['Lateral Lunge', 1, '8 reps each leg', 45, 'a']],
   'p1legs-light': [['Split Squat', 1, '8 reps each leg', 45, 'a'], ['Side Plank', 2, '15 seconds each side', 30, 'a'], ['Dumbbell Sumo Squat', 2, '12 reps', 45]],
   'p2push': [['Dumbbell Bench Press', 3, '10 reps', 45, 'a'], ['Dumbbell Lateral Raise', 3, '10 reps', 45, 'a'], ['Dumbbell Chest Fly', 3, '10 reps', 30, 'b'], ['Side Plank', 1, '30 seconds each side', 30, 'b']],
   'p2push-b': [['Dumbbell Overhead Press', 3, '10 reps', 45, 'a'], ['Dumbbell Chest Fly', 2, '10 reps', 30, 'a'], ['Dumbbell Lateral Raise', 2, '10 reps', 45, 'b'], ['Side Plank', 2, '30 seconds each side', 30, 'b']],
-  'p2pull': [['Seated Cable Row', 3, '10 reps', 45, 'a'], ['Pallof Press', 2, '6 reps each side', 30, 'a'], ['Romanian Deadlift', 2, '10 reps', 45, 'b'], ['Dumbbell Biceps Curl', 2, '10 reps', 30, 'b']],
+  'p2pull': [['Seated Cable Row', 3, '10 reps', 45, 'a'], ['Pallof Press', 2, '6 reps each side', 30, 'a'], ['Romanian Deadlift', 2, '10 reps', 45], ['Dumbbell Biceps Curl', 2, '10 reps', 30, 'a']],
   'p2pull-b': [['Lat Pulldown', 3, '10 reps', 45, 'a'], ['Side Plank', 2, '30 seconds each side', 30, 'a'], ['Glute Bridge', 2, '12 reps', 30, 'b'], ['Dumbbell Biceps Curl', 2, '10 reps', 30, 'b']],
-  'p2legs': [['Barbell Back Squat', 3, '8 reps', 45, 'a'], ['Side Plank', 2, '30 seconds each side', 30, 'a'], ['Lateral Lunge', 1, '10 reps each leg', 45]],
+  'p2legs': [['Barbell Back Squat', 3, '8 reps', 45, 'a'], ['Side Plank', 2, '30 seconds each side', 30], ['Lateral Lunge', 1, '10 reps each leg', 45, 'a']],
   'p2legs-light': [['Split Squat', 1, '10 reps each leg', 45, 'a'], ['Side Plank', 2, '30 seconds each side', 30, 'a'], ['Dumbbell Sumo Squat', 3, '10 reps', 45]],
   'p3push': [['Dumbbell Bench Press', 3, '8 reps', 90], ['Dumbbell Chest Fly', 3, '10 reps', 30, 'a'], ['Dumbbell Lateral Raise', 4, '10 reps', 30, 'a'], ['Side Plank', 1, '30 seconds each side', 30]],
   'p3push-b': [['Dumbbell Overhead Press', 3, '8 reps', 90], ['Dumbbell Lateral Raise', 3, '10 reps', 30, 'a'], ['Dumbbell Chest Fly', 4, '10 reps', 30, 'a'], ['Side Plank', 1, '30 seconds each side', 30]],
   'p3pull': [['Seated Cable Row', 3, '10 reps', 90], ['Dumbbell Biceps Curl', 2, '10 reps', 30, 'a'], ['Pallof Press', 2, '6 reps each side', 30, 'a'], ['Romanian Deadlift', 2, '8 reps', 90]],
   'p3pull-b': [['Lat Pulldown', 3, '8 reps', 90], ['Dumbbell Biceps Curl', 2, '10 reps', 30, 'a'], ['Side Plank', 3, '30 seconds each side', 30, 'a'], ['Glute Bridge', 2, '12 reps', 30]],
   'p3legs': [['Barbell Back Squat', 3, '6 reps', 90], ['Leg Curl', 2, '10 reps', 30, 'a'], ['Side Plank', 2, '30 seconds each side', 30, 'a']],
-  'p3legs-light': [['Barbell Deadlift', 3, '6 reps', 90], ['Split Squat', 1, '10 reps each leg', 45, 'a'], ['Side Plank', 2, '30 seconds each side', 30, 'a'], ['Lateral Lunge', 1, '10 reps each leg', 45]],
+  'p3legs-light': [['Barbell Deadlift', 3, '6 reps', 90], ['Split Squat', 1, '10 reps each leg', 45, 'a'], ['Side Plank', 2, '30 seconds each side', 30], ['Lateral Lunge', 1, '10 reps each leg', 45, 'a']],
   'p4push': [['Dumbbell Bench Press', 3, '5 reps', 180], ['Dumbbell Chest Fly', 3, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 4, '8 reps', 30, 'a'], ['Side Plank', 1, '45 seconds each side', 30]],
-  'p4push-b': [['Dumbbell Overhead Press', 3, '5 reps', 180], ['Dumbbell Lateral Raise', 3, '8 reps', 30, 'a'], ['Incline Dumbbell Bench Press', 3, '8 reps', 30, 'a'], ['Side Plank', 2, '45 seconds each side', 30]],
+  'p4push-b': [['Dumbbell Overhead Press', 3, '5 reps', 180], ['Dumbbell Lateral Raise', 3, '8 reps', 30, 'a'], ['Dumbbell Chest Fly', 3, '8 reps', 30, 'a'], ['Side Plank', 2, '45 seconds each side', 30]],
   'p4pull': [['Seated Cable Row', 3, '5 reps', 180], ['Dumbbell Biceps Curl', 3, '8 reps', 30, 'a'], ['Dumbbell Chest Fly', 3, '8 reps', 30, 'a'], ['Pallof Press', 3, '5 reps each side', 30]],
   'p4pull-b': [['Lat Pulldown', 3, '5 reps', 180], ['Dumbbell Biceps Curl', 2, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 2, '8 reps', 30, 'a'], ['Side Plank', 3, '45 seconds each side', 30]],
   'p4legs': [['Barbell Back Squat', 3, '3 reps', 180], ['Leg Curl', 2, '8 reps', 30, 'a'], ['Standing Calf Raise', 2, '12 reps', 30, 'a'], ['Side Plank', 2, '45 seconds each side', 30]],
   'p4legs-light': [['Barbell Deadlift', 3, '3 reps', 180], ['Split Squat', 2, '5 reps each leg', 120, 'a'], ['Dumbbell Biceps Curl', 1, '8 reps', 30, 'a'], ['Pallof Press', 3, '5 reps each side', 30]],
   'p5push': [['Dumbbell Bench Press', 3, '5 reps', 180], ['Dumbbell Chest Fly', 3, '8 reps', 30, 'a'], ['Dumbbell Lateral Raise', 4, '8 reps', 30, 'a'], ['Side Plank', 1, '30 seconds each side', 30]],
-  'p5push-b': [['Dumbbell Overhead Press', 3, '5 reps', 180], ['Dumbbell Lateral Raise', 3, '8 reps', 30, 'a'], ['Incline Dumbbell Bench Press', 4, '8 reps', 30, 'a'], ['Side Plank', 1, '30 seconds each side', 30]],
+  'p5push-b': [['Dumbbell Overhead Press', 3, '5 reps', 180], ['Dumbbell Lateral Raise', 3, '8 reps', 30, 'a'], ['Dumbbell Chest Fly', 4, '8 reps', 30, 'a'], ['Side Plank', 1, '30 seconds each side', 30]],
   'p5pull': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Seated Cable Row', 3, '5 reps', 180, 'a'], ['Dumbbell Biceps Curl', 2, '8 reps', 30, 'b'], ['Pallof Press', 2, '5 reps each side', 30, 'b']],
   'p5pull-b': [['Lat Pulldown', 3, '5 reps', 180], ['Dumbbell Biceps Curl', 2, '8 reps', 30, 'a'], ['Side Plank', 3, '30 seconds each side', 30, 'a']],
   'p5legs': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Barbell Back Squat', 3, '3 reps', 180, 'a'], ['Side Plank', 2, '30 seconds each side', 30]],
   'p5legs-light': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Split Squat', 2, '5 reps each leg', 120, 'a'], ['Lateral Lunge', 1, '8 reps each leg', 45, 'b'], ['Pallof Press', 2, '5 reps each side', 30, 'b']],
   'p1upper-a': [['Dumbbell Bench Press', 2, '12 reps', 45, 'a'], ['Seated Cable Row', 2, '12 reps', 45, 'a'], ['Dumbbell Overhead Press', 2, '12 reps', 45, 'b'], ['Dumbbell Chest Fly', 1, '12 reps', 45, 'b'], ['Dumbbell Biceps Curl', 1, '12 reps', 45, 'c'], ['Dumbbell Lateral Raise', 1, '12 reps', 45, 'c'], ['Side Plank', 2, '15 seconds each side', 30]],
   'p1upper-b': [['Push-Up', 2, '12 reps', 45, 'a'], ['Lat Pulldown', 2, '12 reps', 45, 'a'], ['Seated Dumbbell Overhead Press', 2, '12 reps', 45, 'b'], ['Dumbbell Chest Fly', 1, '12 reps', 45, 'b'], ['Dumbbell Biceps Curl', 1, '12 reps', 45, 'c'], ['Dumbbell Lateral Raise', 1, '12 reps', 45, 'c'], ['Pallof Press', 1, '8 reps each side', 30, 'd'], ['Side Plank', 1, '15 seconds each side', 30, 'd']],
-  'p1lower-a': [['Dumbbell Goblet Squat', 2, '12 reps', 45, 'a'], ['Side Plank', 2, '15 seconds each side', 30, 'a'], ['Romanian Deadlift', 1, '12 reps', 45, 'b'], ['Lateral Lunge', 1, '8 reps each leg', 45, 'b']],
-  'p1lower-b': [['Split Squat', 1, '8 reps each leg', 45, 'a'], ['Side Plank', 2, '15 seconds each side', 30, 'a'], ['Dumbbell Sumo Squat', 2, '12 reps', 45, 'b'], ['Glute Bridge', 1, '12 reps', 30, 'b']],
+  'p1lower-a': [['Dumbbell Goblet Squat', 2, '12 reps', 45], ['Side Plank', 2, '15 seconds each side', 30], ['Romanian Deadlift', 1, '12 reps', 45, 'b'], ['Lateral Lunge', 1, '8 reps each leg', 45, 'b']],
+  'p1lower-b': [['Split Squat', 1, '8 reps each leg', 45, 'a'], ['Side Plank', 2, '15 seconds each side', 30, 'b'], ['Dumbbell Sumo Squat', 2, '12 reps', 45, 'a'], ['Glute Bridge', 1, '12 reps', 30, 'b']],
   'p2upper-a': [['Dumbbell Bench Press', 3, '10 reps', 45, 'a'], ['Seated Cable Row', 3, '10 reps', 45, 'a'], ['Dumbbell Overhead Press', 3, '10 reps', 45, 'b'], ['Dumbbell Chest Fly', 1, '10 reps', 30, 'b'], ['Dumbbell Biceps Curl', 1, '10 reps', 30, 'c'], ['Dumbbell Lateral Raise', 1, '10 reps', 30, 'c'], ['Side Plank', 3, '30 seconds each side', 30]],
   'p2upper-b': [['Push-Up', 3, '10 reps', 45, 'a'], ['Lat Pulldown', 3, '10 reps', 45, 'a'], ['Seated Dumbbell Overhead Press', 3, '10 reps', 45, 'b'], ['Dumbbell Chest Fly', 1, '10 reps', 30, 'b'], ['Dumbbell Biceps Curl', 1, '10 reps', 30, 'c'], ['Dumbbell Lateral Raise', 1, '10 reps', 30, 'c'], ['Pallof Press', 3, '6 reps each side', 30]],
-  'p2lower-a': [['Barbell Back Squat', 3, '8 reps', 45, 'a'], ['Side Plank', 3, '30 seconds each side', 30, 'a'], ['Romanian Deadlift', 2, '10 reps', 45]],
-  'p2lower-b': [['Split Squat', 1, '10 reps each leg', 45, 'a'], ['Side Plank', 3, '30 seconds each side', 30, 'a'], ['Dumbbell Sumo Squat', 3, '10 reps', 45, 'b'], ['Glute Bridge', 1, '12 reps', 30, 'b']],
+  'p2lower-a': [['Barbell Back Squat', 3, '8 reps', 45, 'a'], ['Side Plank', 3, '30 seconds each side', 30], ['Romanian Deadlift', 2, '10 reps', 45, 'a']],
+  'p2lower-b': [['Split Squat', 1, '10 reps each leg', 45, 'a'], ['Side Plank', 3, '30 seconds each side', 30, 'b'], ['Dumbbell Sumo Squat', 3, '10 reps', 45, 'a'], ['Glute Bridge', 1, '12 reps', 30, 'b']],
   'p3upper-a': [['Dumbbell Bench Press', 3, '8 reps', 90, 'a'], ['Seated Cable Row', 3, '10 reps', 90, 'a'], ['Dumbbell Overhead Press', 3, '8 reps', 90, 'b'], ['Dumbbell Chest Fly', 2, '10 reps', 30, 'b'], ['Dumbbell Biceps Curl', 2, '10 reps', 30, 'c'], ['Dumbbell Lateral Raise', 2, '10 reps', 30, 'c'], ['Side Plank', 2, '30 seconds each side', 30]],
   'p3upper-b': [['Push-Up', 3, '8 reps', 90, 'a'], ['Lat Pulldown', 3, '8 reps', 90, 'a'], ['Seated Dumbbell Overhead Press', 3, '8 reps', 90, 'b'], ['Dumbbell Chest Fly', 2, '10 reps', 30, 'b'], ['Dumbbell Biceps Curl', 2, '10 reps', 30, 'c'], ['Dumbbell Lateral Raise', 2, '10 reps', 30, 'c'], ['Pallof Press', 1, '6 reps each side', 30, 'd'], ['Side Plank', 1, '30 seconds each side', 30, 'd']],
   'p3lower-a': [['Barbell Back Squat', 3, '6 reps', 90], ['Romanian Deadlift', 2, '8 reps', 90, 'a'], ['Leg Curl', 1, '10 reps', 30, 'a'], ['Side Plank', 3, '30 seconds each side', 30]],
@@ -2595,11 +2600,11 @@ const TIME_FIT_DOSE: Record<string, DoseRow[]> = {
   'p5lower-a': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Barbell Back Squat', 3, '3 reps', 180, 'a'], ['Leg Curl', 1, '8 reps', 30, 'b'], ['Side Plank', 3, '30 seconds each side', 30, 'b']],
   'p5lower-b': [['Kettlebell Swing', 2, '5 reps', 120, 'a'], ['Split Squat', 2, '5 reps each leg', 120, 'a'], ['Lateral Lunge', 1, '8 reps each leg', 45, 'b'], ['Dumbbell Sumo Squat', 1, '8 reps', 45, 'b'], ['Side Plank', 3, '30 seconds each side', 30]],
   'track-block-1': [['Dumbbell Bench Press', 2, '12 reps', 45, 'a'], ['Seated Cable Row', 2, '12 reps', 45, 'a'], ['Dumbbell Chest Fly', 1, '12 reps', 45, 'b'], ['Dumbbell Biceps Curl', 1, '12 reps', 45, 'b']],
-  'track-block-2': [['Dumbbell Overhead Press', 2, '12 reps', 45, 'a'], ['Dumbbell Lateral Raise', 1, '12 reps', 45, 'a'], ['Lateral Lunge', 1, '8 reps each leg', 45, 'b'], ['Side Plank', 2, '15 seconds each side', 30, 'b'], ['Glute Bridge', 1, '12 reps', 30]],
+  'track-block-2': [['Dumbbell Overhead Press', 2, '12 reps', 45], ['Dumbbell Lateral Raise', 1, '12 reps', 45, 'b'], ['Lateral Lunge', 1, '8 reps each leg', 45, 'b'], ['Side Plank', 2, '15 seconds each side', 30, 'b'], ['Glute Bridge', 1, '12 reps', 30, 'b']],
   'track-block-1-p2': [['Dumbbell Bench Press', 3, '10 reps', 45, 'a'], ['Seated Cable Row', 3, '10 reps', 45, 'a'], ['Dumbbell Chest Fly', 1, '10 reps', 30, 'b'], ['Dumbbell Biceps Curl', 1, '10 reps', 30, 'b'], ['Barbell Back Squat', 2, '8 reps', 45]],
-  'track-block-2-p2': [['Dumbbell Overhead Press', 3, '10 reps', 45, 'a'], ['Dumbbell Lateral Raise', 1, '10 reps', 30, 'a'], ['Lateral Lunge', 1, '10 reps each leg', 45, 'b'], ['Side Plank', 2, '30 seconds each side', 30, 'b'], ['Glute Bridge', 2, '12 reps', 30]],
+  'track-block-2-p2': [['Dumbbell Overhead Press', 3, '10 reps', 45], ['Dumbbell Lateral Raise', 1, '10 reps', 30, 'b'], ['Lateral Lunge', 1, '10 reps each leg', 45, 'b'], ['Side Plank', 2, '30 seconds each side', 30, 'b'], ['Glute Bridge', 2, '12 reps', 30, 'b']],
   'track-block-1-p3': [['Dumbbell Bench Press', 3, '8 reps', 90, 'a'], ['Seated Cable Row', 3, '10 reps', 90, 'a'], ['Dumbbell Chest Fly', 2, '10 reps', 30, 'b'], ['Dumbbell Biceps Curl', 2, '10 reps', 30, 'b']],
-  'track-block-2-p3': [['Dumbbell Overhead Press', 3, '8 reps', 90, 'a'], ['Dumbbell Lateral Raise', 2, '10 reps', 30, 'a'], ['Split Squat', 1, '10 reps each leg', 45, 'b'], ['Glute Bridge', 2, '12 reps', 30, 'b'], ['Side Plank', 2, '30 seconds each side', 30]],
+  'track-block-2-p3': [['Dumbbell Overhead Press', 3, '8 reps', 90], ['Dumbbell Lateral Raise', 2, '10 reps', 30, 'b'], ['Split Squat', 1, '10 reps each leg', 45, 'b'], ['Glute Bridge', 2, '12 reps', 30, 'b'], ['Side Plank', 2, '30 seconds each side', 30]],
   'core-balance-mobility': [['Pallof Press', 2, '8 reps each side', 30, 'a'], ['Side Plank', 2, '15 seconds each side', 30, 'a'], ['Glute Bridge', 2, '12 reps', 30]],
   'core-balance-mobility-light': [['Bird Dog', 1, '8 reps each side', 30, 'a'], ['Side Plank', 1, '15 seconds each side', 30, 'a']],
   'day1-first': [['Dumbbell Goblet Squat', 1, '12 reps', 60], ['Seated Cable Row', 1, '12 reps', 60], ['Dead Bug', 1, '8 reps', 30]],
@@ -3358,7 +3363,9 @@ export const EXERCISE_FALLBACKS: Record<string, string[]> = {
   'glute-bridge': ['Lateral Lunge', 'Romanian Deadlift', 'Split Squat', 'Walking Lunge', 'Bodyweight Squat', 'Step-Up', 'Hip Thrust'],
   'bird-dog': ['Side Plank', 'Pallof Press', 'Standing Trunk Rotation', 'Dead Bug'],
   'dead-bug': ['Side Plank', 'Pallof Press', 'Bird Dog', 'Standing Trunk Rotation'],
-  'side-plank': ['Lateral Lunge', 'Dumbbell Lateral Raise', 'Dead Bug'],
+  // Standing core options last, for floor-transfer flags where the
+  // lunge and lateral raise are already in the session.
+  'side-plank': ['Lateral Lunge', 'Dumbbell Lateral Raise', 'Dead Bug', 'Pallof Press', 'Standing March'],
 };
 
 export function exerciseNeeds(ex: Exercise): string | null {
@@ -3883,21 +3890,36 @@ export function exerciseContraindicationReason(name: string, flags: string[]): s
   if (supineMove && cats.has('pregnancy')) {
     return 'lying on your back does not fit your pregnancy flag';
   }
+  if (supineMove && cats.has('hypertension')) {
+    return 'seated or standing moves only with your high blood pressure flag, so lying-down work is swapped out';
+  }
+  // Getting down to the floor and back up is its own risk with
+  // osteoporosis, a bleeding disorder, or a healing area. The
+  // noFloorTransfer rule existed but no move was ever checked
+  // against it, so floor core work was prescribed as written.
+  const floorMove = /dead bug|side plank|^plank$|bird dog|glute bridge|crunch|leg raise|russian twist|floor press/.test(n);
+  if (floorMove && rules.noFloorTransfer) {
+    return 'getting down to the floor and back up does not fit your health flags, so a standing or seated version is swapped in';
+  }
   const proneMove = /bird dog|leg curl|^prone/.test(n);
   if (proneMove && cats.has('pregnancy')) {
     return 'lying face down does not fit your pregnancy flag';
   }
   const heavyMove = /^barbell /.test(n);
-  if (heavyMove && (cats.has('hypertension') || cats.has('heart') || cats.has('osteoporosis'))) {
-    const label = cats.has('osteoporosis') && !cats.has('hypertension') && !cats.has('heart')
-      ? CONTRA_LABEL.osteoporosis
-      : cats.has('heart') ? CONTRA_LABEL.heart : CONTRA_LABEL.hypertension;
+  if (heavyMove && rules.noHeavy) {
+    const label = cats.has('heart') ? CONTRA_LABEL.heart
+      : cats.has('hypertension') ? CONTRA_LABEL.hypertension
+      : cats.has('osteoporosis') ? CONTRA_LABEL.osteoporosis
+      : cats.has('acute-injury') ? CONTRA_LABEL['acute-injury'] : CONTRA_LABEL['recent-injury'];
     return `heavy barbell lifting does not fit your ${label} flag`;
   }
   const impactMove = /kettlebell swing|jump|plyometric|burpee|bounding|hopping/.test(n);
-  if (impactMove && (cats.has('pregnancy') || cats.has('osteoporosis') || cats.has('diabetes'))) {
+  if (impactMove && rules.noHighImpact) {
     const label = cats.has('pregnancy') ? CONTRA_LABEL.pregnancy
-      : cats.has('osteoporosis') ? CONTRA_LABEL.osteoporosis : CONTRA_LABEL.diabetes;
+      : cats.has('osteoporosis') ? CONTRA_LABEL.osteoporosis
+      : cats.has('diabetes') ? CONTRA_LABEL.diabetes
+      : cats.has('bleeding') ? CONTRA_LABEL.bleeding
+      : cats.has('acute-injury') ? CONTRA_LABEL['acute-injury'] : CONTRA_LABEL['recent-injury'];
     return `high impact work does not fit your ${label} flag`;
   }
   return null;
@@ -4539,7 +4561,7 @@ export const ARMOR: ArmorPiece[] = [
   { id: 'summitforged-greaves', name: 'Summitforged Greaves', tier: 'Rare', set: 'Summitforged', how: 'Finish 50 workouts.', effect: 'Fifty workouts. The road is worn smooth under your feet.', tip: "Fifty workouts. At this point you are not trying to be consistent, you just are. Protect the routine." },
   { id: 'crown-year', name: 'Crown of the Summit', tier: 'Mythical', how: 'Pass a review retest with clean form, approved by Derek.', effect: 'A crown for a long road, well walked.', tip: "A retest is a report card, not a judgment. Whatever it says, it tells us what to train next." },
   { id: 'cloak-year', name: 'Cloak of Twenty Wins', tier: 'Legendary', how: 'Earn 20 badges.', effect: 'Twenty wins sewn into one cloak.', tip: "Twenty badges means twenty different kinds of effort. Variety keeps training fresh and joints happy." },
-  { id: 'boots-year', name: 'Boots of a Thousand Minutes', tier: 'Legendary', how: 'Log 2,000 minutes of cardio in total.', effect: 'Two thousand minutes of moving. Your heart knows the road.', tip: "Two thousand minutes of cardio. Your heart and legs thank you every time you climb stairs." },
+  { id: 'boots-year', name: 'Boots of Two Thousand Minutes', tier: 'Legendary', how: 'Log 2,000 minutes of cardio in total.', effect: 'Two thousand minutes of moving. Your heart knows the road.', tip: "Two thousand minutes of cardio. Your heart and legs thank you every time you climb stairs." },
   // Epic weapons: inspired by famous weapons from popular movies and
   // shows, renamed so nothing here uses a movie, show, or brand name.
   // Legendary and Mythical, so they stay hidden until earned.

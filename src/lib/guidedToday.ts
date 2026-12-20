@@ -124,6 +124,18 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
       done: true,
       action: { label: 'Open Train', tab: 'train' },
     });
+  } else if (workoutDone && !ctx.severeBlock) {
+    // Trained anyway on a rest or light day: the in-workout fix-up
+    // work already happened, and the separate-day overflow belongs
+    // between strength days, not stacked on after today's workout.
+    push({
+      id: 'corrective',
+      title: 'Fix-up warm-up',
+      why: 'Done inside today\u2019s workout. Any separate fix-up work goes on a day between strength days, not after this workout.',
+      minutes: 'Done today',
+      done: true,
+      action: { label: 'Open Train', tab: 'train' },
+    });
   } else if (ctx.severeBlock || ((ctx.restDay || lightDay) && ctx.correctiveSeparateMinutes > 0)) {
     // A separate fix-up day only exists when some corrective work
     // does not fit inside a workout (or strength is blocked). On a

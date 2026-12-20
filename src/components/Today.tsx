@@ -174,7 +174,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
     let corr = 0;
     try { corr = correctivePlanForDoc(doc, cap).inWorkoutMinutes || 0; } catch { corr = 0; }
     let exercises = w.exercises
-      ? resolveSessionExercises(w.exercises, doc.equipment, [...(doc.dislikedExercises || []), ...(doc.hurtExercises || [])])
+      ? resolveSessionExercises(w.exercises, doc.equipment, [...(doc.dislikedExercises || []), ...(doc.hurtExercises || [])], [...(doc.healthFlags || []), ...(doc.contraindications || [])])
           .filter((i) => !i.resolved.unavailable)
           .map((i) => i.resolved.exercise)
       : [];
@@ -416,9 +416,18 @@ export default function Today({ ctx }: { ctx: Ctx }) {
     const plannedDay = plan.split.days[(lastSplitIndex(doc, plan.split.days, plan.style) + 1) % plan.split.days.length];
     const lastGroups = latestWorkoutSplitGroups(doc, plan.split.days, plan.style);
     const trainedYesterday = doc.lastWorkoutDate === yesterdayStr;
-    return plan.style === 'ppl' || plan.style === 'upper-lower'
-      ? trainedYesterday && lastGroups.includes(plannedDay?.group || '')
-      : trainedYesterday;
+    if (plan.style === 'ppl' || plan.style === 'upper-lower') {
+      return trainedYesterday && lastGroups.includes(plannedDay?.group || '');
+    }
+    // Short sessions: a block day after a block day rests, but a
+    // block after the core day trains. Same rule as Train; guided
+    // used to rest after any workout, core day included.
+    if (plan.style === 'short') {
+      return trainedYesterday
+        && String(latestWorkout(doc)?.workoutId || '').startsWith('track-block-')
+        && String(plannedDay?.workoutId || '').startsWith('track-block-');
+    }
+    return trainedYesterday;
   })();
   const trainedToday = (doc.workouts || []).some((w) => isTodayLocal(w.date));
   const guidedSteps = (() => {
@@ -498,7 +507,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           collapsed. Small card, avatar + name and level only. The
           hero below stays collapsed by default with its badge. */}
       <div className="card gold-frame">
-        <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={moodToday?.face === 'struggling' || moodToday?.face === 'tired' ? moodToday.face : undefined} action={todayAction} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
+        <GuardianAvatar guardian={doc.guardian} backItemAllowed={assessmentApproved(doc)} level={level} size="large" face={moodToday?.face === 'struggling' || moodToday?.face === 'tired' ? moodToday.face : undefined} action={todayAction} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
       </div>
 
       <GuidedToday ctx={ctx} steps={guidedSteps} />
@@ -734,7 +743,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         )}
         {lastLoggedLabel(doc.checkins) && <p className="small muted">{lastLoggedLabel(doc.checkins)}.</p>}
         <p className="small"><strong>{checkinPreferenceText(doc)}</strong></p>
-        <label>How do you want to check in with Derek?</label>
+        <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>How do you want to check in with Derek?</p>
         <p className="small muted">Tapping one only saves your pick. It does not book a call. Booking is at the bottom of this section.</p>
         <div className="row">
           {([['text', 'Text check-in in the app'], ['live-call', 'Live video call with Derek']] as const).map(([v, label]) => (
@@ -746,7 +755,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         <p className="small muted">Daily check-in is in the app: you complete your tasks in the app, no call. Live video call with Derek, 30 minutes, up to once a week. Pick 1, 2, 3, or 4 a month. You request times in the app, Derek confirms the time and sends the call link, or you schedule it outside the app. The app itself does not do the video call. Recorded video is not a check-in type. It is only for form-check clips, in the assessment and attached to a message about form.</p>
         {doc.checkinMode === 'live-call' && (
           <>
-            <label>How many video calls a month?</label>
+            <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>How many video calls a month?</p>
             <p className="small muted">Video check-ins are 30 minutes each, at most once a week. Pick 1, 2, 3, or 4 a month.</p>
             <div className="row">
               {checkinFrequenciesForMode(doc.checkinMode).map(({ value: v, label }) => (
@@ -787,7 +796,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
             <input id="ci-note" value={checkinNote} maxLength={500} onChange={(e) => setCheckinNote(e.target.value)} placeholder="Optional, in your own words" />
             <p className="small muted">If you have sharp, new, or worsening pain, write it in the note and see a doctor or physical therapist. {checkinNote.length} of 500 characters.</p>
             {painNoteMatches(checkinNote) && (
-              <p className="notice">Your note mentions pain. Logging this check-in flags the pain, and workouts, cardio, quests, and fix-up work stay blocked until Derek clears it. That is on purpose, so you do not train through pain. Still log it, and message Derek below with what happened.</p>
+              <p className="notice" role="status">Your note mentions pain. Logging this check-in flags the pain, and workouts, cardio, quests, and fix-up work stay blocked until Derek clears it. That is on purpose, so you do not train through pain. Still log it, and message Derek below with what happened.</p>
             )}
             <button
               className="primary"
@@ -1101,7 +1110,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                 style={{ padding: 6, lineHeight: 0, minWidth: 60, minHeight: 60 }}
               >
                 <GuardianEmote emote={e.id} guardian={doc.guardian} size={44} />
-                <span style={{ display: 'block', fontSize: 11, lineHeight: '14px', marginTop: 2 }}>{e.label}</span>
+                <span style={{ display: 'block', fontSize: '0.75rem', lineHeight: 1.2, marginTop: 2 }}>{e.label}</span>
               </button>
             ))}
           </div>

@@ -45,13 +45,13 @@ function signed(n: number): string {
 
 interface WeighIn { t: number; date: string; weight: number }
 
-export function weighInsFor(doc: ProfileDoc): WeighIn[] {
+export function weighInsFor(doc: ProfileDoc, now = Date.now()): WeighIn[] {
   const byDay = new Map<string, WeighIn>();
   for (const m of doc.measurements || []) {
     if ((m as { kind?: string }).kind !== 'weigh-in') continue;
     const t = ms(m.date);
     const weight = num((m as { weight?: unknown }).weight);
-    if (!Number.isFinite(t) || !(weight >= 50 && weight <= 700)) continue;
+    if (!Number.isFinite(t) || t > now + DAY || !(weight >= 50 && weight <= 700)) continue;
     const day = localDayKey(new Date(t));
     const prev = byDay.get(day);
     if (!prev || t > prev.t) byDay.set(day, { t, date: String(m.date), weight });
@@ -77,26 +77,47 @@ function goalText(doc: ProfileDoc): string {
 
 export function nutritionGoalKind(doc: ProfileDoc): 'weight-loss' | 'muscle-strength' | null {
   const types = (doc.goals || []).map((g) => String(g.type || ''));
-  const text = goalText(doc);
-  const wantsLoss = types.includes('weight-loss') || /\b(lose|loss|fat loss|weight loss|lean out|slim)\b/.test(text);
-  const wantsMuscle = /\b(muscle|gain|bulk|bigger|build)\b/.test(text);
-  const wantsStrength = types.includes('stronger') || /\b(stronger|strength)\b/.test(text);
   const latest = (weighInsFor(doc)[weighInsFor(doc).length - 1]?.weight) ?? doc.body?.weightLb ?? null;
   const goalWeight = doc.body?.goalWeightLb ?? null;
-  // A goal weight above current weight is a gain goal even when the
-  // picked goal only says stronger.
-  if (wantsMuscle || (wantsStrength && goalWeight && latest && goalWeight > latest + 2)) return 'muscle-strength';
-  if (wantsLoss) return 'weight-loss';
-  if (wantsStrength) return 'muscle-strength';
-  if (types.includes('eat-better')) return 'weight-loss';
+  // A picked goal type is the client's stated goal and wins over
+  // free text. A weight-loss client who also wrote "build muscle"
+  // (recomposition) is still judged on the scale and waist, never
+  // told the scale should creep up. Eat-better on its own has no
+  // measurable stall, so it never triggers a plateau prompt.
+  if (types.includes('weight-loss')) return 'weight-loss';
+  if (types.includes('stronger')) return 'muscle-strength';
+  if (types.length > 0) return null;
+  // Free text only when no goal was picked, and only in phrases
+  // that name the outcome. "Build habits", "gain confidence", and
+  // "not lose my balance" are not muscle or weight-loss goals.
+  const text = goalText(doc);
+  if (/\b(lose|losing|loss of)\s+(weight|fat|pounds|lbs|the belly|belly fat)\b|\bfat loss\b|\bweight loss\b|\blean out\b/.test(text)) return 'weight-loss';
+  if (/\b(build|gain|add|grow)\s+(muscle|mass|size|weight)\b|\bbulk(ing)? up\b|\bget (stronger|bigger)\b|\bstronger\b|\bstrength\b/.test(text)) return 'muscle-strength';
+  // A goal weight well above current weight is a gain goal even
+  // when the words do not say so.
+  if (goalWeight && latest && goalWeight > latest + 5) return 'muscle-strength';
+  if (goalWeight && latest && goalWeight < latest - 5) return 'weight-loss';
   return null;
+}
+
+/** Weight the protein target is figured from. Goal weight is the
+ * base (0.7 to 1g per lb of target bodyweight), but a goal weight
+ * far from the latest weigh-in reads as a typo or a stale entry,
+ * so it is capped near current weight instead of printing an
+ * absurd target (a 260 lb goal on a 200 lb client is not a
+ * 182 to 260g protein target). */
+function proteinTargetBase(doc: ProfileDoc): number | null {
+  const latest = weighInsFor(doc)[weighInsFor(doc).length - 1]?.weight || doc.body?.weightLb || null;
+  const goal = doc.body?.goalWeightLb || null;
+  if (goal && latest) return Math.min(Math.max(goal, latest * 0.7), latest * 1.15);
+  return goal || latest;
 }
 
 function proteinFacts(doc: ProfileDoc, now: number): { ticks14: number; days14: number; fact: string | null } {
   const since = now - 14 * DAY;
   const rows = (doc.proteinMeals || []).filter((p) => ms(p.date) >= since && ms(p.date) <= now + DAY);
   const days = new Set(rows.map((p) => localDayKey(new Date(ms(p.date))))).size;
-  const targetBase = doc.body?.goalWeightLb || (weighInsFor(doc)[weighInsFor(doc).length - 1]?.weight) || doc.body?.weightLb || null;
+  const targetBase = proteinTargetBase(doc);
   const lowTarget = targetBase ? Math.round(targetBase * 0.7) : null;
   // Grams only count as evidence on days where at least 3 meals carry
   // grams; a single ticked meal with grams says nothing about the day.
@@ -129,7 +150,7 @@ function adherence(doc: ProfileDoc, now: number) {
   const workouts28 = (doc.workouts || []).filter((w) => ms(w.date) >= now - 28 * DAY && ms(w.date) <= now + DAY).length;
   const cardio21 = Math.round(cardioCreditedSum(doc.cardio || [], since21));
   const stepDays21 = new Set((doc.steps || [])
-    .filter((s) => ms(s.date) >= since21 && num((s as { steps?: unknown }).steps) > 0)
+    .filter((s) => ms(s.date) >= since21 && ms(s.date) <= now + DAY && num((s as { steps?: unknown }).steps) >= 3000)
     .map((s) => localDayKey(new Date(ms(s.date))))).size;
   const planned = Math.max(2, Math.min(6, doc.trainingDays || 3));
   // About two thirds of the planned strength work over 3 weeks.
@@ -141,7 +162,7 @@ function adherence(doc: ProfileDoc, now: number) {
 function baseFacts(doc: ProfileDoc, now: number) {
   const adh = adherence(doc, now);
   const protein = proteinFacts(doc, now);
-  const targetBase = doc.body?.goalWeightLb || (weighInsFor(doc)[weighInsFor(doc).length - 1]?.weight) || doc.body?.weightLb || null;
+  const targetBase = proteinTargetBase(doc);
   const proteinTarget = targetBase
     ? `${Math.round(targetBase * 0.7)} to ${Math.round(targetBase)}g of protein a day (0.7 to 1g per lb of goal weight)`
     : '0.7 to 1g of protein per lb of goal weight a day';
@@ -160,7 +181,7 @@ export function nutritionPlateauFor(doc: ProfileDoc, now = Date.now()): Nutritio
   const kind = nutritionGoalKind(doc);
   if (!kind || !doc.assessmentDone) return null;
   const { adh, protein, proteinTarget, healthLine, foodFacts } = baseFacts(doc, now);
-  const weighIns = weighInsFor(doc);
+  const weighIns = weighInsFor(doc, now);
   const latest = weighIns[weighIns.length - 1];
   const trainingLine = `${adh.workouts21} workouts and ${adh.cardio21} cardio minutes logged in the last 3 weeks. The training side is getting done.`;
 
@@ -199,7 +220,7 @@ export function nutritionPlateauFor(doc: ProfileDoc, now = Date.now()): Nutritio
     // Muscle / strength: training consistent, no new PR in 4 weeks,
     // and body weight not climbing (or not weighed recently enough
     // to tell). A recent PR means it is working; stay quiet.
-    const prTimes = (doc.prs || []).map((p) => ms(p.date)).filter(Number.isFinite).sort((a, b) => a - b);
+    const prTimes = (doc.prs || []).map((p) => ms(p.date)).filter((t) => Number.isFinite(t) && t <= now + DAY).sort((a, b) => a - b);
     const lastPr = prTimes[prTimes.length - 1];
     const prRecent = lastPr !== undefined && now - lastPr < 28 * DAY;
     if (prRecent) return null;
@@ -232,10 +253,11 @@ export function nutritionPlateauFor(doc: ProfileDoc, now = Date.now()): Nutritio
   // food is not tracked (nutrition off, or protein logs missing/light)
   // and there is not enough trend data above to judge results yet.
   // Only after the goal has had 3 weeks to run.
-  const goalStarted = Math.min(
-    ...[...(doc.goals || []).map((g) => ms(g.started)), ms(doc.joinedAt)].filter(Number.isFinite),
-    now,
-  );
+  // The 3-week clock runs from when this goal started, not from
+  // when the account joined: a goal picked yesterday on an old
+  // account has not had 3 weeks to stall.
+  const goalStarts = (doc.goals || []).map((g) => ms(g.started)).filter(Number.isFinite);
+  const goalStarted = goalStarts.length ? Math.min(...goalStarts) : ms(doc.joinedAt);
   const foodBlind = !doc.nutritionEnabled || protein.ticks14 < 7;
   if (adh.strengthOk && foodBlind && now - goalStarted >= 21 * DAY) {
     return {
@@ -275,7 +297,9 @@ export function plateauDismissed(doc: ProfileDoc, p: NutritionPlateau, now = Dat
   if (!st.dismissedKey || !st.dismissedKey.startsWith(plateauKeyPrefix(p))) return false;
   const at = ms(st.dismissedAt);
   if (!Number.isFinite(at)) return st.dismissedKey === p.key;
-  return now - at < 28 * DAY;
+  // A future stamp (clock skew or a bad save) must not silence
+  // the prompt for weeks past its own date.
+  return at <= now + DAY && now - at < 28 * DAY;
 }
 
 /** Messaged Derek about food within the last 2 weeks, whatever the
@@ -283,7 +307,7 @@ export function plateauDismissed(doc: ProfileDoc, p: NutritionPlateau, now = Dat
  * does not come back just because a new weigh-in changed the key. */
 export function plateauMessagedRecently(doc: ProfileDoc, now = Date.now()): boolean {
   const st = doc.nutritionPlateau || {};
-  return !!st.messageSentAt && Number.isFinite(ms(st.messageSentAt)) && now - ms(st.messageSentAt) < 14 * DAY;
+  return !!st.messageSentAt && Number.isFinite(ms(st.messageSentAt)) && ms(st.messageSentAt) <= now + DAY && now - ms(st.messageSentAt) < 14 * DAY;
 }
 
 /** Whether the prompt should show right now, honoring snooze, a
@@ -330,7 +354,7 @@ export function journalCycle(doc: ProfileDoc, now = Date.now()): JournalCycle {
   const startMs = ms(st.journalStartedAt);
   const startDay = Number.isFinite(startMs) ? localDayKey(new Date(startMs)) : null;
   const entries = (doc.nutritionJournal || [])
-    .filter((e) => e.text && e.text.trim() && Number.isFinite(ms(e.date)))
+    .filter((e) => e.text && e.text.trim() && Number.isFinite(ms(e.date)) && localDayKey(new Date(ms(e.date))) <= localDayKey(new Date(now)))
     .map((e) => ({ t: ms(e.date), day: localDayKey(new Date(ms(e.date))) }))
     .filter((e) => !startDay || e.day >= startDay);
   const days = [...new Set(entries.map((e) => e.day))].sort();

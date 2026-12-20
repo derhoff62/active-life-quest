@@ -6,9 +6,12 @@ import type { ClassId } from '../lib/types';
 import GuardianAvatar from './GuardianAvatar';
 import {
   BUILD_OPTIONS,
+  CLASS_DEFAULT_COLORS,
   DEFAULT_HAIR,
   GUARDIAN_COLORS,
   GUARDIAN_GEMS,
+  HAIR_COLORS,
+  HAIR_COLOR_HEX,
   HAIR_LABELS,
   HAIR_OPTIONS,
   SKIN_HEX,
@@ -33,6 +36,7 @@ interface OnboardingDraft {
   cape: boolean;
   look: 'Female' | 'Male';
   hair: string;
+  hairColor: string;
   build: 'Slim' | 'Athletic' | 'Strong';
   skinColor: string;
   bodyColor: string;
@@ -83,16 +87,18 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
   const pick = <T extends string>(list: readonly T[], v: unknown, fallback: T): T =>
     (typeof v === 'string' && (list as readonly string[]).includes(v) ? v as T : fallback);
   const initLook: 'Female' | 'Male' = draft?.look === 'Male' ? 'Male' : 'Female';
-  const initBody = pick(COLORS, draft?.bodyColor, 'Navy');
-  const initArm = pick(COLORS, draft?.armColor, 'Navy');
-  const initLeg = pick(COLORS, draft?.legColor, 'Navy');
-  const initCapeColor = pick(COLORS, draft?.capeColor, 'Crimson');
+  const initClass: ClassId = pick(CLASSES.map((c) => c.id), draft?.classId, 'Guardian');
+  const initPalette = CLASS_DEFAULT_COLORS[initClass];
+  const initBody = pick(COLORS, draft?.bodyColor, initPalette.body as typeof COLORS[number]);
+  const initArm = pick(COLORS, draft?.armColor, initPalette.arm as typeof COLORS[number]);
+  const initLeg = pick(COLORS, draft?.legColor, initPalette.leg as typeof COLORS[number]);
+  const initCapeColor = pick(COLORS, draft?.capeColor, initPalette.cape as typeof COLORS[number]);
   // Overall color tracks body/arms/legs; the cape is an accent
   // (Crimson on the default Guardian) and does not make it Mixed.
   const initParts = [initBody, initArm, initLeg];
   const [step, setStep] = useState(draft?.step === 2 ? 2 : 1);
   const [name, setName] = useState(typeof draft?.name === 'string' ? draft.name.slice(0, 40) : '');
-  const [classId, setClassId] = useState<ClassId>(pick(CLASSES.map((c) => c.id), draft?.classId, 'Guardian'));
+  const [classId, setClassId] = useState<ClassId>(initClass);
   // Overall color is '' (Mixed) whenever the part colors differ, so
   // the select never claims one color while the parts show another.
   const [color, setColor] = useState<string>(
@@ -102,6 +108,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
   const [cape, setCape] = useState(typeof draft?.cape === 'boolean' ? draft.cape : true);
   const [look, setLook] = useState<'Female' | 'Male'>(initLook);
   const [hair, setHair] = useState(hairForLook(initLook, draft?.hair));
+  const [hairColor, setHairColor] = useState<string>(pick(HAIR_COLORS, draft?.hairColor, 'Brown'));
   // Remember the hair picked for each look, so toggling Female/Male
   // and back does not throw the first pick away.
   const [hairByLook, setHairByLook] = useState<Record<'Female' | 'Male', string>>({
@@ -134,12 +141,6 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
   const equipmentRef = useRef<HTMLDivElement | null>(null);
   const topRef = useRef<HTMLDivElement | null>(null);
   const prevStep = useRef(step);
-
-  const CLASS_PALETTES: Record<ClassId, { color: string; body: string; arm: string; leg: string; cape: string }> = {
-    Guardian: { color: 'Navy', body: 'Navy', arm: 'Navy', leg: 'Navy', cape: 'Crimson' },
-    Ranger: { color: 'Forest', body: 'Forest', arm: 'Forest', leg: 'Brown', cape: 'Forest' },
-    Spellweaver: { color: 'Purple', body: 'Purple', arm: 'Purple', leg: 'Purple', cape: 'Purple' },
-  };
 
   const [goal, setGoal] = useState(
     draft?.goal && GOAL_TYPES.some((g) => g.id === draft.goal)
@@ -180,7 +181,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
   useEffect(() => {
     if (savingRef.current) return;
     const next: OnboardingDraft = {
-      step, name, classId, color, gem, cape, look, hair, build, skinColor,
+      step, name, classId, color, gem, cape, look, hair, hairColor, build, skinColor,
       bodyColor, armColor, legColor, capeColor, skippedLook, goal, goalTouched,
       why, equipment, checkinMode, checkinFrequency, reminderPhone,
       reminderEmailOk, reminderTextOk,
@@ -190,15 +191,19 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
     } catch {
       /* storage full or unavailable: the form still works this visit */
     }
-  }, [doc.email, step, name, classId, color, gem, cape, look, hair, build, skinColor, bodyColor, armColor, legColor, capeColor, skippedLook, goal, goalTouched, why, equipment, checkinMode, checkinFrequency, reminderPhone, reminderEmailOk, reminderTextOk]);
+  }, [doc.email, step, name, classId, color, gem, cape, look, hair, hairColor, build, skinColor, bodyColor, armColor, legColor, capeColor, skippedLook, goal, goalTouched, why, equipment, checkinMode, checkinFrequency, reminderPhone, reminderEmailOk, reminderTextOk]);
 
   const pickClass = (id: ClassId) => {
-    const cur = CLASS_PALETTES[classId];
-    const untouched = color === cur.color && bodyColor === cur.body && armColor === cur.arm && legColor === cur.leg && capeColor === cur.cape;
+    const cur = CLASS_DEFAULT_COLORS[classId];
+    const untouched = bodyColor === cur.body && armColor === cur.arm && legColor === cur.leg && capeColor === cur.cape;
     setClassId(id);
     if (untouched) {
-      const next = CLASS_PALETTES[id];
-      setColor(next.color); setBodyColor(next.body); setArmColor(next.arm); setLegColor(next.leg); setCapeColor(next.cape);
+      const next = CLASS_DEFAULT_COLORS[id];
+      // Overall color is Mixed ('') when parts differ (Ranger legs),
+      // so the select never claims one color the parts do not show.
+      const parts = [next.body, next.arm, next.leg];
+      setColor(parts.every((v) => v === parts[0]) ? parts[0] : '');
+      setBodyColor(next.body); setArmColor(next.arm); setLegColor(next.leg); setCapeColor(next.cape);
     }
     // Suggest the new class goal only until the client picks a goal
     // themselves. Going Back and tapping Next used to reset a goal
@@ -221,13 +226,13 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
 
   const lookTouched =
     name.trim() !== '' || classId !== 'Guardian' || color !== 'Navy' || gem !== 'Sapphire'
-    || !cape || look !== 'Female' || hair !== 'Long' || build !== 'Athletic'
+    || !cape || look !== 'Female' || hair !== 'Long' || hairColor !== 'Brown' || build !== 'Athletic'
     || skinColor !== 'Light' || bodyColor !== 'Navy' || armColor !== 'Navy'
     || legColor !== 'Navy' || capeColor !== 'Crimson';
 
   function doSkip() {
     setPreSkip({
-      name, classId, color, gem, cape, look, hair, build, skinColor,
+      name, classId, color, gem, cape, look, hair, hairColor, build, skinColor,
       bodyColor, armColor, legColor, capeColor,
     });
     setPreSkipHair(hairByLook);
@@ -236,7 +241,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
     setName('Brave Beginner');
     setClassId('Guardian');
     setColor('Navy'); setBodyColor('Navy'); setArmColor('Navy'); setLegColor('Navy'); setCapeColor('Crimson');
-    setGem('Sapphire'); setCape(true); setLook('Female'); setHair('Long'); setBuild('Athletic'); setSkinColor('Light');
+    setGem('Sapphire'); setCape(true); setLook('Female'); setHair('Long'); setHairColor('Brown'); setBuild('Athletic'); setSkinColor('Light');
     setHairByLook({ Female: DEFAULT_HAIR.Female, Male: DEFAULT_HAIR.Male });
     if (!goalTouched) setGoal(CLASS_SUGGESTED_GOALS.Guardian?.[0] || 'weight-loss');
     setStep(2);
@@ -250,6 +255,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
     setCape(preSkip.cape ?? true);
     setLook(preSkip.look === 'Male' ? 'Male' : 'Female');
     setHair(hairForLook(preSkip.look === 'Male' ? 'Male' : 'Female', preSkip.hair));
+    setHairColor(pick(HAIR_COLORS, preSkip.hairColor, 'Brown'));
     if (preSkipHair) setHairByLook(preSkipHair);
     setPreSkipHair(null);
     setBuild(preSkip.build || 'Athletic');
@@ -317,7 +323,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
       /* ignore */
     }
     update((d) => {
-      d.guardian = { name: name.trim() || 'Brave Beginner', classId, color: color || bodyColor, gem, cape, look, hair, build, skinColor, bodyColor, armColor, legColor, capeColor };
+      d.guardian = { name: name.trim() || 'Brave Beginner', classId, color: color || bodyColor, gem, cape, look, hair, hairColor, build, skinColor, bodyColor, armColor, legColor, capeColor };
       d.guardianPicked = true;
       d.tutorialDone = true;
       d.equipment = equipment;
@@ -378,7 +384,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
         <p>Your guardian is your character in the game. They walk the journey with you. Pick a class, then give them a name. You can customize later in Gear, so this does not have to be perfect. You can change class later in Gear too: your spells (your game moves) and workout focus change, and your progress stays.</p>
         {renderSkip('top')}
         <div className="guardian-sticky-preview">
-          <GuardianAvatar guardian={{ name: name.trim() || 'Your guardian', classId, color: color || bodyColor, gem, cape, look, hair, build, skinColor, bodyColor, armColor, legColor, capeColor }} level={1} size="compact" label={`${name.trim() || 'Your guardian'} the ${classId} · Level 1`} />
+          <GuardianAvatar guardian={{ name: name.trim() || 'Your guardian', classId, color: color || bodyColor, gem, cape, look, hair, hairColor, build, skinColor, bodyColor, armColor, legColor, capeColor }} backItemAllowed={false} level={1} size="compact" label={`${name.trim() || 'Your guardian'} the ${classId} · Level 1`} />
           <div className="guardian-preview-text">
             <strong style={{ overflowWrap: 'anywhere' }}>{name.trim() || 'Your guardian'} the {classId}</strong>
             <p className="small muted" style={{ margin: '2px 0 0' }}>Level 1 · {look} · {HAIR_LABELS[hair] || hair}</p>
@@ -421,6 +427,21 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
               style={hair === h ? SELECTED : {}}
             >
               {hair === h ? '✓ ' : ''}{HAIR_LABELS[h] || h}
+            </button>
+          ))}
+        </div>
+        <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>Hair color</p>
+        <div className="row" role="group" aria-label="Hair color">
+          {HAIR_COLORS.map((hc) => (
+            <button
+              key={hc}
+              type="button"
+              onClick={() => setHairColor(hc)}
+              style={hairColor === hc ? { ...SELECTED, borderColor: '#c9a227', borderWidth: 2 } : {}}
+              aria-pressed={hairColor === hc}
+            >
+              <span aria-hidden style={{ display: 'inline-block', width: 14, height: 14, borderRadius: '50%', background: HAIR_COLOR_HEX[hc][0], marginRight: 6, verticalAlign: 'middle', border: '1px solid #5b6b7a' }} />
+              {hairColor === hc ? '✓ ' : ''}{hc}
             </button>
           ))}
         </div>

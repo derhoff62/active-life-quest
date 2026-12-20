@@ -73,7 +73,7 @@ export default function Faq({ ctx }: { ctx: Ctx }) {
       <div className="card">
         <h2>About Derek, pricing, and the beta</h2>
         <p>
-          <strong>Derek Hoffman</strong>, NASM certified personal trainer, certified nutrition coach, and corrective exercise specialist, in Centralia and Chehalis, Washington. Active Life Personal Training by Derek is online coaching only, with no in-person location for this app. Questions: <a href="mailto:activelifepersonal@gmail.com">activelifepersonal@gmail.com</a>.
+          <strong>Derek Hoffman</strong>, NASM Certified Personal Trainer (CPT), NASM Certified Nutrition Coach (CNC), and NASM Corrective Exercise Specialist (CES), in Centralia and Chehalis, Washington. Active Life Personal Training by Derek is online coaching only, with no in-person location for this app. Questions: <a href="mailto:activelifepersonal@gmail.com">activelifepersonal@gmail.com</a>.
         </p>
         <p>
           <strong>Price after the beta:</strong> $150 a month, $420 for 3 months, $810 for 6 months, or $1,530 for 12 months. Two people in one household are $135 a month each.

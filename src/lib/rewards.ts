@@ -7,6 +7,7 @@
 import { ARMOR, BADGES, BOSS_ROUNDS, CREATURES } from './data';
 import { levelForXp, metCompanionIds, titleForLevel, STREAK_BONUSES, type GuardianState, type ProfileDoc } from './store';
 import type { PuppetAction } from '../components/GuardianAvatar';
+import { cosmeticById } from './badgeCosmetics';
 
 export type RewardPicture =
   | { kind: 'guardian'; guardian: GuardianState | null; level: number; action?: PuppetAction }
@@ -79,7 +80,9 @@ export function diffRewards(before: ProfileDoc, next: ProfileDoc): RewardLine[] 
   for (const id of (next.badges || []).filter((b) => !beforeBadges.has(b))) {
     const badge = BADGES.find((b) => b.id === id);
     lines.push({
-      text: badge ? `New badge: ${badge.name}. See it in Gear.` : 'New badge earned. See it in Gear.',
+      text: badge
+        ? `New badge: ${badge.name}. It unlocks ${cosmeticById(id)?.name ?? 'a guardian cosmetic'}. Equip it in Gear, under Customize guardian.`
+        : 'New badge earned. See it in Gear.',
       picture: { kind: 'badge', badgeId: id },
       actionPic: { kind: 'guardian', guardian: next.guardian, level, action: 'dance' },
     });

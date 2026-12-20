@@ -71,6 +71,26 @@ export const app = new Hono<{ Bindings: Env }>();
 // both entry points (Worker and Pages Function) because both mount
 // this app.
 app.use("/api/*", async (c, next) => {
+  // CSRF defense in depth behind SameSite=Lax cookies: a browser
+  // always sends Origin on a mutating fetch/form post, so a
+  // cross-origin Origin (or Sec-Fetch-Site: cross-site) on a write
+  // is never the app itself. Requests with no Origin (curl, health
+  // checks) still pass; they carry no ambient cookie authority a
+  // browser would attach.
+  if (c.req.method !== "GET" && c.req.method !== "HEAD") {
+    const origin = c.req.header("origin");
+    let crossOrigin = c.req.header("sec-fetch-site") === "cross-site";
+    if (origin) {
+      try {
+        crossOrigin = crossOrigin || new URL(origin).host !== new URL(c.req.url).host;
+      } catch {
+        crossOrigin = true;
+      }
+    }
+    if (crossOrigin) {
+      return apiError(c, 403, "CROSS_ORIGIN", "That request did not come from this app, so nothing was changed.");
+    }
+  }
   await next();
   c.header("Cache-Control", "no-store");
   c.header("X-Content-Type-Options", "nosniff");
@@ -233,7 +253,15 @@ async function readJson(
   c: AppContext,
 ): Promise<Record<string, unknown> | null> {
   try {
-    const body: unknown = await c.req.json();
+    // Bound the body before parsing: the largest legit body is a
+    // profile PUT (PROFILE_MAX_BYTES plus its envelope). Without a
+    // cap, an unauthenticated multi-megabyte JSON body is parsed
+    // (and a huge password PBKDF2-hashed) before any check runs.
+    const declared = Number(c.req.header("content-length") || 0);
+    if (declared > PROFILE_MAX_BYTES + 200_000) return null;
+    const text = await c.req.text();
+    if (text.length > PROFILE_MAX_BYTES + 200_000) return null;
+    const body: unknown = JSON.parse(text);
     if (body && typeof body === "object" && !Array.isArray(body)) {
       return body as Record<string, unknown>;
     }
@@ -247,12 +275,17 @@ function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
+// Session ids are stored HASHED (SHA-256), like reset tokens: a
+// database leak must not hand out live client or Coach sessions.
+// Rows written before this change hold the raw id; lookups accept
+// either form so nobody is signed out by the deploy, and the raw
+// row is upgraded to the hash on first use.
 async function createSession(db: Sql, userId: string): Promise<string> {
   const id = randomHex(32);
   const expires = new Date(
     Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000,
   ).toISOString();
-  await db`INSERT INTO sessions (id, user_id, expires_at) VALUES (${id}, ${userId}, ${expires})`;
+  await db`INSERT INTO sessions (id, user_id, expires_at) VALUES (${await hashToken(id)}, ${userId}, ${expires})`;
   return id;
 }
 
@@ -261,7 +294,7 @@ async function createCoachSession(db: Sql): Promise<string> {
   const expires = new Date(
     Date.now() + COACH_HOURS * 60 * 60 * 1000,
   ).toISOString();
-  await db`INSERT INTO coach_sessions (id, expires_at) VALUES (${id}, ${expires})`;
+  await db`INSERT INTO coach_sessions (id, expires_at) VALUES (${await hashToken(id)}, ${expires})`;
   return id;
 }
 
@@ -273,11 +306,21 @@ async function getSessionUser(
   if (!sessionId) {
     return null;
   }
-  const rows = (await db`SELECT u.id, u.email, u.display_name AS "displayName"
+  const hashed = await hashToken(sessionId);
+  const rows = (await db`SELECT u.id, u.email, u.display_name AS "displayName", s.id AS "sessionRowId"
     FROM sessions s
     JOIN users u ON u.id = s.user_id
-    WHERE s.id = ${sessionId} AND s.expires_at > now()`) as unknown as Array<SessionUser>;
-  return rows.length > 0 ? rows[0] : null;
+    WHERE (s.id = ${hashed} OR s.id = ${sessionId}) AND s.expires_at > now()`) as unknown as Array<SessionUser & { sessionRowId: string }>;
+  if (rows.length === 0) return null;
+  if (rows[0].sessionRowId === sessionId) {
+    // Legacy raw row: upgrade it to the hash in place.
+    try {
+      await db`UPDATE sessions SET id = ${hashed} WHERE id = ${sessionId}`;
+    } catch (e) {
+      console.error("session hash upgrade failed", e);
+    }
+  }
+  return rows[0];
 }
 
 async function requireSession(
@@ -292,10 +335,18 @@ async function hasCoachSession(c: AppContext, db: Sql): Promise<boolean> {
   if (!sessionId) {
     return false;
   }
+  const hashed = await hashToken(sessionId);
   const rows = (await db`SELECT id FROM coach_sessions
-    WHERE id = ${sessionId} AND expires_at > now()`) as unknown as Array<{
+    WHERE (id = ${hashed} OR id = ${sessionId}) AND expires_at > now()`) as unknown as Array<{
     id: string;
   }>;
+  if (rows.length > 0 && rows[0].id === sessionId) {
+    try {
+      await db`UPDATE coach_sessions SET id = ${hashed} WHERE id = ${sessionId}`;
+    } catch (e) {
+      console.error("coach session hash upgrade failed", e);
+    }
+  }
   return rows.length > 0;
 }
 
@@ -485,6 +536,52 @@ function rateLimited(c: AppContext, retryAfterSeconds: number, what: string) {
 // incoming one. Keep these in step with severeImbalanceForDoc,
 // correctiveBlockActive, and currentWeekForDoc in lib/store.ts.
 const RETEST_WEEKS_SERVER = [4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52];
+// Economy mirrors (audit slice 3, Dec 20, 2026). The server cannot
+// import lib/data, so the ids and boss table the save merge
+// validates against are mirrored here. Keep in step with BADGES,
+// ARMOR, and BOSS_ROUNDS in lib/data.ts: an id not listed here can
+// never be stored, so a tampered client cannot invent badges or
+// gear (or pad the badge count gear reads) with made-up strings.
+const BADGE_IDS_SERVER = new Set([
+  "three-in-a-row", "week-1-finished", "three-day-checkin", "full-sequence-week", "balance-breakthrough", "150-club",
+  "phase-1-finisher", "phase-2-finisher", "phase-3-finisher", "first-pr", "five-prs", "two-to-three-strength",
+  "cycle-1-finisher", "cycle-2-finisher", "cycle-3-finisher", "cycle-4-finisher", "year-finisher", "ten-prs",
+  "twenty-five-workouts", "fifty-workouts", "two-week-checkin", "cardio-1000", "sleep-30", "measurement-tracker",
+]);
+const ARMOR_IDS_SERVER = new Set([
+  "travelers-boots", "apprentice-gloves", "sturdy-belt", "trail-cloak", "iron-bracers", "wanderers-helm",
+  "sturdy-pauldrons", "trail-leggings", "guardians-tabard", "veterans-chestplate", "peakforged-helm", "peakforged-chestplate",
+  "peakforged-greaves", "peakforged-gauntlets", "stormforged-helm", "stormforged-chestplate", "stormforged-greaves", "stormforged-gauntlets",
+  "blade-long-game", "bow-steady-steps", "staff-deep-rest", "trailwarden-cloak", "ember-shortblade", "riverstep-boots",
+  "sunforged-chestplate", "stormcaller-longbow", "gauntlets-many-wins", "voidforged-greatblade", "mantle-long-road", "circlet-full-journey",
+  "emberforged-helm", "emberforged-chestplate", "emberforged-greaves", "tideforged-helm", "tideforged-chestplate", "tideforged-greaves",
+  "summitforged-helm", "summitforged-chestplate", "summitforged-greaves", "crown-year", "cloak-year", "boots-year",
+  "epic-excalibur", "epic-stormhammer", "epic-starforged-blade", "epic-windrunner-bow", "epic-starfall-staff", "epic-vanguard-shield",
+  "epic-truthbound-lasso", "epic-shadowstep-dagger", "epic-feral-claws", "epic-helm-mountain-king", "epic-helm-horned-north", "epic-helm-dragonlord",
+  "epic-helm-winged-swift", "epic-helm-first-light",
+]);
+const BOSS_ROUNDS_SERVER: Array<{ id: string; week: number; maxHp: number; unlockPhase: number }> = [
+  { id: "boss-week-4", week: 4, maxHp: 300, unlockPhase: 1 },
+  { id: "boss-week-8", week: 8, maxHp: 400, unlockPhase: 2 },
+  { id: "boss-week-12", week: 12, maxHp: 500, unlockPhase: 3 },
+  { id: "boss-week-16", week: 16, maxHp: 550, unlockPhase: 3 },
+  { id: "boss-week-20", week: 20, maxHp: 600, unlockPhase: 4 },
+  { id: "boss-week-24", week: 24, maxHp: 650, unlockPhase: 4 },
+  { id: "boss-week-28", week: 28, maxHp: 700, unlockPhase: 4 },
+  { id: "boss-week-32", week: 32, maxHp: 750, unlockPhase: 4 },
+  { id: "boss-week-36", week: 36, maxHp: 800, unlockPhase: 4 },
+  { id: "boss-week-40", week: 40, maxHp: 850, unlockPhase: 4 },
+  { id: "boss-week-44", week: 44, maxHp: 900, unlockPhase: 4 },
+  { id: "boss-week-48", week: 48, maxHp: 950, unlockPhase: 4 },
+  { id: "boss-week-52", week: 52, maxHp: 1000, unlockPhase: 4 },
+];
+// One save can only gain so much XP. The honest ceiling is a long
+// offline stretch syncing at once (a perfect day is roughly 200 XP,
+// so this is about two offline weeks); a single tampered PUT asking
+// for a million XP lands at the cap instead. Repeated capped PUTs
+// can still creep, which is why the award ledger stays on the
+// before-charging list; this stops the one-shot level-30 forgery.
+const XP_GAIN_CAP_PER_SAVE = 3000;
 const CES_IDS_SERVER = ["feet-turn-out", "heel-rise", "overpronation", "knee-dominance", "knee-valgus", "knee-varus", "asymmetric-weight-shift", "excessive-anterior-pelvic-tilt", "excessive-forward-trunk-lean", "excessive-posterior-pelvic-tilt", "arms-fall-forward", "scapular-winging", "shoulder-elevation-forward-head", "shoulder-elevation-no-forward-head", "elbow-flexion", "non-neutral-wrist", "forward-head-posture"];
 
 function asRecord(v: unknown): Record<string, unknown> {
@@ -613,7 +710,9 @@ function mergeCoachFields(
   incoming: Record<string, unknown>,
   stored: Record<string, unknown> | null,
 ): void {
-  if (!stored) return;
+  // A missing stored doc is a fresh account, not a free pass: run
+  // the same pins and economy checks against an empty doc.
+  stored = stored ?? {};
   const pin = (field: string) => {
     if (field in stored) incoming[field] = stored[field];
     else delete incoming[field];
@@ -633,6 +732,34 @@ function mergeCoachFields(
   pin("cesSheet");
   pin("balanceBaseline");
   pin("assessmentReviewedAt");
+  // Program clock: assessmentApprovedAt and the week anchor are
+  // written by Coach review (or derived once from the review date).
+  // Left unpinned, a tampered client could move the anchor months
+  // into the past and unlock every boss round and retest week at
+  // once. Once stored they never move on a client save; before
+  // they are stored, an anchor earlier than Derek's review, or a
+  // week past the placement/retest floor, is clamped back.
+  if (stored.assessmentApprovedAt || stored.weekAnchorAt || stored.weekAnchorWeek) {
+    pin("assessmentApprovedAt");
+    pin("weekAnchorAt");
+    pin("weekAnchorWeek");
+  } else if (typeof stored.assessmentReviewedAt === "string" && stored.assessmentReviewedAt) {
+    const reviewedAt = stored.assessmentReviewedAt;
+    if (typeof incoming.assessmentApprovedAt === "string" && incoming.assessmentApprovedAt < reviewedAt) {
+      incoming.assessmentApprovedAt = reviewedAt;
+    }
+    if (typeof incoming.weekAnchorAt === "string" && incoming.weekAnchorAt < reviewedAt) {
+      incoming.weekAnchorAt = reviewedAt;
+    }
+    const startingPhase = Number(asRecord(stored.assessment).startingPhase || 1);
+    const baseWeek = startingPhase >= 4 ? 13 : startingPhase === 3 ? 9 : startingPhase === 2 ? 5 : 1;
+    const floor = Math.min(52, Math.max(baseWeek, ...asList(stored.retests)
+      .filter((r) => r && r.status !== "pending")
+      .map((r) => Number(r.week || 0) + 1)));
+    if (typeof incoming.weekAnchorWeek === "number" && incoming.weekAnchorWeek > floor) {
+      incoming.weekAnchorWeek = floor;
+    }
+  }
   // Assessment status: a client may submit/resubmit (pending) or
   // retake (back to pending), but may never approve itself.
   if (incoming.assessmentStatus === "approved" && stored.assessmentStatus !== "approved") {
@@ -781,6 +908,44 @@ function mergeCoachFields(
       xpAllowance += stamped > 0 ? Math.min(stamped, 20) : QUEST_XP[kind];
     }
   }
+  // Paid-entry undo (audit slice 3): cardio, sleep, steps, and
+  // measurement logs stamp xpGain on the entry, and undoing one
+  // takes that XP back off on the client. The floor below used to
+  // resurrect it on save while the entry stayed deleted, so
+  // log -> undo -> re-log earned the same XP forever. A stored
+  // entry gone from the incoming doc now permits a decrease of
+  // exactly its stamped gain, capped at what that log can pay.
+  // Once gone from the stored doc it can never pay out again.
+  {
+    const PAID_ENTRY_CAPS: Record<string, number> = {
+      cardio: 15,
+      sleep: 10,
+      steps: 5,
+      measurements: 5,
+    };
+    for (const [field, cap] of Object.entries(PAID_ENTRY_CAPS)) {
+      const incomingIds = new Set(
+        asList(incoming[field])
+          .filter((e) => e && typeof e === "object" && e.id != null)
+          .map((e) => String(e.id)),
+      );
+      for (const e of asList(stored[field])) {
+        if (!e || typeof e !== "object" || e.id == null || incomingIds.has(String(e.id))) continue;
+        xpAllowance += Math.min(cleanNum(e.xpGain), cap);
+      }
+    }
+  }
+  // XP is a whole number, never negative, and one save gains at
+  // most XP_GAIN_CAP_PER_SAVE over the stored total (see the
+  // constant). The floor below still protects Coach-awarded XP
+  // from a stale save.
+  {
+    const storedXp = cleanNum(stored.xp);
+    const incomingXp = typeof incoming.xp === "number" && Number.isFinite(incoming.xp)
+      ? Math.max(0, Math.floor(incoming.xp))
+      : storedXp;
+    incoming.xp = Math.min(incomingXp, storedXp + XP_GAIN_CAP_PER_SAVE);
+  }
   if (typeof stored.xp === "number" && (typeof incoming.xp !== "number" || incoming.xp < stored.xp)) {
     // Floor, not a forced value: a save that deleted a workout and
     // also earned XP keeps the earnings, and a decrease larger than
@@ -788,26 +953,116 @@ function mergeCoachFields(
     const floor = Math.max(0, stored.xp - xpAllowance);
     incoming.xp = typeof incoming.xp === "number" ? Math.max(incoming.xp, floor) : stored.xp;
   }
-  const unionStrings = (field: string, removals?: Set<string>) => {
-    const a = (Array.isArray(incoming[field]) ? (incoming[field] as unknown[]) : []).filter(
-      (x) => !removals || !removals.has(String(x)),
-    );
-    const b = Array.isArray(stored[field]) ? (stored[field] as unknown[]) : [];
-    const seen = new Set(a.map(String));
-    incoming[field] = [
-      ...a,
-      ...b.filter((x) => !seen.has(String(x)) && (!removals || !removals.has(String(x)))),
-    ];
+  const unionStrings = (field: string, removals?: Set<string>, known?: Set<string>) => {
+    // Deduped and, for badges/gear, restricted to real ids:
+    // duplicates used to survive the union and pad the badge count
+    // gear thresholds read, and invented ids were stored forever.
+    const clean = (list: unknown): string[] =>
+      Array.isArray(list)
+        ? [...new Set(list.filter((x): x is string => typeof x === "string" && (!known || known.has(x))))]
+            .filter((x) => !removals || !removals.has(x))
+        : [];
+    const a = clean(incoming[field]);
+    const b = clean(stored[field]);
+    const seen = new Set(a);
+    incoming[field] = [...a, ...b.filter((x) => !seen.has(x))];
   };
   // Verified removals are stripped from the incoming lists too, not
   // just permitted to be absent: a stale-save merge on the client
   // unions earned sets, which would otherwise resurrect a badge or
   // gear piece the deletion just took back. A piece still earned by
   // the remaining history recomputes back on the client.
-  unionStrings("badges", badgeRemovals);
-  unionStrings("armorEarned", gearRemovals);
-  unionStrings("armorEarnedEver", gearRemovals);
-  unionStrings("rarityEarned", gearRemovals);
+  unionStrings("badges", badgeRemovals, BADGE_IDS_SERVER);
+  unionStrings("armorEarned", gearRemovals, ARMOR_IDS_SERVER);
+  unionStrings("armorEarnedEver", gearRemovals, ARMOR_IDS_SERVER);
+  unionStrings("rarityEarned", gearRemovals, ARMOR_IDS_SERVER);
+  // Streak milestones are paid once (7/14/30): union with the
+  // stored set so deleting a paid milestone cannot re-earn it,
+  // and drop any other value.
+  {
+    const paid = new Set([7, 14, 30]);
+    const keep = (list: unknown): number[] =>
+      Array.isArray(list) ? list.filter((x): x is number => typeof x === "number" && paid.has(x)) : [];
+    incoming.streakBonuses = [...new Set([...keep(incoming.streakBonuses), ...keep(stored.streakBonuses)])].sort((a, b) => a - b);
+  }
+  // PRs: the same record twice is one record. Exact duplicates
+  // (same move, weight, reps, day) collapse so PR-count gear and
+  // badges cannot be padded by copying an entry.
+  if (Array.isArray(incoming.prs)) {
+    const seenPr = new Set<string>();
+    incoming.prs = asList(incoming.prs).filter((pr) => {
+      if (!pr || typeof pr !== "object") return false;
+      const key = `${String(pr.exercise ?? "")}|${String(pr.weight ?? "")}|${String(pr.reps ?? "")}|${String(pr.date ?? "").slice(0, 10)}`;
+      if (seenPr.has(key)) return false;
+      seenPr.add(key);
+      return true;
+    });
+  }
+  // Mana is a 0-10 pool, level is derived from XP, and the daily
+  // cast counters are small: clamp all three so a tampered save
+  // cannot store mana 9999, a level the XP does not support, or a
+  // negative cast count that buys extra attacks.
+  {
+    const clampInt = (v: unknown, lo: number, hi: number, fallback: number): number => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.max(lo, Math.min(hi, Math.floor(n))) : fallback;
+    };
+    incoming.mana = clampInt(incoming.mana, 0, 10, clampInt(stored.mana, 0, 10, 10));
+    incoming.bossCastsToday = clampInt(incoming.bossCastsToday, 0, 15, 0);
+    incoming.powerChargeUsed = clampInt(incoming.powerChargeUsed, 0, 1, 0);
+    let level = 1;
+    let need = 100;
+    let remaining = cleanNum(incoming.xp);
+    while (remaining >= need && level < 30) {
+      remaining -= need;
+      level += 1;
+      need = 100 + (level - 1) * 25;
+    }
+    incoming.level = level;
+  }
+  // Boss HP: known rounds only, whole numbers inside the round's
+  // HP, never healing back up, and a round the STORED profile has
+  // not unlocked (approval, phase, and week all read from stored,
+  // never incoming) cannot lose HP at all. Before, one tampered
+  // save set every boss to 0 and collected the boss gear.
+  {
+    const storedHp = asRecord(stored.bossHp);
+    const incomingHp = asRecord(incoming.bossHp);
+    const approved = assessmentApprovedStored(stored);
+    const phase = correctiveBlockForStored(stored)
+      ? 1
+      : Number(stored.phaseOverride || asRecord(stored.assessment).startingPhase || 1);
+    const week = currentWeekForStored(stored);
+    const nextHp: Record<string, number> = {};
+    // Total damage one save can deal across every round. A perfect
+    // day of casts is a few hundred damage; this allows a short
+    // offline stretch to sync at once while stopping a one-save
+    // clear of a late boss. Excess damage is held back (HP stays
+    // higher), never the whole save.
+    let damageBudget = 600;
+    for (const boss of BOSS_ROUNDS_SERVER) {
+      const storedVal = typeof storedHp[boss.id] === "number" && Number.isFinite(storedHp[boss.id] as number)
+        ? Math.max(0, Math.min(boss.maxHp, Math.floor(storedHp[boss.id] as number)))
+        : null;
+      const unlocked = approved && phase >= boss.unlockPhase && week >= boss.week;
+      if (!unlocked) {
+        if (storedVal !== null) nextHp[boss.id] = storedVal;
+        continue;
+      }
+      const incomingVal = typeof incomingHp[boss.id] === "number" && Number.isFinite(incomingHp[boss.id] as number)
+        ? Math.max(0, Math.min(boss.maxHp, Math.floor(incomingHp[boss.id] as number)))
+        : null;
+      const ceiling = storedVal ?? boss.maxHp;
+      let value = incomingVal === null ? storedVal : Math.min(incomingVal, ceiling);
+      if (value !== null && value < ceiling) {
+        const dealt = ceiling - value;
+        if (dealt > damageBudget) value = ceiling - damageBudget;
+        damageBudget -= Math.min(dealt, damageBudget);
+      }
+      if (value !== null) nextHp[boss.id] = value;
+    }
+    incoming.bossHp = nextHp;
+  }
   // Messages: Coach reply / call confirmation pinned by message id;
   // a stored message missing from the incoming doc is restored.
   const mergeById = (
@@ -1090,10 +1345,10 @@ app.post("/api/auth/signup", async (c) => {
     typeof body.displayName === "string"
       ? body.displayName.trim().slice(0, 100)
       : "";
-  if (!isValidEmail(email)) {
+  if (email.length > 254 || !isValidEmail(email)) {
     return c.json({ error: "Enter a valid email address." }, 400);
   }
-  if (password.length < 8) {
+  if (password.length < 8 || password.length > 200) {
     return c.json({ error: "Password must be at least 8 characters." }, 400);
   }
   const db = getDb(c);
@@ -1167,7 +1422,12 @@ app.post("/api/auth/login", async (c) => {
     displayName: string | null;
   }>;
   const user = rows[0];
-  if (!user || !(await verifyPassword(password, user.passwordHash))) {
+  // Unknown email still pays one PBKDF2, so response timing does
+  // not reveal whether the account exists.
+  const passwordOk = user
+    ? password.length <= 200 && (await verifyPassword(password, user.passwordHash))
+    : (await hashPassword(password.slice(0, 200)), false);
+  if (!user || !passwordOk) {
     await recordRateFailure(db, loginKey, { limit: 10, windowSeconds: 900, lockSeconds: 900, escalate: true });
     await recordRateFailure(db, loginIpKey, { limit: 50, windowSeconds: 900, lockSeconds: 900, escalate: true });
     return apiError(c, 401, "INVALID_CREDENTIALS", "Email or password is not correct.");
@@ -1192,10 +1452,10 @@ app.post("/api/auth/logout", async (c) => {
   let confirmed = false;
   if (db) {
     try {
-      if (sessionId) await db`DELETE FROM sessions WHERE id = ${sessionId}`;
+      if (sessionId) await db`DELETE FROM sessions WHERE id = ${sessionId} OR id = ${await hashToken(sessionId)}`;
       // Signing out on a shared device must not leave a live Coach
       // session behind for the next person.
-      if (coachSessionId) await db`DELETE FROM coach_sessions WHERE id = ${coachSessionId}`;
+      if (coachSessionId) await db`DELETE FROM coach_sessions WHERE id = ${coachSessionId} OR id = ${await hashToken(coachSessionId)}`;
       confirmed = true;
     } catch (e) {
       console.error("logout session delete failed", e);
@@ -1250,6 +1510,8 @@ app.post("/api/auth/forgot", async (c) => {
       const token = randomHex(32);
       const tokenHash = await hashToken(token);
       const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+      // One live reset code per account: a new request kills the old.
+      await db`DELETE FROM password_resets WHERE user_id = ${user.id} AND used_at IS NULL`;
       await db`INSERT INTO password_resets (user_id, token_hash, expires_at)
         VALUES (${user.id}, ${tokenHash}, ${expires})`;
     }
@@ -1265,7 +1527,7 @@ app.post("/api/auth/reset", async (c) => {
   const token = typeof body.token === "string" ? body.token.trim() : "";
   const newPassword =
     typeof body.newPassword === "string" ? body.newPassword : "";
-  if (!token || newPassword.length < 8) {
+  if (!token || token.length > 200 || newPassword.length < 8 || newPassword.length > 200) {
     return c.json(
       { error: "Password must be at least 8 characters." },
       400,
@@ -1290,10 +1552,18 @@ app.post("/api/auth/reset", async (c) => {
     await recordRateFailure(db, resetKey, { limit: 10, windowSeconds: 3600, lockSeconds: 3600, escalate: true });
     return apiError(c, 400, "RESET_INVALID", "This reset link is not valid or has expired.");
   }
+  // Claim the token atomically: two parallel resets with the same
+  // code must not both set a password. The loser gets the same
+  // invalid-link answer as an expired code.
+  const claimed = (await db`UPDATE password_resets SET used_at = now()
+    WHERE id = ${reset.id} AND used_at IS NULL RETURNING id`) as unknown as Array<{ id: string }>;
+  if (claimed.length === 0) {
+    return apiError(c, 400, "RESET_INVALID", "This reset link is not valid or has expired.");
+  }
   await clearRateLimit(db, resetKey);
   const passwordHash = await hashPassword(newPassword);
   await db`UPDATE users SET password_hash = ${passwordHash}, updated_at = now() WHERE id = ${reset.userId}`;
-  await db`UPDATE password_resets SET used_at = now() WHERE id = ${reset.id}`;
+  await db`DELETE FROM password_resets WHERE user_id = ${reset.userId} AND used_at IS NULL`;
   await db`DELETE FROM sessions WHERE user_id = ${reset.userId}`;
   return c.json({ ok: true });
 });
@@ -1311,7 +1581,7 @@ app.post("/api/auth/change-password", async (c) => {
     body && typeof body.currentPassword === "string" ? body.currentPassword : "";
   const newPassword =
     body && typeof body.newPassword === "string" ? body.newPassword : "";
-  if (!currentPassword || newPassword.length < 8) {
+  if (!currentPassword || currentPassword.length > 200 || newPassword.length < 8 || newPassword.length > 200) {
     return apiError(c, 400, "PASSWORD_TOO_SHORT", "Your new password needs at least 8 characters.");
   }
   if (newPassword !== newPassword.trim()) {
@@ -1344,7 +1614,7 @@ app.post("/api/auth/change-password", async (c) => {
   await db`UPDATE users SET password_hash = ${passwordHash}, updated_at = now() WHERE id = ${user.id}`;
   const sessionId = getCookie(c, SESSION_COOKIE);
   if (sessionId) {
-    await db`DELETE FROM sessions WHERE user_id = ${user.id} AND id <> ${sessionId}`;
+    await db`DELETE FROM sessions WHERE user_id = ${user.id} AND id <> ${sessionId} AND id <> ${await hashToken(sessionId)}`;
   } else {
     await db`DELETE FROM sessions WHERE user_id = ${user.id}`;
   }
@@ -1360,8 +1630,37 @@ app.delete("/api/auth/account", async (c) => {
   if (!user) {
     return sessionExpired(c);
   }
+  // Delete the uploaded bytes too, not just the account rows:
+  // assessment/check-in videos and progress photos in R2 would
+  // otherwise outlive the account with no listing pointing at them.
+  // Best effort per object; the account delete still proceeds.
+  const bucket = c.env.VIDEOS;
+  if (bucket) {
+    const doc = await getProfileDoc(db, user.id);
+    const keys = new Set<string>();
+    const collect = (list: unknown) => {
+      for (const e of asList(list)) {
+        if (typeof e?.key === "string") keys.add(e.key);
+        const v = e?.video as Record<string, unknown> | undefined;
+        if (v && typeof v.key === "string") keys.add(v.key);
+      }
+    };
+    collect(doc?.assessmentVideos);
+    collect(doc?.progressPhotos);
+    collect(doc?.checkins);
+    collect(doc?.messages);
+    for (const key of keys) {
+      if (!key.includes(`/${user.id}/`)) continue;
+      try {
+        await bucket.delete(key);
+      } catch (e) {
+        console.error("account delete upload cleanup failed", e);
+      }
+    }
+  }
   await db`DELETE FROM users WHERE id = ${user.id}`;
   deleteCookie(c, SESSION_COOKIE, { path: "/" });
+  deleteCookie(c, COACH_COOKIE, { path: "/" });
   return c.json({ ok: true });
 });
 
@@ -1659,14 +1958,16 @@ app.put("/api/profile", async (c) => {
   } else if (!isRetakeSubmission) {
     delete profile.correctiveOverrideReviewedAt;
   }
-  // Earned back-item gate (Dec 18, 2026): back-item slot choice
-  // saves with the guardian customization, so validate it here.
-  // Approval-gated slots (phase3, balance) read the STORED profile
-  // (assessment status, retests, phaseOverride, balance), never the
-  // incoming one, so a tampered client cannot self-approve its way
-  // to them. Level, streak, and boss wings read client-reported
-  // stats, the same accepted residual gap as XP and badges. An
-  // unearned or unknown pick is pinned back to the stored choice.
+  // Earned back-item gate (Dec 18, 2026; aligned Dec 20, 2026):
+  // mirrors earnedBackItemSlots in lib/store.ts exactly. Every slot
+  // is approval-gated like gear, streak is the longest ever (not
+  // just the current run), phase3 needs an APPROVED clean Week 12
+  // retest, and balance reads the STORED profile, never the
+  // incoming one, so a tampered client cannot self-approve or
+  // self-report its way to a slot. Level and boss count still read
+  // client-reported stats, the same accepted residual gap as XP
+  // and badges. An unearned or unknown pick is pinned back to the
+  // stored choice.
   {
     const guardian = profile.guardian as Record<string, unknown> | null;
     const legacyWingToSlot: Record<string, string> = { feathered: "level8", fairy: "balance", shadow: "boss", dragon: "phase3", phoenix: "streak", crystal: "level12" };
@@ -1684,10 +1985,10 @@ app.put("/api/profile", async (c) => {
       }
       const storedRetests = Array.isArray(existing?.retests) ? (existing.retests as Array<Record<string, unknown>>) : [];
       const cleanWeek12 = storedRetests.some(
-        (r) => Number(r?.week || 0) === 12 && r?.clean === true && r?.status !== "pending" && r?.status !== "not-yet",
+        (r) => Number(r?.week || 0) === 12 && r?.clean === true && r?.status === "approved",
       );
       const storedBalance = existing?.balanceBaseline as { left?: number; right?: number } | null | undefined;
-      const balanceTests = Array.isArray(profile.balanceTests) ? (profile.balanceTests as Array<Record<string, unknown>>) : [];
+      const balanceTests = Array.isArray(existing?.balanceTests) ? (existing.balanceTests as Array<Record<string, unknown>>) : [];
       const balanceBest = storedApproved
         ? Math.max(
             Number(storedBalance?.left || 0),
@@ -1701,31 +2002,47 @@ app.put("/api/profile", async (c) => {
           .filter(Boolean),
       );
       let streak = 0;
-      let graceUsed = false;
-      const day = new Date();
-      const keyOf = (d: Date) => d.toISOString().slice(0, 10);
-      if (!checkinDays.has(keyOf(day))) day.setUTCDate(day.getUTCDate() - 1);
-      if (checkinDays.has(keyOf(day))) {
-        while (true) {
-          if (checkinDays.has(keyOf(day))) {
-            streak += 1;
-            day.setUTCDate(day.getUTCDate() - 1);
-          } else if (!graceUsed) {
-            graceUsed = true;
-            day.setUTCDate(day.getUTCDate() - 1);
-          } else break;
+      {
+        const days = [...checkinDays].filter(Boolean).sort();
+        let run = 0;
+        let prev = "";
+        for (const dayKey of days) {
+          if (prev) {
+            const gap = Math.round((new Date(`${dayKey}T12:00:00Z`).getTime() - new Date(`${prev}T12:00:00Z`).getTime()) / 86400000);
+            run = gap === 1 ? run + 1 : 1;
+          } else run = 1;
+          streak = Math.max(streak, run);
+          prev = dayKey;
         }
+        // Live streak with one grace day, same floor the client uses.
+        let live = 0;
+        let graceUsed = false;
+        const day = new Date();
+        const keyOf = (d: Date) => d.toISOString().slice(0, 10);
+        if (!checkinDays.has(keyOf(day))) day.setUTCDate(day.getUTCDate() - 1);
+        if (checkinDays.has(keyOf(day))) {
+          while (true) {
+            if (checkinDays.has(keyOf(day))) {
+              live += 1;
+              day.setUTCDate(day.getUTCDate() - 1);
+            } else if (!graceUsed) {
+              graceUsed = true;
+              day.setUTCDate(day.getUTCDate() - 1);
+            } else break;
+          }
+        }
+        streak = Math.max(streak, live);
       }
       const bossesBeaten = Object.values(
         (profile.bossHp && typeof profile.bossHp === "object" ? profile.bossHp : {}) as Record<string, unknown>,
       ).filter((hp) => typeof hp === "number" && hp <= 0).length;
       const earned: Record<string, boolean> = {
-        level8: level >= 8,
+        level8: storedApproved && level >= 8,
         balance: balanceBest >= 45,
-        boss: bossesBeaten >= 3,
-        phase3: cleanWeek12 || (storedApproved && Number(existing?.phaseOverride || 0) >= 4),
-        streak: streak >= 30,
-        level12: level >= 12,
+        boss: storedApproved && bossesBeaten >= 3,
+        phase3: storedApproved && (cleanWeek12 || Number(existing?.phaseOverride || 0) >= 4),
+        streak: storedApproved && streak >= 30,
+        level12: storedApproved && level >= 12,
       };
       if (!earned[pick]) {
         const storedGuardian = existing?.guardian as Record<string, unknown> | null;
@@ -1746,6 +2063,45 @@ app.put("/api/profile", async (c) => {
     } else if (guardian && pick === "none") {
       guardian.backItem = "none";
       delete guardian.wing;
+    }
+  }
+  // Badge cosmetics gate (Dec 20, 2026): a cosmetic pick is the
+  // badge id that unlocked it, one per slot. Keep only picks whose
+  // badge is in the merged badge list (unioned above, restricted
+  // to real badge ids) and whose slot matches that badge, so a
+  // tampered client cannot wear a look it did not earn. Mirrors
+  // sanitizeBadgeCosmetics in lib/badgeCosmetics.ts; keep the slot
+  // map in step with BADGE_COSMETICS there.
+  {
+    const guardian = profile.guardian as Record<string, unknown> | null;
+    if (guardian && guardian.badgeCosmetics !== undefined) {
+      const slotBadges: Record<string, string[]> = {
+        frame: ["week-1-finished", "phase-2-finisher", "cycle-4-finisher"],
+        title: ["three-in-a-row", "twenty-five-workouts", "year-finisher"],
+        aura: ["balance-breakthrough", "150-club", "sleep-30"],
+        hair: ["first-pr", "five-prs", "ten-prs"],
+        cape: ["phase-1-finisher", "cycle-1-finisher", "cycle-2-finisher"],
+        gem: ["three-day-checkin", "two-week-checkin", "measurement-tracker"],
+        emote: ["full-sequence-week", "two-to-three-strength", "fifty-workouts"],
+        pin: ["phase-3-finisher", "cycle-3-finisher", "cardio-1000"],
+      };
+      const earnedBadges = new Set(
+        (Array.isArray(profile.badges) ? profile.badges : []).filter(
+          (x): x is string => typeof x === "string" && BADGE_IDS_SERVER.has(x),
+        ),
+      );
+      const raw = guardian.badgeCosmetics;
+      const clean: Record<string, string> = {};
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+        for (const [slot, ids] of Object.entries(slotBadges)) {
+          const pick = (raw as Record<string, unknown>)[slot];
+          if (typeof pick === "string" && ids.includes(pick) && earnedBadges.has(pick)) {
+            clean[slot] = pick;
+          }
+        }
+      }
+      if (Object.keys(clean).length) guardian.badgeCosmetics = clean;
+      else delete guardian.badgeCosmetics;
     }
   }
   const nextVersion = storedVersion + 1;
@@ -1832,10 +2188,25 @@ app.get("/api/community/leaderboard", async (c) => {
             (e) => typeof e?.date === "string" && e.date.slice(0, 7) === monthKey,
           )
         : [];
-    const workouts = inMonth(d.workouts).length;
-    const checkins = inMonth(d.checkins).length;
+    // Count distinct days, not entries, and never future days:
+    // copying one workout entry fifty times (or dating entries
+    // ahead) must not buy the board. One workout and one check-in
+    // a day is what the game pays for anyway. Tomorrow is allowed
+    // for timezone slack (a Pacific evening is already tomorrow
+    // in UTC).
+    const tomorrowKey = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const distinctDays = (list: unknown): number =>
+      new Set(
+        inMonth(list)
+          .map((e) => String(e.date).slice(0, 10))
+          .filter((day) => day <= tomorrowKey),
+      ).size;
+    const workouts = distinctDays(d.workouts);
+    const checkins = distinctDays(d.checkins);
     // Credited minutes: only hard HIIT interval minutes count double.
-    const cardioMinutes = inMonth(d.cardio).reduce((s, e) => s + cardioCreditForEntry(e), 0);
+    const cardioMinutes = inMonth(d.cardio)
+      .filter((e) => String(e.date).slice(0, 10) <= tomorrowKey)
+      .reduce((s, e) => s + cardioCreditForEntry(e), 0);
     // Streak: consecutive days ending today or yesterday with a workout
     // or a check-in, worked out from the dates.
     const days = new Set<string>();
@@ -1968,7 +2339,7 @@ app.post("/api/assessment/video", async (c) => {
   if (!(file instanceof File)) {
     return c.json({ error: "No video was attached." }, 400);
   }
-  if (!file.type.startsWith("video/")) {
+  if (!["video/mp4", "video/webm", "video/quicktime", "video/x-m4v"].includes(file.type)) {
     return c.json({ error: "That file is not a video. Pick a video file." }, 400);
   }
   if (file.size === 0) {
@@ -2046,6 +2417,8 @@ app.get("/api/coach/videos/:userId/:key", async (c) => {
       "Content-Type": obj.httpMetadata?.contentType || "video/mp4",
       "Content-Length": String(obj.size),
       "Cache-Control": "private, max-age=3600",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "sandbox",
     },
   });
 });
@@ -2129,7 +2502,7 @@ app.post("/api/checkin/video", async (c) => {
   if (!(file instanceof File)) {
     return c.json({ error: "No video was attached." }, 400);
   }
-  if (!file.type.startsWith("video/")) {
+  if (!["video/mp4", "video/webm", "video/quicktime", "video/x-m4v"].includes(file.type)) {
     return c.json({ error: "That file is not a video. Pick a video file." }, 400);
   }
   if (file.size === 0) {
@@ -2198,6 +2571,8 @@ app.get("/api/coach/checkin-videos/:userId/:key", async (c) => {
       "Content-Type": obj.httpMetadata?.contentType || "video/mp4",
       "Content-Length": String(obj.size),
       "Cache-Control": "private, max-age=3600",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "sandbox",
     },
   });
 });
@@ -2286,7 +2661,7 @@ app.post("/api/progress/photo", async (c) => {
   if (!(file instanceof File)) {
     return c.json({ error: "No photo was attached." }, 400);
   }
-  if (!file.type.startsWith("image/")) {
+  if (!["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif"].includes(file.type)) {
     return c.json({ error: "That file is not a photo. Pick an image file." }, 400);
   }
   if (file.size === 0) {
@@ -2365,6 +2740,8 @@ app.get("/api/progress/photo/:key", async (c) => {
       "Content-Type": obj.httpMetadata?.contentType || "image/jpeg",
       "Content-Length": String(obj.size),
       "Cache-Control": "private, max-age=3600",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "sandbox",
     },
   });
 });
@@ -2432,6 +2809,8 @@ app.get("/api/coach/photos/:userId/:key", async (c) => {
       "Content-Type": obj.httpMetadata?.contentType || "image/jpeg",
       "Content-Length": String(obj.size),
       "Cache-Control": "private, max-age=3600",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "sandbox",
     },
   });
 });
@@ -2480,7 +2859,7 @@ app.post("/api/beta/redeem", async (c) => {
     body && typeof body.code === "string"
       ? body.code.trim().toUpperCase()
       : "";
-  if (!code) {
+  if (!code || code.length > 100) {
     return apiError(c, 400, "BETA_CODE_REQUIRED", "Enter a beta code.");
   }
   const db = getDb(c);
@@ -2506,20 +2885,30 @@ app.post("/api/beta/redeem", async (c) => {
   const existingRedemption = (await db`SELECT code, redeemed_at AS "redeemedAt"
     FROM beta_redemptions WHERE user_id = ${user.id}`) as unknown as Array<{ code: string; redeemedAt: string }>;
   const current = await currentBetaRow(db);
+  // The entitlement's own expiry only. Never borrow the CURRENT
+  // code's expiry: after Derek rotates the code, an old entitlement
+  // must not silently extend to the new code's later date.
   const knownExpires = typeof doc.betaExpiresAt === "string" && doc.betaExpiresAt
     ? doc.betaExpiresAt.slice(0, 10)
-    : current
-      ? betaExpiryString(current.expiresAt)
-      : "";
+    : "";
   const entitlementExpired = !!knownExpires && knownExpires < todayDateString();
-  if ((existingRedemption[0] || doc.betaRedeemed === true) && !entitlementExpired) {
+  // The already-redeemed shortcut runs only for the code this
+  // account actually redeemed, or the current code. Before, ANY
+  // string (even a wrong guess) took the shortcut and backfilled a
+  // redemption record against the current code without burning a
+  // use, so rotating the code could never revoke an old tester who
+  // typed anything at all.
+  const codeMatchesEntitlement =
+    (existingRedemption[0] && existingRedemption[0].code.toUpperCase() === code) ||
+    (!!current && current.code.toUpperCase() === code);
+  if ((existingRedemption[0] || doc.betaRedeemed === true) && !entitlementExpired && codeMatchesEntitlement) {
     // Already redeemed: never burn another use. Backfill the record
     // / profile fields for accounts that redeemed before this
-    // tracking existed, using the current code's expiry. An expired
-    // entitlement falls through instead, so a fresh code from Derek
-    // can renew access.
+    // tracking existed, keeping the entitlement's own expiry. An
+    // expired entitlement falls through instead, so a fresh code
+    // from Derek can renew access.
     const expires = knownExpires;
-    if (!existingRedemption[0] && current) {
+    if (!existingRedemption[0] && current && current.code.toUpperCase() === code) {
       await db`INSERT INTO beta_redemptions (code, user_id) VALUES (${current.code}, ${user.id})
         ON CONFLICT (user_id) DO NOTHING`;
     }
@@ -3114,7 +3503,7 @@ app.post("/api/coach/logout", async (c) => {
   let confirmed = false;
   if (db) {
     try {
-      if (sessionId) await db`DELETE FROM coach_sessions WHERE id = ${sessionId}`;
+      if (sessionId) await db`DELETE FROM coach_sessions WHERE id = ${sessionId} OR id = ${await hashToken(sessionId)}`;
       confirmed = true;
     } catch (e) {
       console.error("coach logout session delete failed", e);
@@ -3326,6 +3715,8 @@ app.post("/api/coach/reset-token", async (c) => {
   const token = randomHex(32);
   const tokenHash = await hashToken(token);
   const expires = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  // One live reset code per account: issuing a new one kills the old.
+  await db`DELETE FROM password_resets WHERE user_id = ${userId} AND used_at IS NULL`;
   await db`INSERT INTO password_resets (user_id, token_hash, expires_at)
     VALUES (${userId}, ${tokenHash}, ${expires})`;
   return c.json({ ok: true, token });

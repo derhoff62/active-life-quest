@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, Component, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, Component, type ReactNode } from 'react';
 import type { ProfileDoc } from './lib/store';
 import { defaultProfile, loadLocal, saveLocal, clearLocal, loadLocalAuth, saveLocalAuth, hasFullAccess, trialEndsAt, levelForXp, normalizeCheckinFrequency, normalizeProfile, refillMana, earnedArmorIds, assessmentApproved, assessmentPending } from './lib/store';
 import { clearAllDrafts } from './lib/drafts';
@@ -6,19 +6,31 @@ import { tabBadges } from './lib/badges';
 import { tabNotice, type NoticeAction } from './lib/tabNotices';
 import * as api from './lib/api';
 import Auth from './components/Auth';
-import Onboarding from './components/Onboarding';
 import Today from './components/Today';
-import Train from './components/Train';
-import Health, { type HealthSection } from './components/Health';
-import Journey from './components/Journey';
-import Gear from './components/Gear';
-import Progress from './components/Progress';
+import type { HealthSection } from './components/Health';
 import ToastHost from './components/Toast';
 import TabNoticeCard from './components/TabNotice';
 import { showToast, showReward } from './lib/toast';
 import { diffRewards } from './lib/rewards';
-import Coach from './components/Coach';
-import Settings from './components/Settings';
+// Every tab but Today loads on first tap (Dec 20, 2026 perf audit):
+// the single bundle was 1.9MB of JS (881KB gzipped) parsed on every
+// phone open, including Coach (Derek-only), the generated companion
+// and badge art, and the whole workout library. The service worker
+// precaches the chunks in the background, so offline tab taps still
+// work after the first connected load.
+const Onboarding = lazy(() => import('./components/Onboarding'));
+const Train = lazy(() => import('./components/Train'));
+const Health = lazy(() => import('./components/Health'));
+const Journey = lazy(() => import('./components/Journey'));
+const Gear = lazy(() => import('./components/Gear'));
+const Progress = lazy(() => import('./components/Progress'));
+const Coach = lazy(() => import('./components/Coach'));
+const Settings = lazy(() => import('./components/Settings'));
+const tabFallback = (
+  <div className="card" role="status">
+    <p style={{ margin: 0 }}>Loading this tab...</p>
+  </div>
+);
 import { RUNNER_MARK } from './lib/logo';
 
 /* Six tabs, one row (Nov 25, 2026): 12 tabs in two rows was too much to
@@ -1164,7 +1176,7 @@ export default function App() {
                 </button>
               </form>
             )}
-            {betaMsg && <p>{betaMsg}</p>}
+            {betaMsg && <p role={/did not work|could not/i.test(betaMsg) ? 'alert' : 'status'}>{betaMsg}</p>}
           </div>
   ) : null;
 
@@ -1214,16 +1226,17 @@ export default function App() {
           </div>
         )}
 
-        <div ref={mainRef} tabIndex={-1} aria-label={TAB_TITLES[tab]} style={{ outline: 'none' }}>
+        <main ref={mainRef} tabIndex={-1} aria-label={TAB_TITLES[tab]} style={{ outline: 'none' }}>
         {!doc.guardianPicked && tab !== 'settings' && betaCard}
         {!doc.guardianPicked && tab !== 'train' && tab !== 'settings' && (
-          <Onboarding ctx={ctx} />
+          <Suspense fallback={tabFallback}><Onboarding ctx={ctx} /></Suspense>
         )}
         {(() => {
           const notice = tabNotice(doc, tab);
           return notice ? <TabNoticeCard notice={notice} onAction={handleNoticeAction} /> : null;
         })()}
         <TabErrorBoundary tab={tab}>
+          <Suspense fallback={tabFallback}>
           {doc.guardianPicked && tab === 'today' && <Today key={new Date().toDateString()} ctx={ctx} />}
           {tab === 'train' && <Train ctx={ctx} />}
           {doc.guardianPicked && tab === 'health' && <Health ctx={ctx} section={healthSection} onSection={setHealthSection} />}
@@ -1250,8 +1263,9 @@ export default function App() {
               deleteMsg={deleteMsg}
             />
           )}
+          </Suspense>
         </TabErrorBoundary>
-        </div>
+        </main>
 
         {doc.guardianPicked && tab === 'today' && betaCard}
 

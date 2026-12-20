@@ -69,6 +69,8 @@ export default function Settings(props: SettingsProps) {
     }
   }, [doc.reminderPhone]);
   const emailLooksValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reminderEmail.trim());
+  const phoneDigits = reminderPhone.trim().replace(/\D/g, '').length;
+  const phoneLooksValid = /^[+()\-.\s\d]+$/.test(reminderPhone.trim()) && phoneDigits >= 7 && phoneDigits <= 15;
   const saveReminderEmail = () => {
     const value = reminderEmail.trim();
     if (value && !emailLooksValid) {
@@ -129,6 +131,7 @@ export default function Settings(props: SettingsProps) {
       setPwCurrent('');
       setPwNew('');
       setPwConfirm('');
+      setPwShow(false);
       setPwMsg('Password changed. Use the new password next time you sign in. Other devices were signed out.');
       toast('Password changed.');
     } catch (e) {
@@ -271,17 +274,17 @@ export default function Settings(props: SettingsProps) {
           <button type="button" onClick={saveReminderPhone}>Save reminder phone</button>
         </div>
         <p className="small muted">Tap a Save button, or tap outside the box, to save. Nothing is saved while you are still typing.</p>
-        {reminderMsg && <p className={reminderMsg.includes('not saved') ? 'error' : 'ok'} role="status">{reminderMsg}</p>}
+        {reminderMsg && <p className={reminderMsg.includes('not saved') ? 'error' : 'ok'} role={reminderMsg.includes('not saved') ? 'alert' : 'status'}>{reminderMsg}</p>}
         <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: 0 }}>
           <input type="checkbox" checked={doc.reminderEmailOk === true} disabled={!emailLooksValid && doc.reminderEmailOk !== true} onChange={(e) => { saveReminderEmail(); update((d) => { d.reminderEmailOk = e.target.checked; }); toast(e.target.checked ? 'Email reminders on.' : 'Email reminders off.'); }} style={{ width: 'auto', minHeight: 0 }} />
           <span>Email me a reminder if I forget to log in or check in.</span>
         </label>
         <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: 0 }}>
-          <input type="checkbox" checked={doc.reminderTextOk === true} disabled={!reminderPhone.trim() && doc.reminderTextOk !== true} onChange={(e) => { saveReminderPhone(); update((d) => { d.reminderTextOk = e.target.checked; }); toast(e.target.checked ? 'Text reminders on.' : 'Text reminders off.'); }} style={{ width: 'auto', minHeight: 0 }} />
+          <input type="checkbox" checked={doc.reminderTextOk === true} disabled={!phoneLooksValid && doc.reminderTextOk !== true} onChange={(e) => { saveReminderPhone(); update((d) => { d.reminderTextOk = e.target.checked; }); toast(e.target.checked ? 'Text reminders on.' : 'Text reminders off.'); }} style={{ width: 'auto', minHeight: 0 }} />
           <span>Text me a reminder if I forget to log in or check in.</span>
         </label>
         {!emailLooksValid && doc.reminderEmailOk !== true && <p className="small muted">Add a complete email above to turn email reminders on.</p>}
-        {!reminderPhone.trim() && doc.reminderTextOk !== true && <p className="small muted">Add a phone number above to turn text reminders on.</p>}
+        {!phoneLooksValid && doc.reminderTextOk !== true && <p className="small muted">{reminderPhone.trim() ? 'That phone number does not look complete yet, like 360-555-0123. Finish it above to turn text reminders on.' : 'Add a phone number above to turn text reminders on.'}</p>}
         <p className="small muted">No email or text reminders are sent yet, so nothing will arrive by email or text for now. Derek will turn them on later. The reminder times above still put a card on Today. Your email and phone here are only for reminders, never shared.</p>
       </div>
 

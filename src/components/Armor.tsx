@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Ctx } from '../App';
 import { ARMOR, CLASSES, CLASS_GOOD_FOR, CLASS_WORKOUT_FOCUS } from '../lib/data';
 import type { ArmorPiece } from '../lib/types';
-import { earnedArmorIds, earnedBackItemSlots, levelForXp, titleForLevel } from '../lib/store';
+import { assessmentApproved, earnedArmorIds, earnedBackItemSlots, levelForXp, titleForLevel } from '../lib/store';
 import { newGearIds } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
 import { armorKind, equipSlot, equippedArmorPieces, equippedWeaponName, weaponKind } from '../lib/equip';
@@ -11,6 +11,9 @@ import type { GuardianState } from '../lib/store';
 import type { ClassId } from '../lib/types';
 import GuardianAvatar, { type PuppetAction } from './GuardianAvatar';
 import GuardianEmote, { EMOTES } from './GuardianEmote';
+import { GearIcon } from './GearIcon';
+import BadgeCosmeticsPicker from './BadgeCosmeticsPicker';
+export { GearIcon } from './GearIcon';
 
 // Same color, gem, hair, and build options as onboarding, so a client can
 // change after signup what they picked (or skipped) at signup.
@@ -21,6 +24,8 @@ import {
   GEM_HEX,
   GUARDIAN_COLORS,
   GUARDIAN_GEMS,
+  HAIR_COLORS,
+  HAIR_COLOR_HEX,
   HAIR_LABELS,
   HAIR_OPTIONS,
   SKIN_HEX,
@@ -42,73 +47,15 @@ const DEFAULT_DRAFT: GuardianState = {
   cape: true,
   look: 'Female',
   hair: 'Long',
+  hairColor: 'Brown',
   build: 'Athletic',
   skinColor: 'Light',
   bodyColor: 'Navy',
   armColor: 'Navy',
   legColor: 'Navy',
-  capeColor: 'Navy',
+  capeColor: 'Crimson',
 };
 
-// Small SVG emblem per piece, picked by name. No external images.
-export function GearIcon({ piece, size = 40 }: { piece: ArmorPiece; size?: number }) {
-  const n = piece.name.toLowerCase();
-  const tierColor =
-    piece.tier === 'Mythical' ? '#7b2fbe'
-    : piece.tier === 'Legendary' ? '#c9a227'
-    : piece.tier === 'Rare' ? '#2f6fd0'
-    : '#5b6b7a';
-  const common = { stroke: tierColor, strokeWidth: 2, fill: 'none', strokeLinecap: 'round' as const };
-  return (
-    <svg width={size} height={size} viewBox="0 0 40 40" role="img" aria-label={piece.name} style={{ flexShrink: 0 }}>
-      {n.includes('claw') ? (
-        <g {...common}><path d="M12 28 L16 28 L13 8 L9 12 Z" fill={tierColor} stroke="none" /><path d="M18 28 L22 28 L20 5 L18 5 Z" fill={tierColor} stroke="none" /><path d="M24 28 L28 28 L31 12 L27 8 Z" fill={tierColor} stroke="none" /><rect x="8" y="28" width="24" height="6" rx="3" fill={tierColor} stroke="none" opacity="0.9" /></g>
-      ) : n.includes('axe') ? (
-        <g {...common}><path d="M14 36 L24 10" stroke="#7a4a21" strokeWidth="4" /><path d="M23 5 Q36 8 35 20 Q28 16 22 18 Q20 10 23 5 Z" fill={tierColor} stroke="none" /><path d="M33 9 Q35 14 34 19" stroke="#fff" strokeWidth="2" /><circle cx="23" cy="12" r="2" fill="#fff" stroke="none" /></g>
-      ) : n.includes('hammer') ? (
-        <g {...common}><rect x="10" y="7" width="20" height="11" rx="3" fill={tierColor} stroke="none" opacity="0.9" /><path d="M20 18 L20 36" strokeWidth="4" /><circle cx="20" cy="12" r="2" fill="#fff" stroke="none" /></g>
-      ) : n.includes('shield') ? (
-        <g {...common}><path d="M20 5 L32 9 L32 20 Q32 30 20 35 Q8 30 8 20 L8 9 Z" fill={tierColor} stroke="none" opacity="0.85" /><circle cx="20" cy="19" r="5" fill="#fff" stroke="none" /><circle cx="20" cy="19" r="2.5" fill={tierColor} stroke="none" /></g>
-      ) : n.includes('lasso') ? (
-        <g {...common}><circle cx="20" cy="14" r="8" /><path d="M20 22 L28 34" /><circle cx="20" cy="14" r="3" fill={tierColor} stroke="none" /></g>
-      ) : n.includes('dagger') ? (
-        <g {...common}><path d="M20 4 L24 14 L20 28 L16 14 Z" fill={tierColor} stroke="none" /><path d="M12 28 L28 28 M20 28 L20 36" /></g>
-      ) : n.includes('sword') ? (
-        <g {...common}><path d="M20 4 L24 12 L20 28 L16 12 Z" fill={tierColor} stroke="none" /><path d="M11 29 L29 29 M20 29 L20 36" /><circle cx="20" cy="14" r="2" fill="#fff" stroke="none" /></g>
-      ) : n.includes('blade') || n.includes('shortblade') || n.includes('greatblade') ? (
-        <g {...common}><path d="M20 4 L24 12 L20 30 L16 12 Z" fill={tierColor} stroke="none" /><path d="M12 30 L28 30 M20 30 L20 36" /></g>
-      ) : n.includes('bow') ? (
-        <g {...common}><path d="M28 6 Q10 20 28 34" /><line x1="28" y1="6" x2="28" y2="34" /><line x1="28" y1="20" x2="14" y2="20" /></g>
-      ) : n.includes('staff') ? (
-        <g {...common}><line x1="20" y1="12" x2="20" y2="36" /><polygon points="20,4 23,10 29,10 24,14 26,20 20,16 14,20 16,14 11,10 17,10" fill={tierColor} stroke="none" /></g>
-      ) : n.includes('helm') ? (
-        <g {...common}><path d="M8 24 Q8 10 20 10 Q32 10 32 24 Z" fill={tierColor} stroke="none" opacity="0.85" /><path d="M8 24 L32 24" /></g>
-      ) : n.includes('chestplate') || n.includes('tabard') ? (
-        <g {...common}><path d="M12 8 L28 8 L28 20 Q28 30 20 34 Q12 30 12 20 Z" fill={tierColor} stroke="none" opacity="0.85" /><path d="M20 12 L20 30" stroke="#fff" /></g>
-      ) : n.includes('cloak') || n.includes('mantle') ? (
-        <g {...common}><path d="M20 6 L30 34 L10 34 Z" fill={tierColor} stroke="none" opacity="0.85" /><circle cx="20" cy="12" r="2.5" fill="#fff" stroke="none" /></g>
-      ) : n.includes('crown') ? (
-        <g {...common}><path d="M7 28 L9 12 L15 20 L20 9 L25 20 L31 12 L33 28 Z" fill={tierColor} stroke="none" opacity="0.9" /><rect x="7" y="28" width="26" height="5" rx="2" fill={tierColor} stroke="none" /><circle cx="20" cy="24" r="2.2" fill="#fff" stroke="none" /><circle cx="12" cy="25" r="1.6" fill="#fff" stroke="none" /><circle cx="28" cy="25" r="1.6" fill="#fff" stroke="none" /></g>
-      ) : n.includes('circlet') ? (
-        <g {...common}><polygon points="8,26 12,12 18,22 20,10 22,22 28,12 32,26" fill={tierColor} stroke="none" opacity="0.9" /><circle cx="20" cy="26" r="2" fill={tierColor} stroke="none" /></g>
-      ) : n.includes('pauldron') ? (
-        <g {...common}><path d="M4 24 Q4 12 14 11 Q20 11 20 18 L20 26 L6 26 Q4 26 4 24 Z" fill={tierColor} stroke="none" opacity="0.9" /><path d="M36 24 Q36 12 26 11 Q20 11 20 18 L20 26 L34 26 Q36 26 36 24 Z" fill={tierColor} stroke="none" opacity="0.75" /><path d="M6 21 Q12 19 18 21 M22 21 Q28 19 34 21" stroke="#fff" strokeWidth="1.6" /><circle cx="12" cy="15" r="1.8" fill="#fff" stroke="none" /><circle cx="28" cy="15" r="1.8" fill="#fff" stroke="none" /></g>
-      ) : n.includes('leggings') ? (
-        <g {...common}><path d="M11 6 L29 6 L28 20 L27 34 L21 34 L20 19 L19 34 L13 34 L12 20 Z" fill={tierColor} stroke="none" opacity="0.85" /><rect x="11" y="6" width="18" height="5" fill={tierColor} stroke="none" /><path d="M13 29 L19 29 M21 29 L27 29" stroke="#fff" strokeWidth="1.6" /></g>
-      ) : n.includes('greaves') ? (
-        <g {...common}><path d="M9 8 L17 8 L17 30 Q13 34 9 30 Z" fill={tierColor} stroke="none" opacity="0.9" /><path d="M23 8 L31 8 L31 30 Q27 34 23 30 Z" fill={tierColor} stroke="none" opacity="0.75" /><circle cx="13" cy="14" r="3" fill="#fff" stroke="none" /><circle cx="27" cy="14" r="3" fill="#fff" stroke="none" /><path d="M9 22 L17 22 M23 22 L31 22" stroke="#fff" strokeWidth="1.6" /></g>
-      ) : n.includes('boots') ? (
-        <g {...common}><path d="M7 7 L15 7 L15 22 Q15 25 19 26 L19 31 L7 31 Z" fill={tierColor} stroke="none" opacity="0.9" /><path d="M22 7 L30 7 L30 22 Q30 25 34 26 L34 31 L22 31 Z" fill={tierColor} stroke="none" opacity="0.72" /><rect x="6" y="5" width="10" height="5" rx="2" fill={tierColor} stroke="none" /><rect x="21" y="5" width="10" height="5" rx="2" fill={tierColor} stroke="none" /><path d="M6 31 L20 31 M21 31 L35 31" strokeWidth="3" /><path d="M9 14 L13 14 M9 18 L13 18 M24 14 L28 14 M24 18 L28 18" stroke="#fff" strokeWidth="1.5" /></g>
-      ) : n.includes('belt') ? (
-        <g {...common}><rect x="8" y="15" width="24" height="9" rx="4" fill={tierColor} stroke="none" opacity="0.85" /><rect x="17" y="16" width="6" height="7" fill="#fff" stroke="none" /></g>
-      ) : n.includes('gauntlet') || n.includes('gloves') || n.includes('bracers') ? (
-        <g {...common}><path d="M14 8 L26 8 L26 26 Q26 32 20 32 Q14 32 14 26 Z" fill={tierColor} stroke="none" opacity="0.85" /></g>
-      ) : (
-        <g {...common}><polygon points="20,6 30,20 20,34 10,20" fill={tierColor} stroke="none" opacity="0.85" /></g>
-      )}
-    </svg>
-  );
-}
 
 // Future stretch week numbers stay hidden in gear how lines: the
 // stretch is named, not the week count.
@@ -237,6 +184,33 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
   // and one piece at a time shows its details. Nothing is removed.
   const [expandedGearId, setExpandedGearId] = useState<string | null>(null);
   const [gearListOpen, setGearListOpen] = useState(false);
+  // Collapsible gear groups (Derek, Dec 20, 2026): each slot is its
+  // own white card so nobody scrolls past every weapon to reach
+  // boots. Open groups are remembered for the session; with no
+  // saved state, groups holding equipped gear start open (or the
+  // first group when nothing is equipped).
+  const [gearSearch, setGearSearch] = useState('');
+  const [gearFilter, setGearFilter] = useState<'all' | 'earned' | 'locked'>('all');
+  const [openGearGroups, setOpenGearGroups] = useState<Record<string, boolean> | null>(() => {
+    try {
+      const raw = window.sessionStorage.getItem('al-quest-gear-groups-open');
+      return raw ? (JSON.parse(raw) as Record<string, boolean>) : null;
+    } catch {
+      return null;
+    }
+  });
+  const setGearGroupOpen = (id: string, open: boolean) => {
+    setOpenGearGroups((cur) => {
+      const next = { ...(cur || {}), [id]: open };
+      try { window.sessionStorage.setItem('al-quest-gear-groups-open', JSON.stringify(next)); } catch { /* session only */ }
+      return next;
+    });
+  };
+  const setAllGearGroups = (open: boolean) => {
+    const next = Object.fromEntries(GEAR_GROUPS.map((g) => [g.id, open]));
+    try { window.sessionStorage.setItem('al-quest-gear-groups-open', JSON.stringify(next)); } catch { /* session only */ }
+    setOpenGearGroups(next);
+  };
   const isEarned = (a: ArmorPiece) => earned.has(a.id) || rarityEarned.has(a.id);
   const equippedIds = new Set([
     ...(doc.guardian?.equippedWeaponId && earned.has(doc.guardian.equippedWeaponId) ? [doc.guardian.equippedWeaponId] : []),
@@ -272,21 +246,42 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
   // seen count, the same computation as the Gear tab badge. The
   // seen count only rises when the client leaves this tab.
   const newGearAttention = newGearIds(doc).length > 0;
+  const gearQuery = gearSearch.trim().toLowerCase();
+  const gearSearching = gearQuery.length > 0 || gearFilter !== 'all';
+  const gearMatches = (a: ArmorPiece, groupLabel: string) => {
+    if (gearFilter === 'earned' && !isEarned(a)) return false;
+    if (gearFilter === 'locked' && isEarned(a)) return false;
+    if (!gearQuery) return true;
+    // Hidden Legendary/Mythical names stay hidden in search too.
+    const hidden = !isEarned(a) && (a.tier === 'Legendary' || a.tier === 'Mythical');
+    const hay = [hidden ? '???' : a.name, a.tier, groupLabel, scrubHow(a.how)].join(' ').toLowerCase();
+    return hay.includes(gearQuery);
+  };
   const gearGroups = GEAR_GROUPS.map((g) => {
     const pieces = ARMOR.filter((a) => GEAR_GROUPS.find((x) => x.test(a))?.id === g.id)
       .sort((x, y) => Number(isEarned(y)) - Number(isEarned(x)));
-    return { ...g, pieces, earnedCount: pieces.filter(isEarned).length };
+    const shown = pieces.filter((a) => gearMatches(a, g.label));
+    const equippedNames = pieces.filter((a) => equippedIds.has(a.id)).map((a) => a.name);
+    return { ...g, pieces, shown, earnedCount: pieces.filter(isEarned).length, equippedNames };
   }).filter((g) => g.pieces.length > 0);
+  const gearMatchCount = gearGroups.reduce((n, g) => n + g.shown.length, 0);
+  const anyEquippedGroup = gearGroups.some((g) => g.equippedNames.length > 0);
+  const gearGroupIsOpen = (g: (typeof gearGroups)[number], index: number) => {
+    if (gearSearching) return g.shown.length > 0;
+    if (openGearGroups && g.id in openGearGroups) return !!openGearGroups[g.id];
+    return anyEquippedGroup ? g.equippedNames.length > 0 : index === 0;
+  };
   // Back item already showing on the avatar (saved pick, legacy wing
   // pick, or the Level 8 default). It stays selectable in Customize
   // even when earnedBackItemSlots does not list it yet (assessment
   // still pending), so picking "No back item" can never trap the
   // client out of the item their guardian is already wearing.
   const earnedBack = earnedBackItemSlots(doc);
+  const backApproved = assessmentApproved(doc);
   const shownBackSlot: BackItemChoice =
     doc.guardian?.backItem
     ?? (doc.guardian?.wing && doc.guardian.wing !== 'none' ? WING_TO_SLOT[doc.guardian.wing] : undefined)
-    ?? (doc.guardian?.wing === 'none' ? 'none' : levelForXp(doc.xp) >= 8 ? 'level8' : 'none');
+    ?? (doc.guardian?.wing === 'none' ? 'none' : backApproved && levelForXp(doc.xp) >= 8 ? 'level8' : 'none');
   const [showCustomize, setShowCustomize] = useState(false);
   const [draft, setDraft] = useState<GuardianState>(DEFAULT_DRAFT);
   const [customizeMsg, setCustomizeMsg] = useState('');
@@ -324,6 +319,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
       cape: typeof g?.cape === 'boolean' ? g.cape : true,
       look,
       hair: hairForLook(look, g?.hair),
+      hairColor: g?.hairColor && (HAIR_COLORS as readonly string[]).includes(g.hairColor) ? g.hairColor : 'Brown',
       build: g?.build && BUILD_OPTIONS.includes(g.build) ? g.build : 'Athletic',
       skinColor: g?.skinColor && SKIN_TONES.includes(g.skinColor as typeof SKIN_TONES[number]) ? g.skinColor : 'Light',
       bodyColor: part(g?.bodyColor),
@@ -335,6 +331,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
       mood: g?.mood || 'determined',
       wing: g?.wing,
       backItem: g?.backItem,
+      badgeCosmetics: g?.badgeCosmetics ? { ...g.badgeCosmetics } : undefined,
     };
     setDraft(startDraft);
     setDraftStart(JSON.stringify(startDraft));
@@ -416,7 +413,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           non-negotiable. The vault below collapses; this card
           never does. */}
       <div className="card gold-frame">
-        <GuardianAvatar guardian={doc.guardian} level={levelForXp(doc.xp)} size="large" action={equipAction ?? undefined} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${levelForXp(doc.xp)} ${titleForLevel(levelForXp(doc.xp))} · ${doc.xp} XP`} />
+        <GuardianAvatar guardian={doc.guardian} level={levelForXp(doc.xp)} size="large" backItemAllowed={backApproved} action={equipAction ?? undefined} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${levelForXp(doc.xp)} ${titleForLevel(levelForXp(doc.xp))} · ${doc.xp} XP`} />
         {/* Name, level, title, and XP ride in the avatar label, once,
             same as every other tab (Dec 17, 2026 dedupe). */}
 
@@ -455,7 +452,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           <h3>Customize guardian</h3>
           <p className="small muted">Change how your guardian looks, any time. Your XP, level, earned gear, workouts, and progress stay the same, including a class weapon you already earned. Changing class changes your spells and workout focus.</p>
           <div className="guardian-sticky-preview" ref={previewRef}>
-            <GuardianAvatar guardian={draft} level={levelForXp(doc.xp)} size="compact" action="wave" face={draft.mood} label={`${draft.name.trim() || 'Your guardian'} the ${draft.classId} · Level ${levelForXp(doc.xp)}`} />
+            <GuardianAvatar guardian={draft} level={levelForXp(doc.xp)} size="compact" backItemAllowed={backApproved} action="wave" face={draft.mood} label={`${draft.name.trim() || 'Your guardian'} the ${draft.classId} · Level ${levelForXp(doc.xp)}`} />
             <div className="guardian-preview-text">
               <strong style={{ overflowWrap: 'anywhere' }}>{draft.name.trim() || 'Your guardian'} the {draft.classId}</strong>
               <p className="small muted" style={{ margin: '2px 0 0' }}>Level {levelForXp(doc.xp)} · {draft.look} · {HAIR_LABELS[draft.hair ?? 'Long'] || draft.hair}</p>
@@ -498,6 +495,21 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
             {HAIR_OPTIONS[draft.look || 'Female'].map((h) => (
               <button key={h} type="button" aria-pressed={draft.hair === h} onClick={() => { setDraft((d) => ({ ...d, hair: h })); setHairByLook((prev) => ({ ...prev, [draft.look || 'Female']: h })); }} style={draft.hair === h ? { background: '#124571', color: '#fff' } : {}}>
                 {draft.hair === h ? '✓ ' : ''}{HAIR_LABELS[h] || h}
+              </button>
+            ))}
+          </div>
+          <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>Hair color</p>
+          <div className="row" role="group" aria-label="Hair color">
+            {HAIR_COLORS.map((hc) => (
+              <button
+                key={hc}
+                type="button"
+                onClick={() => setDraft((d) => ({ ...d, hairColor: hc }))}
+                style={draft.hairColor === hc ? { background: '#124571', color: '#fff', borderColor: '#c9a227', borderWidth: 2 } : {}}
+                aria-pressed={draft.hairColor === hc}
+              >
+                <span aria-hidden style={{ display: 'inline-block', width: 14, height: 14, borderRadius: '50%', background: HAIR_COLOR_HEX[hc][0], marginRight: 6, verticalAlign: 'middle', border: '1px solid #5b6b7a' }} />
+                {draft.hairColor === hc ? '✓ ' : ''}{hc}
               </button>
             ))}
           </div>
@@ -617,19 +629,26 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
                   aria-pressed={selected}
                 >
                   {selected ? '✓ ' : ''}{choice === 'none' ? 'No back item' : hidden ? '???' : BACK_ITEMS[draft.classId][choice]}
-                  {slot && !earnedItem ? ' (locked)' : slot && choice === shownBackSlot && !(earnedBack as string[]).includes(choice) ? ' (showing now)' : ''}
+                  {slot && !earnedItem ? ' (locked)' : slot && choice === shownBackSlot && backApproved && !(earnedBack as string[]).includes(choice) ? ' (showing now)' : ''}
                 </button>
               );
             })}
           </div>
           {shownBackSlot !== 'none' && !(earnedBack as string[]).includes(shownBackSlot) && (
-            <p className="small muted" style={{ margin: '2px 0' }}>{BACK_ITEMS[draft.classId][shownBackSlot]} is already showing on your guardian, so you can keep it or pick none and come back to it.</p>
+            <p className="small muted" style={{ margin: '2px 0' }}>{backApproved
+              ? `${BACK_ITEMS[draft.classId][shownBackSlot]} is already showing on your guardian, so you can keep it or pick none and come back to it.`
+              : `${BACK_ITEMS[draft.classId][shownBackSlot]} is saved as your pick. Back items show after Derek approves your assessment.`}</p>
           )}
           {BACK_ITEM_SLOTS.filter((b) => !(earnedBack as string[]).includes(b.id) && b.id !== shownBackSlot).map((b) => (
             <p key={b.id} className="small muted" style={{ margin: '2px 0' }}>
               {(b.tier === 'Legendary' || b.tier === 'Mythical') ? '???' : BACK_ITEMS[draft.classId][b.id]}: {b.how}
             </p>
           ))}
+          <BadgeCosmeticsPicker
+            picks={draft.badgeCosmetics}
+            earnedBadgeIds={doc.badges || []}
+            onChange={(next) => setDraft((d) => ({ ...d, badgeCosmetics: next }))}
+          />
           <h4 style={{ margin: '14px 0 4px' }}>Default mood</h4>
           <p className="small muted">Your guardian's usual face, not stuck on angry. Pick one; the preview above changes at once. On Today the face can still change for the day based on how you are doing (tired after a short night, celebrating a personal record), and Today will say why.</p>
           <div className="row" style={{ alignItems: 'flex-start' }}>
@@ -749,14 +768,70 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           Legendary and Mythical pieces stay hidden as ??? until earned. Equipping a full helmet puts it on your guardian.
         </p>
         {!doc.guardian && <p className="small"><strong>Pick your guardian first</strong> with Customize guardian above. Earned gear can only be equipped on a guardian.</p>}
-        {gearListOpen && gearGroups.map((g) => (
-          <div key={g.id}>
-            <h4 style={{ margin: '14px 0 4px' }}>{g.label} ({g.earnedCount} of {g.pieces.length} earned)</h4>
-            {g.pieces.map((a) => (
-              <GearCard key={a.id} piece={a} {...gearCardProps(a)} />
+        {gearListOpen && (
+          <>
+            <label htmlFor="gear-search">Search gear</label>
+            <input
+              id="gear-search"
+              type="search"
+              value={gearSearch}
+              onChange={(e) => setGearSearch(e.target.value)}
+              placeholder="Try sword, boots, or Rare"
+              autoComplete="off"
+            />
+            <div className="row" role="group" aria-label="Show gear" style={{ marginTop: 8 }}>
+              {([['all', 'All'], ['earned', 'Earned'], ['locked', 'Not earned yet']] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={gearFilter === id}
+                  onClick={() => setGearFilter(id)}
+                  style={gearFilter === id ? { background: '#124571', color: '#fff' } : {}}
+                >
+                  {gearFilter === id ? '✓ ' : ''}{label}
+                </button>
+              ))}
+            </div>
+            <div className="row" style={{ marginTop: 8 }}>
+              <button type="button" onClick={() => setAllGearGroups(true)}>Open all groups</button>
+              <button type="button" onClick={() => setAllGearGroups(false)}>Close all groups</button>
+              {gearSearching && (
+                <button type="button" onClick={() => { setGearSearch(''); setGearFilter('all'); }}>Clear search</button>
+              )}
+            </div>
+            <p className="small muted" role="status">
+              {gearSearching
+                ? `${gearMatchCount} ${gearMatchCount === 1 ? 'piece matches' : 'pieces match'}. Matching groups open for you.`
+                : 'Tap a group to open or close it. Groups with equipped gear start open.'}
+            </p>
+            {gearSearching && gearMatchCount === 0 && (
+              <p className="small"><strong>No gear matches that.</strong> Try a shorter word, or tap Clear search to see everything again.</p>
+            )}
+            {gearGroups.map((g, index) => (
+              <details
+                key={g.id}
+                className="gear-group"
+                open={gearGroupIsOpen(g, index)}
+                onToggle={(e) => {
+                  if (!gearSearching) setGearGroupOpen(g.id, (e.target as HTMLDetailsElement).open);
+                }}
+              >
+                <summary aria-label={`${g.label}, ${g.earnedCount} of ${g.pieces.length} earned${g.equippedNames.length ? `, equipped: ${g.equippedNames.join(', ')}` : ''}`}>
+                  <strong>{g.label}</strong>
+                  <span className="tier-pill">{g.earnedCount} of {g.pieces.length} earned</span>
+                  {gearSearching && <span className="tier-pill">{g.shown.length} shown</span>}
+                  {g.equippedNames.length > 0 && (
+                    <span className="tier-pill tier-earned">Equipped: {g.equippedNames.join(' · ')}</span>
+                  )}
+                </summary>
+                {g.shown.map((a) => (
+                  <GearCard key={a.id} piece={a} {...gearCardProps(a)} />
+                ))}
+                {g.shown.length === 0 && <p className="small muted">Nothing in this group matches.</p>}
+              </details>
             ))}
-          </div>
-        ))}
+          </>
+        )}
       </details>
     </div>
   );

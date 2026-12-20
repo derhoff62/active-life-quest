@@ -6,7 +6,7 @@
 // fallback ("Sent an emote: Celebrate") so the emote still reads if the
 // face ever fails to render.
 import type { GuardianState } from '../lib/store';
-import { HAIR_WITH_BEARD, SKIN_HEX, hairForLook } from '../lib/guardianOptions';
+import { HAIR_COLOR_HEX, HAIR_WITH_BEARD, SKIN_HEX, hairColorFor, hairForLook } from '../lib/guardianOptions';
 
 export type EmoteId = 'celebrate' | 'determined' | 'tired' | 'strong' | 'struggling' | 'thumbs-up';
 
@@ -37,8 +37,6 @@ export function emoteById(id: string | undefined): EmoteDef | undefined {
 }
 
 const DARK = '#1c2b3a';
-const HAIR_C = '#5b3a1e';
-const BEARD_C = '#40260f';
 const MOUTH = '#6b4a3a';
 const GOLD = '#c9a227';
 
@@ -60,7 +58,8 @@ export default function GuardianEmote({ emote, guardian, size = 44 }: { emote: E
   const skin = SKIN_HEX[tone] ?? '#f7d9ae';
   const darkSkin = tone === 'Brown' || tone === 'Deep';
   const browW = female ? 1.4 : 2;
-  const browStroke = '#3d2210';
+  const hairPal = HAIR_COLOR_HEX[hairColorFor(guardian?.hairColor)];
+  const browStroke = hairPal[1];
   const mouthStroke = darkSkin ? '#a85a44' : MOUTH;
   const faceStroke = darkSkin ? '#e5b183' : '#c0a277';
   const dotEyes = emote === 'determined' || emote === 'strong' || emote === 'struggling' || emote === 'thumbs-up';
@@ -79,7 +78,7 @@ export default function GuardianEmote({ emote, guardian, size = 44 }: { emote: E
           circle covered all but a sliver and every emote looked bald).
           Bald gets no cap. */}
       {guardian?.hair !== 'Bald' && (
-        <path d="M6.5 24 Q7 7 24 7 Q41 7 41.5 24 Q37 14.5 24 14.5 Q11 14.5 6.5 24 Z" fill={HAIR_C} />
+        <path d="M6.5 24 Q7 7 24 7 Q41 7 41.5 24 Q37 14.5 24 14.5 Q11 14.5 6.5 24 Z" fill={hairPal[0]} />
       )}
       {darkSkin && dotEyes && (
         <g fill="#ffe3c2">
@@ -91,7 +90,7 @@ export default function GuardianEmote({ emote, guardian, size = 44 }: { emote: E
           so the mouth at y33 stays clear. The first version sat at y33.5
           and filled the whole lower face like a second mouth. */}
       {bearded && (
-        <path d="M16 40 Q16 43.5 24 44 Q32 43.5 32 40 Q28 42 24 42 Q20 42 16 40 Z" fill={BEARD_C} />
+        <path d="M16 40 Q16 43.5 24 44 Q32 43.5 32 40 Q28 42 24 42 Q20 42 16 40 Z" fill={hairPal[1]} />
       )}
       {emote === 'celebrate' && (
         <g>

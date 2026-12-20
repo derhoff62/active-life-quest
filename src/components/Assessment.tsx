@@ -860,9 +860,15 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
               // in Combat. Checked before saving, or the test just
               // added would always make this look done already.
               const firstBalanceToday = !loggedToday(doc.balanceTests);
+              // New-best XP pays once a day, on the first balance
+              // test: paying per improvement let typing 1, 2, 3...
+              // seconds farm +10 XP a tap. Later tests today still
+              // save and still raise the best, they just do not pay
+              // again until tomorrow.
+              const balanceXp = newBest > prevBest && firstBalanceToday;
               update((d) => {
                 d.balanceTests = [...(d.balanceTests || []), { id: `b${Date.now()}`, date: new Date().toISOString(), leftSec: l, rightSec: r }];
-                if (newBest > prevBest) d.xp += 10;
+                if (balanceXp) d.xp += 10;
                 if (firstBalanceToday) d.mana = Math.min(10, d.mana + 1);
               });
               setBalTestL('');
@@ -870,7 +876,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
               // Lock until new seconds are typed: a double tap used
               // to save the same test twice and pay the bonus twice.
               setBalanceJustSaved(true);
-              setBalTestMsg(newBest > prevBest ? `New balance best: ${newBest} seconds. +10 XP. Type new seconds to save another test.` : `Balance test saved: ${l > 0 ? `${l}s left` : 'left not measured'}, ${r > 0 ? `${r}s right` : 'right not measured'}. Type new seconds to save another test.`);
+              setBalTestMsg(balanceXp ? `New balance best: ${newBest} seconds. +10 XP. Type new seconds to save another test.` : newBest > prevBest ? `New balance best: ${newBest} seconds. Balance XP pays once a day, so no XP this time. Type new seconds to save another test.` : `Balance test saved: ${l > 0 ? `${l}s left` : 'left not measured'}, ${r > 0 ? `${r}s right` : 'right not measured'}. Type new seconds to save another test.`);
               toast(newBest > prevBest ? `New balance best: ${newBest} seconds.` : 'Balance test saved.');
             }}
           >

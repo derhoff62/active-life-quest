@@ -322,7 +322,8 @@ button.log-set-btn { width: 100%; min-height: 64px; font-size: 1.15rem; margin-t
    are rem-based, so Large text grows the whole bar. No animation,
    so reduced motion needs nothing extra. */
 .session-sticky-header {
-  position: sticky; top: calc(env(safe-area-inset-top)); z-index: 15;
+  position: -webkit-sticky; position: sticky;
+  top: calc(env(safe-area-inset-top)); z-index: 15;
   background: linear-gradient(135deg, var(--navy), var(--blue));
   color: #fff; border-radius: var(--radius);
   border: 2px solid var(--gold);
@@ -528,7 +529,8 @@ details:not(.card) > .card.gold-frame {
    The avatar's own caption / equipped / scene lines are hidden inside
    the bar — that text lives in the column beside it instead. */
 .guardian-sticky-preview {
-  position: sticky; top: env(safe-area-inset-top); z-index: 5;
+  position: -webkit-sticky; position: sticky;
+  top: env(safe-area-inset-top); z-index: 15;
   display: flex; gap: 12px; align-items: center;
   background: #fff;
   margin: -16px -16px 12px; padding: 10px 16px;
@@ -622,6 +624,18 @@ html.large-text .card:has(> .guardian-sticky-preview) select {
 .tier-legendary { background: var(--gold-soft); color: #5c4a00; }
 .tier-mythical { background: linear-gradient(90deg, #7b2fbe, #c9a227); color: #fff; }
 .tier-earned { background: #e6f4ec; color: #14532d; }
+/* Collapsible gear groups (Derek, Dec 20, 2026): each slot is its
+   own white card inside All gear, so weapons no longer bury the
+   groups below them. Overrides the flat nested-details rule. */
+.card details.gear-group {
+  background: #fff; border: 1px solid var(--line);
+  border-radius: var(--radius); box-shadow: 0 2px 10px rgba(18, 69, 113, 0.08);
+  margin: 12px 0; padding: 4px 16px 12px;
+}
+details.gear-group > summary {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+}
+details.gear-group > summary strong { font-size: 1.05rem; }
 @media (prefers-reduced-motion: reduce) {
   .gear-item.rarity-legendary, .gear-item.rarity-mythical, .gear-sparkle, .gear-shine { animation: none; }
 }
@@ -863,8 +877,16 @@ footer.appfoot .appfoot-line { margin: 14px 0 0; }
 html.reduced-motion .reward-popup { animation: none; }
 
 /* Dummy-proof pass Dec 19, 2026: nothing runs off a phone screen,
-   every tappable thing is at least 48px, inputs do not zoom iOS. */
-html, body { overflow-x: hidden; }
+   every tappable thing is at least 48px, inputs do not zoom iOS.
+   overflow-x must be clip, never hidden, on html/body: hidden turns
+   the page into a scroll container and position: sticky silently
+   stops sticking on iOS Safari, which is how Derek lost the avatar
+   preview while customizing (Dec 20, 2026). clip trims the same
+   sideways overflow without creating a scroll container, so the
+   sticky customize/onboarding preview and the workout session
+   header stay pinned. hidden stays first as the fallback for
+   browsers too old for clip (iOS before 16). */
+html, body { overflow-x: hidden; overflow-x: clip; }
 .card, .notice, .error, .ok, button, label, p, li, summary { overflow-wrap: break-word; }
 button { max-width: 100%; white-space: normal; }
 input, select, textarea { font-size: max(16px, 1rem); max-width: 100%; }

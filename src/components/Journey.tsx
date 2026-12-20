@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Ctx } from '../App';
 import { CREATURES, STORY, SPELLS, CLASSES, BOSS_ROUNDS, JARGON_GLOSSES } from '../lib/data';
 import { YEAR_CYCLES, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
-import { levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, dailyAttacks, powerCharge, powerCharged, powerChargeUsedToday, damageRange, todayDayKey, DAILY_UNLOCK_LEVELS, lockedDailyThings, pendingRetests, bossUnlockedForDoc, canCastSpell, recordCast, castsLeftToday } from '../lib/store';
+import { assessmentApproved, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, dailyAttacks, powerCharge, powerCharged, powerChargeUsedToday, damageRange, todayDayKey, DAILY_UNLOCK_LEVELS, lockedDailyThings, pendingRetests, bossUnlockedForDoc, canCastSpell, recordCast, castsLeftToday } from '../lib/store';
 import { readyBoss, retestDue } from '../lib/badges';
 import { autoMood } from '../lib/mood';
 import AttentionBadge from './AttentionBadge';
@@ -207,7 +207,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
           visible at the top of Journey even when every section is
           collapsed, same small card as on Today. */}
       <div className="card gold-frame">
-        <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={castAction ? undefined : autoMood(doc)?.face} action={castAction ?? (bossBeaten ? 'cheer' : bossUnlocked && castsLeftToday(doc) > 0 ? 'taunt' : bossUnlocked ? 'block' : undefined)} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
+        <GuardianAvatar guardian={doc.guardian} backItemAllowed={assessmentApproved(doc)} level={level} size="large" face={castAction ? undefined : autoMood(doc)?.face} action={castAction ?? (bossBeaten ? 'cheer' : bossUnlocked && castsLeftToday(doc) > 0 ? 'taunt' : bossUnlocked ? 'block' : undefined)} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
       </div>
       {/* Collapse (Derek, Nov 28, 2026): "Your journey" (the map)
           starts closed like every other section, with a badge when
