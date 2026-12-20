@@ -625,6 +625,20 @@ export async function coachNudge(userId: string, text: string) {
     body: JSON.stringify({ userId, text }),
   });
 }
+// Chat thread: Derek sends a bubble in the client's thread.
+export async function coachMessage(userId: string, text: string) {
+  return req<{ ok: boolean }>('/api/coach/message', {
+    method: 'POST',
+    body: JSON.stringify({ userId, text }),
+  });
+}
+// Opening a client in Coach marks their bubbles seen by Derek.
+export async function coachMarkMessagesRead(userId: string) {
+  return req<{ ok: boolean }>('/api/coach/messages-read', {
+    method: 'POST',
+    body: JSON.stringify({ userId }),
+  });
+}
 export async function coachSettings() {
   return req<{
     code: string;

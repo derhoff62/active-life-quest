@@ -164,7 +164,7 @@ export const WING_TYPES = [
   { id: 'feathered', name: 'Feathered Wings', tier: 'Rare', how: 'Reach Level 8.' },
   { id: 'fairy', name: 'Fairy Wings', tier: 'Rare', how: 'Hold a balance test for 45 seconds.' },
   { id: 'shadow', name: 'Shadow Wings', tier: 'Legendary', how: 'Defeat 3 boss rounds.' },
-  { id: 'dragon', name: 'Dragon Wings', tier: 'Legendary', how: 'Finish Phase 3 with an approved retest.' },
+  { id: 'dragon', name: 'Dragon Wings', tier: 'Legendary', how: 'Finish Phase 3 with an approved retest, or be moved up to Phase 4.' },
   { id: 'phoenix', name: 'Phoenix Wings', tier: 'Legendary', how: 'Check in 30 days in a row.' },
   { id: 'crystal', name: 'Crystal Wings', tier: 'Mythical', how: 'Reach Level 12.' },
 ] as const;
@@ -184,7 +184,7 @@ export const BACK_ITEM_SLOTS = [
   { id: 'level8', tier: 'Rare', how: 'Reach Level 8.' },
   { id: 'balance', tier: 'Rare', how: 'Hold a balance test for 45 seconds.' },
   { id: 'boss', tier: 'Legendary', how: 'Defeat 3 boss rounds.' },
-  { id: 'phase3', tier: 'Legendary', how: 'Finish Phase 3 with an approved retest.' },
+  { id: 'phase3', tier: 'Legendary', how: 'Finish Phase 3 with an approved retest, or be moved up to Phase 4.' },
   { id: 'streak', tier: 'Legendary', how: 'Check in 30 days in a row.' },
   { id: 'level12', tier: 'Mythical', how: 'Reach Level 12.' },
 ] as const;
@@ -239,5 +239,30 @@ export const SLOT_TO_WING: Record<BackItemSlot, WingId> = {
 };
 export function backItemName(classId: string, slot: BackItemSlot): string {
   const items = BACK_ITEMS[classId as GuardianClassId] ?? BACK_ITEMS.Guardian;
-  return items[slot];
+  return items[slot] ?? items.level8;
+}
+
+// Unknown-value fallbacks (Dec 20, 2026 audit): a saved color, gem, or
+// class the current lists no longer know must read as the shipped
+// default everywhere, never as undefined art or a picker with nothing
+// selected. normalizeProfile already rewrites the stored profile;
+// these cover any read that happens before or outside normalize.
+export const GUARDIAN_CLASSES: GuardianClassId[] = ['Guardian', 'Ranger', 'Spellweaver'];
+export function guardianClassFor(v: string | undefined): GuardianClassId {
+  return (GUARDIAN_CLASSES as string[]).includes(v || '') ? (v as GuardianClassId) : 'Guardian';
+}
+export function colorNameFor(v: string | undefined): string {
+  return v && (GUARDIAN_COLORS as readonly string[]).includes(v) ? v : 'Navy';
+}
+export function colorHexFor(v: string | undefined): string {
+  return COLOR_HEX[colorNameFor(v)];
+}
+export function gemNameFor(v: string | undefined): string {
+  return v && (GUARDIAN_GEMS as readonly string[]).includes(v) ? v : 'Sapphire';
+}
+export function gemHexFor(v: string | undefined): string {
+  return GEM_HEX[gemNameFor(v)];
+}
+export function classDefaultColorsFor(v: string | undefined): { body: string; arm: string; leg: string; cape: string } {
+  return CLASS_DEFAULT_COLORS[guardianClassFor(v)];
 }

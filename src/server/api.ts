@@ -1086,8 +1086,9 @@ function mergeCoachFields(
       }
       for (const f of pinFields) {
         if (f in se) ie[f] = se[f];
-        else if (f === "coachReply" || f === "repliedAt") {
-          // No stored reply: an incoming reply is client-forged.
+        else if (f === "coachReply" || f === "repliedAt" || f === "sender" || f === "readByCoachAt") {
+          // No stored value: an incoming one is client-forged
+          // (a reply, a Derek sender stamp, or a seen receipt).
           delete ie[f];
         }
       }
@@ -1097,7 +1098,25 @@ function mergeCoachFields(
     }
     incoming[field] = incomingList;
   };
-  mergeById("messages", ["coachReply", "repliedAt", "callStatus", "callTime"]);
+  // Thread fields (Dec 20, 2026): sender and readByCoachAt are
+  // Coach-written and pinned from the stored record, so a client
+  // save cannot forge a Derek bubble or a seen receipt.
+  // readByClientAt is client-written; once read it stays read, so
+  // a stale save cannot un-read a reply.
+  mergeById("messages", ["coachReply", "repliedAt", "callStatus", "callTime", "sender", "readByCoachAt"]);
+  {
+    const storedById = new Map(
+      (Array.isArray(stored.messages) ? (stored.messages as Array<Record<string, unknown>>) : [])
+        .filter((m) => m && typeof m === "object" && m.id != null)
+        .map((m) => [String(m.id), m]),
+    );
+    const list = Array.isArray(incoming.messages) ? (incoming.messages as Array<Record<string, unknown>>) : [];
+    for (const m of list) {
+      if (!m || typeof m !== "object") continue;
+      const se = storedById.get(String(m.id));
+      if (se?.readByClientAt && !m.readByClientAt) m.readByClientAt = se.readByClientAt;
+    }
+  }
   // Nutrition journal (Dec 20, 2026): client-written, Coach-read. A
   // stored day missing from a stale save is restored; edits to the
   // same day (same id) win.
@@ -1150,6 +1169,11 @@ function mergeCoachFields(
       if (!m || typeof m !== "object" || storedIds.has(String(m.id))) continue;
       delete m.coachReply;
       delete m.repliedAt;
+      // A brand-new client message cannot arrive as a Derek bubble
+      // or already seen by Derek.
+      delete m.sender;
+      delete m.readByCoachAt;
+      delete m.readByClientAt;
       if (m.callStatus === "confirmed") {
         delete m.callStatus;
         delete m.callTime;
@@ -1969,6 +1993,18 @@ app.put("/api/profile", async (c) => {
   // and badges. An unearned or unknown pick is pinned back to the
   // stored choice.
   {
+    // A guardian that is not a plain object, or an equippedArmorByKind
+    // that is not a plain object (corrupt or hand-edited save), is
+    // dropped here so it can never be stored and crash the client's
+    // profile load (Dec 20, 2026 audit). Mirrors normalizeProfile.
+    if (profile.guardian != null && (typeof profile.guardian !== "object" || Array.isArray(profile.guardian))) {
+      profile.guardian = null;
+    }
+    const guardian0 = profile.guardian as Record<string, unknown> | null;
+    if (guardian0 && guardian0.equippedArmorByKind != null
+      && (typeof guardian0.equippedArmorByKind !== "object" || Array.isArray(guardian0.equippedArmorByKind))) {
+      delete guardian0.equippedArmorByKind;
+    }
     const guardian = profile.guardian as Record<string, unknown> | null;
     const legacyWingToSlot: Record<string, string> = { feathered: "level8", fairy: "balance", shadow: "boss", dragon: "phase3", phoenix: "streak", crystal: "level12" };
     const rawPick = guardian?.backItem ?? (typeof guardian?.wing === "string" ? (guardian.wing === "none" ? "none" : legacyWingToSlot[guardian.wing]) : undefined);
@@ -3582,6 +3618,7 @@ app.post("/api/coach/reply", async (c) => {
   const message = messages[index] as Record<string, unknown>;
   message.coachReply = reply;
   message.repliedAt = new Date().toISOString();
+  message.readByCoachAt = message.repliedAt;
   messages[index] = message;
   doc.messages = messages;
   await saveProfileDoc(db, userId, doc);
@@ -3617,6 +3654,91 @@ app.post("/api/coach/nudge", async (c) => {
   });
   doc.nudges = nudges;
   await saveProfileDoc(db, userId, doc);
+  return c.json({ ok: true });
+});
+
+// Chat thread (Dec 20, 2026): Derek sends a bubble in the client's
+// thread. Stored as a message with sender "coach"; the client save
+// merge pins sender, so only this Coach route can create one.
+// Sending also marks the client's earlier bubbles seen by Derek.
+app.post("/api/coach/message", async (c) => {
+  const body = await readJson(c);
+  if (!body) {
+    return c.json({ error: "User and message are required." }, 400);
+  }
+  const userId = typeof body.userId === "string" ? body.userId : "";
+  const text = typeof body.text === "string" ? body.text.trim() : "";
+  if (!userId || !text || text.length > 2000) {
+    return c.json({ error: "User and message are required." }, 400);
+  }
+  const db = getDb(c);
+  if (!db) {
+    return dbMissing(c);
+  }
+  if (!(await hasCoachSession(c, db))) {
+    return coachSessionExpired(c);
+  }
+  const doc = await getProfileDoc(db, userId);
+  if (!doc) {
+    return c.json({ error: "Client not found." }, 404);
+  }
+  const now = new Date().toISOString();
+  const messages = Array.isArray(doc.messages) ? doc.messages : [];
+  for (const m of messages) {
+    if (m && typeof m === "object") {
+      const rec = m as Record<string, unknown>;
+      if (rec.sender !== "coach" && !rec.readByCoachAt) rec.readByCoachAt = now;
+    }
+  }
+  messages.unshift({
+    id: `c${randomHex(16)}`,
+    kind: "message",
+    sender: "coach",
+    body: text,
+    date: now,
+  });
+  doc.messages = messages;
+  await saveProfileDoc(db, userId, doc);
+  return c.json({ ok: true });
+});
+
+// Opening a client in Coach marks their thread bubbles seen.
+app.post("/api/coach/messages-read", async (c) => {
+  const body = await readJson(c);
+  if (!body) {
+    return c.json({ error: "User is required." }, 400);
+  }
+  const userId = typeof body.userId === "string" ? body.userId : "";
+  if (!userId) {
+    return c.json({ error: "User is required." }, 400);
+  }
+  const db = getDb(c);
+  if (!db) {
+    return dbMissing(c);
+  }
+  if (!(await hasCoachSession(c, db))) {
+    return coachSessionExpired(c);
+  }
+  const doc = await getProfileDoc(db, userId);
+  if (!doc) {
+    return c.json({ error: "Client not found." }, 404);
+  }
+  const now = new Date().toISOString();
+  let changed = false;
+  const messages = Array.isArray(doc.messages) ? doc.messages : [];
+  for (const m of messages) {
+    if (m && typeof m === "object") {
+      const rec = m as Record<string, unknown>;
+      if (rec.sender !== "coach" && !rec.readByCoachAt) {
+        rec.readByCoachAt = now;
+        changed = true;
+      }
+    }
+  }
+  if (changed) {
+    doc.messages = messages;
+    await saveProfileDoc(db, userId, doc);
+  }
   return c.json({ ok: true });
 });
 

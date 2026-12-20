@@ -85,6 +85,29 @@ export interface ClientMessage {
   kind: 'question' | 'message' | 'video-call-request';
   body: string;
   date: string;
+  // Chat thread (Dec 20, 2026): who sent this bubble. Undefined on
+  // every message written before the thread existed, which were all
+  // client-sent, so undefined reads as 'client'. Derek's own bubbles
+  // are written only by Coach (server-pinned; a client save cannot
+  // forge sender:'coach', see server merge). coachReply below stays
+  // as the legacy reply slot and renders as a Derek bubble in the
+  // thread, so old conversations read correctly with no migration.
+  sender?: 'client' | 'coach';
+  // Read receipts. readByClientAt is stamped when the client opens
+  // the thread (for Derek bubbles and legacy coachReply bubbles,
+  // where it lives on the parent message). readByCoachAt is stamped
+  // when Derek opens the client in Coach; server-pinned so a client
+  // save cannot fake being seen.
+  readByClientAt?: string;
+  readByCoachAt?: string;
+  // Context card pinned above this bubble in the thread, e.g. the
+  // nutrition-plateau numbers a message was sent from, so Derek sees
+  // what the client was looking at without hunting through Coach.
+  context?: {
+    kind: 'assessment' | 'plateau' | 'pain' | 'call' | 'checkin';
+    title: string;
+    detail?: string;
+  };
   coachReply?: string;
   repliedAt?: string;
   video?: AssessmentVideo;
@@ -607,7 +630,17 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
     // wearing boots keeps wearing boots. The old field is cleared
     // after migration so it never overwrites the map again. Unknown
     // ids in the map are cleared the same way as above.
-    const byKind = (out.guardian.equippedArmorByKind || {}) as Record<string, string>;
+    // A corrupt equippedArmorByKind (string, number, array from a
+    // hand-edited or partial save) must never crash profile load:
+    // deleting keys on a string or writing a kind onto a number
+    // throws in strict mode. Anything that is not a plain object
+    // starts over as an empty map; the legacy equippedArmorId
+    // migration below still rescues the one worn piece.
+    const rawByKind: unknown = out.guardian.equippedArmorByKind;
+    const byKind: Record<string, string> =
+      rawByKind && typeof rawByKind === 'object' && !Array.isArray(rawByKind)
+        ? { ...(rawByKind as Record<string, string>) }
+        : {};
     const g = out.guardian;
     if (g.equippedArmorId) {
       const piece = ARMOR.find((a) => a.id === g.equippedArmorId);
@@ -1842,7 +1875,11 @@ export function deleteWorkoutFromDoc(
         if (doc.guardian.equippedArmorId && gone.has(doc.guardian.equippedArmorId)) {
           doc.guardian.equippedArmorId = undefined;
         }
-        const byKind = doc.guardian.equippedArmorByKind || {};
+        const rawByKind: unknown = doc.guardian.equippedArmorByKind;
+        const byKind: Record<string, string> =
+          rawByKind && typeof rawByKind === 'object' && !Array.isArray(rawByKind)
+            ? { ...(rawByKind as Record<string, string>) }
+            : {};
         for (const kind of Object.keys(byKind)) {
           if (byKind[kind] && gone.has(byKind[kind] as string)) delete byKind[kind];
         }
@@ -2401,7 +2438,9 @@ export function awardStreakBonuses(doc: ProfileDoc): { days: number; xp: number;
 export function messageXpEarnedToday(doc: ProfileDoc, perMessage: number): number {
   const today = localDayKey();
   const count = (doc.messages || []).filter(
-    (m) => (m.kind === 'message' || m.kind === 'video-call-request') && localDayKeyOf(m.date) === today,
+    // Client-sent only: Derek's thread bubbles (sender 'coach') must
+    // never eat the client's daily message XP cap.
+    (m) => m.sender !== 'coach' && (m.kind === 'message' || m.kind === 'video-call-request') && localDayKeyOf(m.date) === today,
   ).length;
   return Math.min(10, count * perMessage);
 }
@@ -2722,6 +2761,18 @@ function storedGearIds(doc: ProfileDoc): string[] {
  * one before it, never placement alone. Class weapons check the
  * underlying feat, not the current class, so switching class keeps
  * the weapon that was earned as the old class. */
+/** Workouts that count as Phase N work: the workout's own phase
+ * field OR a pN workout id. The chestplate and greaves of a set must
+ * count the same workouts (Dec 20, 2026 audit: greaves read only the
+ * id prefix, so a Phase 4 workout logged without it advanced the
+ * chestplate but not the greaves). */
+function phaseWorkoutCount(workouts: ProfileDoc['workouts'], phase: number): number {
+  return (workouts || []).filter(
+    (w) => Number((w as { phase?: number }).phase || 0) === phase
+      || String(w.workoutId || '').startsWith(`p${phase}`),
+  ).length;
+}
+
 export function validatedStoredGear(doc: ProfileDoc, id: string): boolean {
   if (!assessmentApproved(doc)) return false;
   if (!ARMOR.some((a) => a.id === id)) return false;
@@ -2752,12 +2803,12 @@ export function validatedStoredGear(doc: ProfileDoc, id: string): boolean {
     'guardians-tabard': level >= 9,
     'veterans-chestplate': level >= 10,
     'peakforged-helm': reachedPhase4,
-    'peakforged-chestplate': workouts.some((w) => Number((w as { phase?: number }).phase || 0) === 4 || String(w.workoutId || '').startsWith('p4')),
-    'peakforged-greaves': workouts.filter((w) => String(w.workoutId || '').startsWith('p4')).length >= 4,
+    'peakforged-chestplate': phaseWorkoutCount(workouts, 4) >= 1,
+    'peakforged-greaves': phaseWorkoutCount(workouts, 4) >= 4,
     'peakforged-gauntlets': prCount >= 1 && reachedPhase4,
     'stormforged-helm': reachedPhase5,
-    'stormforged-chestplate': workouts.some((w) => String(w.workoutId || '').startsWith('p5')),
-    'stormforged-greaves': workouts.filter((w) => String(w.workoutId || '').startsWith('p5')).length >= 4,
+    'stormforged-chestplate': phaseWorkoutCount(workouts, 5) >= 1,
+    'stormforged-greaves': phaseWorkoutCount(workouts, 5) >= 4,
     'stormforged-gauntlets': prCount >= 1 && reachedPhase5,
     'blade-long-game': prCount >= 3,
     'bow-steady-steps': balanceBest >= 30,
@@ -2842,12 +2893,12 @@ function recomputedArmorIds(doc: ProfileDoc): string[] {
   // to 3). Being placed in a phase at assessment never counts as
   // finishing the one before it.
   add('peakforged-helm', phase >= 4);
-  add('peakforged-chestplate', workouts.some((w) => Number((w as { phase?: number }).phase || 0) === 4 || String(w.workoutId || '').startsWith('p4')));
-  add('peakforged-greaves', workouts.filter((w) => String(w.workoutId || '').startsWith('p4')).length >= 4);
+  add('peakforged-chestplate', phaseWorkoutCount(workouts, 4) >= 1);
+  add('peakforged-greaves', phaseWorkoutCount(workouts, 4) >= 4);
   add('peakforged-gauntlets', prCount >= 1 && phase >= 4);
   add('stormforged-helm', phase >= 5);
-  add('stormforged-chestplate', workouts.some((w) => String(w.workoutId || '').startsWith('p5')));
-  add('stormforged-greaves', workouts.filter((w) => String(w.workoutId || '').startsWith('p5')).length >= 4);
+  add('stormforged-chestplate', phaseWorkoutCount(workouts, 5) >= 1);
+  add('stormforged-greaves', phaseWorkoutCount(workouts, 5) >= 4);
   add('stormforged-gauntlets', prCount >= 1 && phase >= 5);
   add('blade-long-game', doc.guardian?.classId === 'Guardian' && prCount >= 3);
   add('bow-steady-steps', doc.guardian?.classId === 'Ranger' && balanceBest >= 30);
@@ -3387,7 +3438,60 @@ export function trialEndsAt(doc: ProfileDoc): string | null {
 const KEY = 'active-life-quest-profile-v1';
 const AUTH_KEY = 'active-life-quest-auth-v1';
 
+// Onboarding draft repair (Dec 20, 2026 audit): the draft lives in
+// localStorage under its own key (written by Onboarding.tsx), and a
+// corrupt field there (why or reminderPhone saved as a number, a
+// bogus checkinFrequency seeding the live-call pick) crashed Step 2
+// on every visit until storage was cleared by hand. loadLocal runs
+// before any screen mounts, so repair the stored drafts here:
+// wrong-typed fields are dropped (onboarding already falls back for
+// missing fields), a draft that is not a plain object is removed,
+// and every valid pick is left exactly as saved.
+const ONBOARDING_DRAFT_PREFIX = 'active-life-quest-onboarding-draft-v1:';
+function repairOnboardingDrafts() {
+  try {
+    const stringFields = ['name', 'classId', 'color', 'gem', 'look', 'hair', 'hairColor', 'build', 'skinColor', 'bodyColor', 'armColor', 'legColor', 'capeColor', 'goal', 'why', 'reminderPhone'];
+    const boolFields = ['cape', 'skippedLook', 'goalTouched', 'reminderEmailOk', 'reminderTextOk'];
+    const frequencies = ['daily', '1x-month', '2x-month', '3x-month', '4x-month'];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith(ONBOARDING_DRAFT_PREFIX)) continue;
+      let parsed: unknown = null;
+      try { parsed = JSON.parse(localStorage.getItem(key) || ''); } catch { parsed = null; }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        localStorage.removeItem(key);
+        i -= 1;
+        continue;
+      }
+      const draft = parsed as Record<string, unknown>;
+      let changed = false;
+      for (const f of stringFields) {
+        if (f in draft && typeof draft[f] !== 'string') { delete draft[f]; changed = true; }
+      }
+      for (const f of boolFields) {
+        if (f in draft && typeof draft[f] !== 'boolean') { delete draft[f]; changed = true; }
+      }
+      if ('step' in draft && draft.step !== 1 && draft.step !== 2) { delete draft.step; changed = true; }
+      if ('checkinMode' in draft && draft.checkinMode !== 'text' && draft.checkinMode !== 'live-call') { delete draft.checkinMode; changed = true; }
+      if ('checkinFrequency' in draft && !frequencies.includes(draft.checkinFrequency as string)) { delete draft.checkinFrequency; changed = true; }
+      if ('equipment' in draft) {
+        const clean = Array.isArray(draft.equipment)
+          ? draft.equipment.filter((e) => typeof e === 'string')
+          : null;
+        if (!clean || clean.length !== (draft.equipment as unknown[]).length) {
+          if (clean) draft.equipment = clean; else delete draft.equipment;
+          changed = true;
+        }
+      }
+      if (changed) localStorage.setItem(key, JSON.stringify(draft));
+    }
+  } catch {
+    /* storage unavailable: onboarding still works this visit */
+  }
+}
+
 export function loadLocal(): ProfileDoc | null {
+  repairOnboardingDrafts();
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;

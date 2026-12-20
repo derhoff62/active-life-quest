@@ -13,6 +13,7 @@ import GuardianAvatar, { type PuppetAction } from './GuardianAvatar';
 import GuardianEmote, { EMOTES } from './GuardianEmote';
 import { GearIcon } from './GearIcon';
 import BadgeCosmeticsPicker from './BadgeCosmeticsPicker';
+import { equippedCosmetic } from '../lib/badgeCosmetics';
 export { GearIcon } from './GearIcon';
 
 // Same color, gem, hair, and build options as onboarding, so a client can
@@ -56,6 +57,14 @@ const DEFAULT_DRAFT: GuardianState = {
   capeColor: 'Crimson',
 };
 
+
+// Male "Long" is long hair with a beard; say so, like Short + beard.
+function hairLabel(look: string | undefined, hair: string | undefined): string {
+  if (look === 'Male' && hair === 'Long') return 'Long + beard';
+  return HAIR_LABELS[hair ?? 'Long'] || hair || 'Long';
+}
+const CLAMP2 = { display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' } as const;
+const CLAMP1 = { display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' } as const;
 
 // Future stretch week numbers stay hidden in gear how lines: the
 // stretch is named, not the week count.
@@ -191,10 +200,23 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
   // first group when nothing is equipped).
   const [gearSearch, setGearSearch] = useState('');
   const [gearFilter, setGearFilter] = useState<'all' | 'earned' | 'locked'>('all');
+  // Groups the client closed by hand while searching. Search forces
+  // matching groups open; without this, tapping one shut snapped
+  // straight back open and the control lied.
+  const [searchClosedGroups, setSearchClosedGroups] = useState<ReadonlySet<string>>(new Set());
+  const gearSearchRef = useRef<HTMLInputElement | null>(null);
   const [openGearGroups, setOpenGearGroups] = useState<Record<string, boolean> | null>(() => {
     try {
       const raw = window.sessionStorage.getItem('al-quest-gear-groups-open');
-      return raw ? (JSON.parse(raw) as Record<string, boolean>) : null;
+      if (!raw) return null;
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+      const out: Record<string, boolean> = {};
+      for (const g of GEAR_GROUPS) {
+        const v = (parsed as Record<string, unknown>)[g.id];
+        if (typeof v === 'boolean') out[g.id] = v;
+      }
+      return Object.keys(out).length ? out : null;
     } catch {
       return null;
     }
@@ -267,7 +289,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
   const gearMatchCount = gearGroups.reduce((n, g) => n + g.shown.length, 0);
   const anyEquippedGroup = gearGroups.some((g) => g.equippedNames.length > 0);
   const gearGroupIsOpen = (g: (typeof gearGroups)[number], index: number) => {
-    if (gearSearching) return g.shown.length > 0;
+    if (gearSearching) return g.shown.length > 0 && !searchClosedGroups.has(g.id);
     if (openGearGroups && g.id in openGearGroups) return !!openGearGroups[g.id];
     return anyEquippedGroup ? g.equippedNames.length > 0 : index === 0;
   };
@@ -299,6 +321,29 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
     Male: DEFAULT_HAIR.Male,
   });
   const previewRef = useRef<HTMLDivElement | null>(null);
+  const heroRef = useRef<HTMLDivElement | null>(null);
+  const customizeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const confirmRef = useRef<HTMLDivElement | null>(null);
+  // Canonical form for the dirty check: a trailing space in the name,
+  // picking the back item already showing (undefined -> explicit), or
+  // re-picking a badge cosmetic in a different key order is not a
+  // change and must not demand the throw-away confirm. Equipped gear
+  // and the legacy color field are not edited here, so they are out.
+  const canonicalDraft = (d: GuardianState): string => {
+    const picks = d.badgeCosmetics
+      ? Object.fromEntries(Object.entries(d.badgeCosmetics).filter(([, v]) => v).sort(([a], [b]) => a.localeCompare(b)))
+      : {};
+    return JSON.stringify({
+      name: d.name.trim().slice(0, 40), classId: d.classId, gem: d.gem, cape: d.cape,
+      look: d.look, hair: d.hair, hairColor: d.hairColor, build: d.build,
+      skinColor: d.skinColor, bodyColor: d.bodyColor, armColor: d.armColor,
+      legColor: d.legColor, capeColor: d.capeColor, mood: d.mood || 'determined',
+      backItem: d.backItem ?? shownBackSlot,
+      badgeCosmetics: Object.keys(picks).length ? picks : undefined,
+    });
+  };
+  const customizeDraftKey = `active-life-quest-customize-draft-v1:${encodeURIComponent((doc.email || 'local').toLowerCase())}`;
+  const clearPersistedDraft = () => { try { localStorage.removeItem(customizeDraftKey); } catch { /* ignore */ } };
   // Opening Customize scrolls the live preview into view: the card
   // opens below the hero avatar, so without this the tap looked like
   // nothing happened on a phone.
@@ -312,7 +357,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
     const look = g?.look === 'Male' ? 'Male' : 'Female';
     const part = (v: string | undefined) => (v && COLORS.includes(v as typeof COLORS[number]) ? v : color);
     const startDraft: GuardianState = {
-      name: typeof g?.name === 'string' && g.name.trim() ? g.name : 'Brave Beginner',
+      name: typeof g?.name === 'string' && g.name.trim() ? g.name.slice(0, 40) : 'Brave Beginner',
       classId: (CLASSES.some((c) => c.id === g?.classId) ? g?.classId : 'Guardian') as ClassId,
       color,
       gem: g?.gem && GEMS.includes(g.gem as typeof GEMS[number]) ? g.gem : 'Sapphire',
@@ -333,20 +378,91 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
       backItem: g?.backItem,
       badgeCosmetics: g?.badgeCosmetics ? { ...g.badgeCosmetics } : undefined,
     };
-    setDraft(startDraft);
-    setDraftStart(JSON.stringify(startDraft));
+    // Pick up unsaved customize changes left behind by a tab switch
+    // or refresh, but only when they were made against this exact
+    // saved guardian. A stale draft against a changed guardian is
+    // dropped instead of silently overwriting newer picks.
+    let restored: GuardianState | null = null;
+    try {
+      const raw = localStorage.getItem(customizeDraftKey);
+      const parsed: unknown = raw ? JSON.parse(raw) : null;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const rec = parsed as { start?: unknown; draft?: unknown };
+        if (rec.start === canonicalDraft(startDraft) && rec.draft && typeof rec.draft === 'object' && !Array.isArray(rec.draft)) {
+          const d = rec.draft as Partial<GuardianState>;
+          restored = {
+            ...startDraft, ...d,
+            name: typeof d.name === 'string' ? d.name.slice(0, 40) : startDraft.name,
+            equippedWeaponId: startDraft.equippedWeaponId,
+            equippedArmorByKind: startDraft.equippedArmorByKind,
+          };
+          if (canonicalDraft(restored) === canonicalDraft(startDraft)) restored = null;
+        } else {
+          clearPersistedDraft();
+        }
+      }
+    } catch { /* corrupt draft: start clean */ }
+    setDraft(restored ?? startDraft);
+    setDraftStart(canonicalDraft(startDraft));
     setHairByLook({
       Female: look === 'Female' ? startDraft.hair || DEFAULT_HAIR.Female : DEFAULT_HAIR.Female,
       Male: look === 'Male' ? startDraft.hair || DEFAULT_HAIR.Male : DEFAULT_HAIR.Male,
     });
-    setShowPartColors([startDraft.armColor, startDraft.legColor, startDraft.capeColor].some((v) => v !== startDraft.bodyColor));
+    // Cape is an accent (Crimson on the default Guardian), so a
+    // different cape alone does not open the 44-button part picker.
+    setShowPartColors([startDraft.armColor, startDraft.legColor].some((v) => v !== startDraft.bodyColor));
     setConfirmDiscard(false);
     setNameError('');
-    setCustomizeMsg('');
+    setCustomizeMsg(restored ? 'Picked up your unsaved customize changes from last time. Save guardian to keep them, or Cancel to throw them away.' : '');
     setShowCustomize(true);
   };
 
-  const draftDirty = showCustomize && JSON.stringify(draft) !== draftStart;
+  const draftDirty = showCustomize && canonicalDraft(draft) !== draftStart;
+  // Unsaved customize changes survive a tab switch or refresh on
+  // this device (same promise onboarding makes), and the browser
+  // warns before a refresh throws them away.
+  useEffect(() => {
+    if (!showCustomize) return;
+    try {
+      if (draftDirty) localStorage.setItem(customizeDraftKey, JSON.stringify({ start: draftStart, draft }));
+      else localStorage.removeItem(customizeDraftKey);
+    } catch { /* storage unavailable: the form still works this visit */ }
+  }, [showCustomize, draftDirty, draft, draftStart, customizeDraftKey]);
+  useEffect(() => {
+    if (!draftDirty) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [draftDirty]);
+  // Focused pickers must scroll clear of the sticky preview however
+  // tall it is (long name, Large text). The CSS margin is a fixed
+  // guess; measure the real bar and stamp it on this card's controls.
+  useEffect(() => {
+    if (!showCustomize) return;
+    const bar = previewRef.current;
+    const card = bar?.parentElement;
+    if (!bar || !card) return;
+    const margin = `${bar.offsetHeight + 12}px`;
+    card.querySelectorAll('button, input, select, textarea, summary').forEach((el) => {
+      (el as HTMLElement).style.scrollMarginTop = margin;
+    });
+  });
+  useEffect(() => {
+    if (confirmDiscard) confirmRef.current?.scrollIntoView({ block: 'center' });
+  }, [confirmDiscard]);
+  // Closing from the bottom used to strand the client in the gear
+  // sections with the confirmation far above. Land back on the hero.
+  const closeCustomize = (msg: string) => {
+    clearPersistedDraft();
+    setShowCustomize(false);
+    setConfirmDiscard(false);
+    setCustomizeMsg(msg);
+    if (msg) showToast(msg);
+    requestAnimationFrame(() => {
+      heroRef.current?.scrollIntoView({ block: 'start' });
+      customizeBtnRef.current?.focus({ preventScroll: true });
+    });
+  };
   const requestCloseCustomize = () => {
     // While the throw-away confirm is up, Close/Cancel do nothing:
     // only its own buttons decide. A double tap used to fall through
@@ -356,9 +472,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
       setConfirmDiscard(true);
       return;
     }
-    setShowCustomize(false);
-    setConfirmDiscard(false);
-    setCustomizeMsg('');
+    closeCustomize('');
   };
 
   // Equip (Derek, Nov 22 8:53 PM): one weapon slot plus one armor slot
@@ -412,7 +526,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           stay visible while customizing, and customization is
           non-negotiable. The vault below collapses; this card
           never does. */}
-      <div className="card gold-frame">
+      <div className="card gold-frame" ref={heroRef}>
         <GuardianAvatar guardian={doc.guardian} level={levelForXp(doc.xp)} size="large" backItemAllowed={backApproved} action={equipAction ?? undefined} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${levelForXp(doc.xp)} ${titleForLevel(levelForXp(doc.xp))} · ${doc.xp} XP`} />
         {/* Name, level, title, and XP ride in the avatar label, once,
             same as every other tab (Dec 17, 2026 dedupe). */}
@@ -429,19 +543,11 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
                 setShowCustomize(true) — so "Close customize" did
                 nothing (and re-initialised the draft). Closing
                 discards the unsaved draft, exactly like Cancel. */}
-            <button onClick={() => { if (showCustomize) { requestCloseCustomize(); } else { openCustomize(); } }}>
+            <button ref={customizeBtnRef} disabled={confirmDiscard} onClick={() => { if (showCustomize) { requestCloseCustomize(); } else { openCustomize(); } }}>
               {showCustomize ? 'Close customize' : 'Customize guardian'}
             </button>
             {showCustomize && draftDirty && !confirmDiscard && <p className="small muted">You have changes that are not saved yet. Tap Save guardian in the customize box below to keep them.</p>}
-            {confirmDiscard && (
-              <div>
-                <p><strong>Throw away your changes?</strong> They are not saved yet. Keeping editing loses nothing.</p>
-                <div className="row">
-                  <button className="primary" onClick={() => setConfirmDiscard(false)}>Keep editing</button>
-                  <button onClick={() => { setShowCustomize(false); setConfirmDiscard(false); setCustomizeMsg('Changes thrown away. Your guardian is unchanged.'); showToast('Changes thrown away. Your guardian is unchanged.'); }}>Yes, throw them away</button>
-                </div>
-              </div>
-            )}
+            {confirmDiscard && <p className="small muted">Answer "Throw away your changes?" at the bottom of the customize box below. Nothing is thrown away until you tap Yes there.</p>}
             {customizeMsg && <p className="small" style={{ color: '#1e7a46' }}>{customizeMsg}</p>}
           </div>
         </div>
@@ -451,11 +557,18 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
         <div className="card">
           <h3>Customize guardian</h3>
           <p className="small muted">Change how your guardian looks, any time. Your XP, level, earned gear, workouts, and progress stay the same, including a class weapon you already earned. Changing class changes your spells and workout focus.</p>
-          <div className="guardian-sticky-preview" ref={previewRef}>
-            <GuardianAvatar guardian={draft} level={levelForXp(doc.xp)} size="compact" backItemAllowed={backApproved} action="wave" face={draft.mood} label={`${draft.name.trim() || 'Your guardian'} the ${draft.classId} · Level ${levelForXp(doc.xp)}`} />
+          <div className="guardian-sticky-preview" ref={previewRef} style={{ marginTop: 0 }}>
+            {/* No wave action here: the wave smile overrode the mood
+                face, so 4 of 6 moods looked identical in preview. */}
+            <GuardianAvatar guardian={draft} level={levelForXp(doc.xp)} size="compact" backItemAllowed={backApproved} face={draft.mood} label={`${draft.name.trim() || 'Your guardian'} the ${draft.classId} · Level ${levelForXp(doc.xp)}`} />
             <div className="guardian-preview-text">
-              <strong style={{ overflowWrap: 'anywhere' }}>{draft.name.trim() || 'Your guardian'} the {draft.classId}</strong>
-              <p className="small muted" style={{ margin: '2px 0 0' }}>Level {levelForXp(doc.xp)} · {draft.look} · {HAIR_LABELS[draft.hair ?? 'Long'] || draft.hair}</p>
+              <strong style={CLAMP2}>{draft.name.trim() || 'Your guardian'} the {draft.classId}</strong>
+              <p className="small muted" style={{ margin: '2px 0 0', ...CLAMP1 }}>Level {levelForXp(doc.xp)} · {draft.look} · {hairLabel(draft.look, draft.hair)}</p>
+              {equippedCosmetic(draft.badgeCosmetics, 'title')?.title && (
+                <p className="small" style={{ margin: '2px 0 0', fontWeight: 700, color: equippedCosmetic(draft.badgeCosmetics, 'title')?.color, ...CLAMP1 }}>
+                  {equippedCosmetic(draft.badgeCosmetics, 'title')?.title}
+                </p>
+              )}
               <p className="small guardian-preview-equipped" style={{ margin: '2px 0 0' }}>
                 {[draft.equippedWeaponId && earned.has(draft.equippedWeaponId) ? equippedWeaponName(draft) : undefined, ...equippedArmorPieces(draft).filter((p) => earned.has(p.id)).map((p) => p.name)].filter(Boolean).length > 0
                   ? `Equipped: ${[draft.equippedWeaponId && earned.has(draft.equippedWeaponId) ? equippedWeaponName(draft) : undefined, ...equippedArmorPieces(draft).filter((p) => earned.has(p.id)).map((p) => p.name)].filter(Boolean).join(' · ')}`
@@ -494,7 +607,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           <div className="row" role="group" aria-label="Hair style">
             {HAIR_OPTIONS[draft.look || 'Female'].map((h) => (
               <button key={h} type="button" aria-pressed={draft.hair === h} onClick={() => { setDraft((d) => ({ ...d, hair: h })); setHairByLook((prev) => ({ ...prev, [draft.look || 'Female']: h })); }} style={draft.hair === h ? { background: '#124571', color: '#fff' } : {}}>
-                {draft.hair === h ? '✓ ' : ''}{HAIR_LABELS[h] || h}
+                {draft.hair === h ? '✓ ' : ''}{hairLabel(draft.look, h)}
               </button>
             ))}
           </div>
@@ -513,6 +626,9 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
               </button>
             ))}
           </div>
+          {equippedCosmetic(draft.badgeCosmetics, 'hair') && (
+            <p className="small muted">Your badge hair color ({equippedCosmetic(draft.badgeCosmetics, 'hair')?.name}) is showing instead of {draft.hairColor} above. Pick None for Badge hair color in Badge cosmetics below to go back to {draft.hairColor}.</p>
+          )}
           <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>Skin color</p>
           <div className="row" role="group" aria-label="Skin color">
             {SKIN_TONES.map((s) => (
@@ -542,7 +658,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
               <button
                 key={c}
                 type="button"
-                onClick={() => setDraft((d) => ({ ...d, color: c, bodyColor: c, armColor: c, legColor: c, capeColor: c }))}
+                onClick={() => setDraft((d) => ({ ...d, color: c, bodyColor: c, armColor: c, legColor: c }))}
                 style={[draft.bodyColor, draft.armColor, draft.legColor].every((v) => v === c) ? { background: '#124571', color: '#fff', borderColor: '#c9a227', borderWidth: 2 } : {}}
                 aria-pressed={[draft.bodyColor, draft.armColor, draft.legColor].every((v) => v === c)}
               >
@@ -552,8 +668,8 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
             ))}
           </div>
           <p className="small muted">{[draft.bodyColor, draft.armColor, draft.legColor].every((v) => v === draft.bodyColor)
-            ? 'Pick one color for the body, arms, and legs (tapping one also sets the cape to match), or change each part below.'
-            : 'Your body, arms, and legs use different colors, so no overall color is picked. Tapping one above sets every part, cape included, to it.'}</p>
+            ? `Overall color sets the body, arms, and legs. Your cape and tabard keep their own color (${draft.capeColor}); change that under colors by part.`
+            : 'Your body, arms, and legs use different colors, so no overall color is picked. Tapping one above sets those three parts; the cape and tabard keep their own color.'}</p>
           <label style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: 48 }}>
             <input type="checkbox" checked={draft.cape} onChange={(e) => setDraft((d) => ({ ...d, cape: e.target.checked }))} style={{ width: 'auto', minHeight: 0 }} /> Wear a cape
           </label>
@@ -566,7 +682,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
             ['Body', 'bodyColor'],
             ['Arms', 'armColor'],
             ['Legs', 'legColor'],
-            ['Cape', 'capeColor'],
+            [draft.classId === 'Ranger' ? 'Cape + tabard + hood' : 'Cape + tabard', 'capeColor'],
           ] as const).map(([label, field]) => (
             <div key={field}>
               <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>{label} color</p>
@@ -584,7 +700,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
                   </button>
                 ))}
               </div>
-              {field === 'capeColor' && !draft.cape && <p className="small muted">Your cape is off, so this color will not show until you turn Wear a cape on above.</p>}
+              {field === 'capeColor' && <p className="small muted">This color covers the cape, the tabard down the front{draft.classId === 'Ranger' ? ', and the hood' : ''}.{!draft.cape ? ' Your cape is off, so only the tabard' + (draft.classId === 'Ranger' ? ' and hood show' : ' shows') + ' this color until you turn Wear a cape on above.' : ''}</p>}
             </div>
           ))}
           <div className="row" style={{ marginTop: 8 }}>
@@ -623,7 +739,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
                 <button
                   key={choice}
                   type="button"
-                  disabled={!earnedItem}
+                  disabled={!earnedItem && !selected}
                   onClick={() => setDraft((d) => ({ ...d, backItem: choice, wing: undefined }))}
                   style={selected ? { background: '#124571', color: '#fff', borderColor: '#c9a227', borderWidth: 2 } : {}}
                   aria-pressed={selected}
@@ -647,6 +763,8 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           <BadgeCosmeticsPicker
             picks={draft.badgeCosmetics}
             earnedBadgeIds={doc.badges || []}
+            capeOn={draft.cape}
+            naturalHairColor={draft.hairColor}
             onChange={(next) => setDraft((d) => ({ ...d, badgeCosmetics: next }))}
           />
           <h4 style={{ margin: '14px 0 4px' }}>Default mood</h4>
@@ -660,7 +778,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
                 style={draft.mood === e.id ? { background: '#124571', color: '#fff', borderColor: '#c9a227', borderWidth: 2 } : {}}
                 aria-pressed={draft.mood === e.id}
               >
-                <span style={{ display: 'block', textAlign: 'center' }}>
+                <span aria-hidden style={{ display: 'block', textAlign: 'center' }}>
                   <GuardianEmote emote={e.id} guardian={draft} size={44} />
                 </span>
                 {draft.mood === e.id ? '✓ ' : ''}{e.label}
@@ -672,20 +790,20 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           )}
           {!draft.name.trim() && <p className="error">Give your guardian a name above, then Save guardian will work.</p>}
           {confirmDiscard && (
-            <div>
-              <p><strong>Throw away your changes?</strong> They are not saved yet.</p>
+            <div ref={confirmRef} role="alert">
+              <p><strong>Throw away your changes?</strong> They are not saved yet. Keeping editing loses nothing.</p>
               <div className="row">
                 <button className="primary" onClick={() => setConfirmDiscard(false)}>Keep editing</button>
-                <button onClick={() => { setShowCustomize(false); setConfirmDiscard(false); setCustomizeMsg('Changes thrown away. Your guardian is unchanged.'); showToast('Changes thrown away. Your guardian is unchanged.'); }}>Yes, throw them away</button>
+                <button onClick={() => closeCustomize('Changes thrown away. Your guardian is unchanged.')}>Yes, throw them away</button>
               </div>
             </div>
           )}
           <div className="row" style={{ marginTop: 12 }}>
             <button
               className="primary"
-              disabled={!draft.name.trim()}
+              disabled={!draft.name.trim() || confirmDiscard}
               onClick={() => {
-                const name = draft.name.trim();
+                const name = draft.name.trim().slice(0, 40);
                 if (!/[a-z0-9]/i.test(name)) {
                   setNameError('That name is only symbols. Use at least one letter or number, for example Brave Beginner.');
                   document.getElementById('g-custom-name')?.focus();
@@ -697,21 +815,19 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
                   d.guardian = {
                     ...draft,
                     name,
+                    color: draft.bodyColor || draft.color,
                     equippedWeaponId: d.guardian?.equippedWeaponId,
                     equippedArmorId: undefined,
                     equippedArmorByKind: d.guardian?.equippedArmorByKind,
                   };
                   d.guardianPicked = true;
                 });
-                setShowCustomize(false);
-                setConfirmDiscard(false);
-                setCustomizeMsg(`Guardian updated. ${name} is ready.`);
-                showToast(`Guardian updated. ${name} is ready.`);
+                closeCustomize(`Guardian updated. ${name} is ready.`);
               }}
             >
               Save guardian
             </button>
-            <button onClick={requestCloseCustomize}>Cancel</button>
+            <button disabled={confirmDiscard} onClick={requestCloseCustomize}>Cancel</button>
           </div>
         </div>
       )}
@@ -724,7 +840,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           <div>
             <p>
               {earnedCount} of {ARMOR.length} {earnedCount === 1 ? 'piece' : 'pieces'} earned
-              {next ? ` · Next: ${nextHidden ? '??? (hidden until earned)' : next.name}` : ''}
+              {next ? ` · Also to earn: ${nextHidden ? '??? (hidden until earned)' : next.name}` : ''}
             </p>
             <p className="small muted">Armor and weapons never block a workout, quest, check-in, or retest. They are earned, one at a time, from real milestones. Once earned, gear is yours to keep: a broken streak, a lighter cardio week, or switching class does not take earned gear away.</p>
             <p className="small">
@@ -773,9 +889,10 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
             <label htmlFor="gear-search">Search gear</label>
             <input
               id="gear-search"
+              ref={gearSearchRef}
               type="search"
               value={gearSearch}
-              onChange={(e) => setGearSearch(e.target.value)}
+              onChange={(e) => { setGearSearch(e.target.value); setSearchClosedGroups(new Set()); }}
               placeholder="Try sword, boots, or Rare"
               autoComplete="off"
             />
@@ -785,7 +902,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
                   key={id}
                   type="button"
                   aria-pressed={gearFilter === id}
-                  onClick={() => setGearFilter(id)}
+                  onClick={() => { setGearFilter(id); setSearchClosedGroups(new Set()); }}
                   style={gearFilter === id ? { background: '#124571', color: '#fff' } : {}}
                 >
                   {gearFilter === id ? '✓ ' : ''}{label}
@@ -793,15 +910,15 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
               ))}
             </div>
             <div className="row" style={{ marginTop: 8 }}>
-              <button type="button" onClick={() => setAllGearGroups(true)}>Open all groups</button>
-              <button type="button" onClick={() => setAllGearGroups(false)}>Close all groups</button>
+              <button type="button" disabled={gearSearching} onClick={() => setAllGearGroups(true)}>Open all groups</button>
+              <button type="button" disabled={gearSearching} onClick={() => setAllGearGroups(false)}>Close all groups</button>
               {gearSearching && (
-                <button type="button" onClick={() => { setGearSearch(''); setGearFilter('all'); }}>Clear search</button>
+                <button type="button" onClick={() => { setGearSearch(''); setGearFilter('all'); setSearchClosedGroups(new Set()); requestAnimationFrame(() => gearSearchRef.current?.focus()); }}>Clear search</button>
               )}
             </div>
             <p className="small muted" role="status">
               {gearSearching
-                ? `${gearMatchCount} ${gearMatchCount === 1 ? 'piece matches' : 'pieces match'}. Matching groups open for you.`
+                ? `${gearMatchCount} ${gearMatchCount === 1 ? 'piece matches' : 'pieces match'}. Matching groups open for you; tap a group to close it. Open all and Close all work again after you clear the search.`
                 : 'Tap a group to open or close it. Groups with equipped gear start open.'}
             </p>
             {gearSearching && gearMatchCount === 0 && (
@@ -813,7 +930,16 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
                 className="gear-group"
                 open={gearGroupIsOpen(g, index)}
                 onToggle={(e) => {
-                  if (!gearSearching) setGearGroupOpen(g.id, (e.target as HTMLDetailsElement).open);
+                  const open = (e.target as HTMLDetailsElement).open;
+                  if (gearSearching) {
+                    setSearchClosedGroups((cur) => {
+                      const next = new Set(cur);
+                      if (open) next.delete(g.id); else next.add(g.id);
+                      return next;
+                    });
+                  } else {
+                    setGearGroupOpen(g.id, open);
+                  }
                 }}
               >
                 <summary aria-label={`${g.label}, ${g.earnedCount} of ${g.pieces.length} earned${g.equippedNames.length ? `, equipped: ${g.equippedNames.join(', ')}` : ''}`}>

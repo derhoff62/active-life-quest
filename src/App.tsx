@@ -279,6 +279,15 @@ function mergeDirtyLocalOntoServer(serverData: ProfileDoc, localData: ProfileDoc
       return seen?.read ? { ...n, read: true } : n;
     });
   }
+  // Same for thread read receipts: a Derek bubble read on this
+  // device stays read even though the server copy wins above.
+  const localMessages = Array.isArray(local.messages) ? (local.messages as { id?: string; readByClientAt?: string }[]) : [];
+  if (Array.isArray(merged.messages)) {
+    merged.messages = (merged.messages as { id?: string; readByClientAt?: string }[]).map((m) => {
+      const seen = localMessages.find((x) => x.id && x.id === m.id);
+      return seen?.readByClientAt && !m.readByClientAt ? { ...m, readByClientAt: seen.readByClientAt } : m;
+    });
+  }
   merged.xp = Math.max(Number(server.xp) || 0, Number(local.xp) || 0);
   if (server.trialStartedAt) merged.trialStartedAt = server.trialStartedAt;
   merged.email = server.email || local.email;

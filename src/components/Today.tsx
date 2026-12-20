@@ -13,6 +13,8 @@ import { guidedTodaySteps } from '../lib/guidedToday';
 import AttentionBadge from './AttentionBadge';
 import { retestDue, unreadCount, mainGoalType } from '../lib/badges';
 import GuardianEmote, { EMOTES } from './GuardianEmote';
+import MessageThread from './MessageThread';
+import { CLIENT_QUICK_REPLIES, THREAD_GUARDRAIL_CLIENT, clientUnreadCount, markThreadReadByClient } from '../lib/thread';
 import { autoMood } from '../lib/mood';
 import { readDraft, writeDraft } from '../lib/drafts';
 
@@ -1032,12 +1034,50 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         </details>
       )}
 
-      <details className="card" id="today-messages">
+      <details
+        className="card"
+        id="today-messages"
+        onToggle={(e) => {
+          // Opening the thread is the read receipt: Derek's bubbles
+          // and notes stop counting as unread.
+          if ((e.target as HTMLDetailsElement).open && clientUnreadCount(doc) > 0) {
+            update((d) => { markThreadReadByClient(d); });
+          }
+        }}
+      >
         <summary>
           <strong>Message Derek</strong>
+          {clientUnreadCount(doc) > 0 && (
+            <span className="small" style={{ background: '#a11', color: '#fff', borderRadius: 999, padding: '1px 8px', marginLeft: 8, fontWeight: 700 }}>
+              {clientUnreadCount(doc)} new
+            </span>
+          )}
           {messageAttention && <AttentionBadge />}
         </summary>
-        <p className="small muted">This is not live chat. Derek replies within one business day.</p>
+        <p className="small muted">{THREAD_GUARDRAIL_CLIENT}</p>
+        <MessageThread
+          doc={doc}
+          perspective="client"
+          pinnedContext={assessmentPending(doc)
+            ? { title: 'Assessment waiting for Derek', detail: 'Your plan starts once he approves it. Questions about it go right here.' }
+            : painFlag.active
+              ? { title: 'Pain flag is on', detail: 'Training is paused until Derek clears it. Tell him how it feels here.' }
+              : null}
+          emptyText="No messages yet. Your thread with Derek will show here, like texts."
+        />
+        <div className="row" style={{ gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
+          {CLIENT_QUICK_REPLIES.map((q) => (
+            <button
+              key={q}
+              type="button"
+              style={{ minHeight: 48, borderRadius: 999 }}
+              onClick={() => setMsgBody(q)}
+            >
+              {q}
+            </button>
+          ))}
+        </div>
+        <p className="small muted">Tap a quick reply to put it in the box below. Nothing sends until you tap Send.</p>
         <div className="row">
           <button aria-pressed={msgMode === 'question'} onClick={() => setMsgMode('question')} style={msgMode === 'question' ? { background: '#124571', color: '#fff' } : {}}>Ask a question{msgMode === 'question' ? ' (picked)' : ''}</button>
           <button aria-pressed={msgMode === 'message'} onClick={() => setMsgMode('message')} style={msgMode === 'message' ? { background: '#124571', color: '#fff' } : {}}>Send a message{msgMode === 'message' ? ' (picked)' : ''}</button>
@@ -1123,21 +1163,6 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           </div>
         )}
         {met.has('quill') && <p className="small muted">Quill carries your message to Derek (+5 XP).</p>}
-        {doc.messages.slice(0, 5).map((m) => (
-          <div key={m.id} style={{ borderTop: '1px solid #d7e3ee', padding: '8px 0' }}>
-            {m.emote && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                <GuardianEmote emote={m.emote as never} guardian={doc.guardian} size={44} />
-              </div>
-            )}
-            <p><strong>{m.kind === 'question' ? 'Question' : m.kind === 'video-call-request' ? 'Video call request' : 'Message'}:</strong> {m.body}</p>
-            {m.kind === 'video-call-request' && m.callStatus === 'confirmed' && m.callTime && <p className="ok">Confirmed: video call on {m.callTime}. Derek will send the call link.</p>}
-            {m.kind === 'video-call-request' && m.callStatus !== 'confirmed' && <p className="small muted">Request sent. Derek will reply within one business day to set a time.</p>}
-            {m.video && <p className="small muted">Video attached ({(m.video.sizeBytes / 1024 / 1024).toFixed(1)} MB). Derek can watch it in Coach.</p>}
-            {m.coachReply && <p className="ok">Derek replied: {m.coachReply}</p>}
-            {!m.coachReply && m.kind !== 'video-call-request' && <p className="small muted">Waiting for Derek.</p>}
-          </div>
-        ))}
       </details>
 
       <details className="card">

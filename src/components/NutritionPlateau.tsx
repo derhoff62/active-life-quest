@@ -125,7 +125,21 @@ export default function NutritionPlateau({ ctx }: { ctx: Ctx }) {
         && d.nutritionPlateau?.messageSentAt
         && Date.now() - new Date(d.nutritionPlateau.messageSentAt).getTime() < 60 * 1000;
       if (already) return;
-      d.messages.unshift({ id: `m${Date.now()}`, kind: 'message', body, date: new Date().toISOString() });
+      d.messages.unshift({
+        id: `m${Date.now()}`,
+        kind: 'message',
+        body,
+        date: new Date().toISOString(),
+        // Context card in the thread: Derek sees what this message
+        // was sent from without hunting through Coach.
+        context: {
+          kind: 'plateau',
+          title: 'Nutrition plateau check',
+          detail: loggedDays
+            ? `${loggedDays} of 3 food journal days logged. The journal is in Coach.`
+            : 'No food journal days logged yet.',
+        },
+      });
       d.xp += gain;
       d.nutritionPlateau = { ...(d.nutritionPlateau || {}), messageSentAt: new Date().toISOString(), messageKey: plateau.key };
     });

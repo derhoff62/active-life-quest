@@ -7,6 +7,7 @@
 // retest due, weigh-in due, boss ready, and the rest) stay: the
 // section badges and the remaining notices still use them.
 import { ARMOR, BOSS_ROUNDS, CREATURES, GOAL_TYPES, SPELLS } from './data';
+import { clientUnreadCount } from './thread';
 import { RETEST_WEEKS } from './yearPlan';
 import {
   bossUnlockedForDoc,
@@ -43,10 +44,12 @@ export function cardioThisWeek(doc: ProfileDoc): number {
 }
 
 export function unreadCount(doc: ProfileDoc): number {
-  return (
-    (doc.nudges || []).filter((n) => !n.read).length +
-    (doc.messages || []).filter((m) => m.coachReply && !m.repliedAt).length
-  );
+  // Thread read receipts (Dec 20, 2026). The old test,
+  // coachReply && !repliedAt, could never fire because repliedAt is
+  // always stamped with the reply, so Derek replies never showed
+  // as unread. Now: Derek bubbles (replies, coach messages, nudges)
+  // the client has not opened the thread to see.
+  return clientUnreadCount(doc);
 }
 
 export function workoutDueToday(doc: ProfileDoc): boolean {

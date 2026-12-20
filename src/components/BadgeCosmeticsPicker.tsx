@@ -4,6 +4,7 @@
 // and the sticky preview above changes at once. Looks only: the
 // copy says so, because a client must never wonder if a frame
 // makes them stronger.
+import { useState } from 'react';
 import { BADGES } from '../lib/data';
 import {
   BADGE_COSMETIC_SLOTS,
@@ -19,16 +20,29 @@ export default function BadgeCosmeticsPicker({
   picks,
   earnedBadgeIds,
   onChange,
+  capeOn,
+  naturalHairColor,
 }: {
   picks: BadgeCosmeticPicks | undefined;
   earnedBadgeIds: string[];
   onChange: (next: BadgeCosmeticPicks | undefined) => void;
+  capeOn?: boolean;
+  naturalHairColor?: string;
 }) {
   const earned = new Set(earnedBadgeIds);
   const unlocked = BADGE_COSMETIC_SLOTS.reduce(
     (n, s) => n + cosmeticsForSlot(s.id).filter((c) => earned.has(c.id)).length,
     0,
   );
+  // A saved pick only counts when it is real, in this slot, and
+  // earned. A wrong-slot or unearned pick used to leave the group
+  // with nothing pressed, or a locked button pressed and disabled.
+  const validPick = (slot: BadgeCosmeticSlot) => {
+    const c = cosmeticsForSlot(slot).find((x) => x.id === picks?.[slot]);
+    return c && earned.has(c.id) ? c : undefined;
+  };
+  const [open, setOpen] = useState<boolean | null>(null);
+  const wearing = BADGE_COSMETIC_SLOTS.map((s) => validPick(s.id)?.name).filter(Boolean) as string[];
   const pick = (slot: BadgeCosmeticSlot, id: string | undefined) => {
     const next: BadgeCosmeticPicks = { ...(picks || {}) };
     if (id) next[slot] = id;
@@ -36,9 +50,12 @@ export default function BadgeCosmeticsPicker({
     onChange(Object.keys(next).length ? next : undefined);
   };
   return (
-    <details className="card" style={{ marginTop: 14 }}>
+    <details className="card" open={open ?? wearing.length > 0} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)} style={{ marginTop: 14, padding: '10px 12px' }}>
       <summary>
         <strong>Badge cosmetics ({unlocked} of 24 unlocked)</strong>
+        <span className="small muted" style={{ display: 'block', overflowWrap: 'anywhere' }}>
+          {wearing.length ? `Wearing now: ${wearing.join(' · ')}` : 'Nothing picked yet. Tap to see what your badges unlocked.'}
+        </span>
       </summary>
       <p className="small muted">
         Every badge unlocks a look for your guardian: a frame, a title, an aura, a hair
@@ -48,17 +65,30 @@ export default function BadgeCosmeticsPicker({
       </p>
       {BADGE_COSMETIC_SLOTS.map((slot) => {
         const options = cosmeticsForSlot(slot.id);
-        const selected = picks?.[slot.id];
+        const selected = validPick(slot.id)?.id;
         return (
           <div key={slot.id}>
             <p style={{ fontWeight: 600, margin: '12px 0 2px' }}>{slot.label}</p>
             <p className="small muted" style={{ margin: '0 0 4px' }}>{slot.blurb}</p>
+            {slot.id === 'hair' && selected && (
+              <p className="small muted" style={{ margin: '0 0 4px' }}>
+                This badge hair color is showing instead of your natural hair color{naturalHairColor ? ` (${naturalHairColor})` : ''} above. Pick None here to go back to it.
+              </p>
+            )}
+            {slot.id === 'cape' && capeOn === false && (
+              <p className="small muted" style={{ margin: '0 0 4px' }}>
+                Your cape is off, so a cape pattern will not show until you turn Wear a cape on above. Your pick is kept either way.
+              </p>
+            )}
+            {picks?.[slot.id] && !selected && (
+              <p className="small muted" style={{ margin: '0 0 4px' }}>A saved pick here is no longer available, so None is showing. Pick again, or leave it as None.</p>
+            )}
             <div className="row" role="group" aria-label={slot.label}>
               <button
                 type="button"
                 aria-pressed={!selected}
                 onClick={() => pick(slot.id, undefined)}
-                style={!selected ? { background: '#124571', color: '#fff', borderColor: '#c9a227', borderWidth: 2 } : {}}
+                style={{ flex: '1 1 120px', overflowWrap: 'anywhere', ...(!selected ? { background: '#124571', color: '#fff', borderColor: '#c9a227', borderWidth: 2 } : {}) }}
               >
                 {!selected ? '✓ ' : ''}None
               </button>
@@ -72,7 +102,7 @@ export default function BadgeCosmeticsPicker({
                     disabled={!has}
                     aria-pressed={isSel}
                     onClick={() => pick(slot.id, c.id)}
-                    style={isSel ? { background: '#124571', color: '#fff', borderColor: '#c9a227', borderWidth: 2 } : {}}
+                    style={{ flex: '1 1 140px', overflowWrap: 'anywhere', ...(isSel ? { background: '#124571', color: '#fff', borderColor: '#c9a227', borderWidth: 2 } : {}) }}
                   >
                     <span
                       aria-hidden

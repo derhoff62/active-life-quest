@@ -49,7 +49,7 @@ export const BADGE_COSMETIC_SLOTS: { id: BadgeCosmeticSlot; label: string; blurb
   { id: 'hair', label: 'Badge hair color', blurb: 'Earned hair colors. The natural colors above stay free for everyone.' },
   { id: 'cape', label: 'Cape pattern', blurb: 'A pattern down both sides of your cape. Shows when the cape is on.' },
   { id: 'gem', label: 'Gem effect', blurb: 'Sparkles, rings, or rays around your chest gem.' },
-  { id: 'emote', label: 'Emote trail', blurb: 'Confetti, flames, or a gold burst around your guardian when it moves.' },
+  { id: 'emote', label: 'Emote trail', blurb: 'Confetti, flames, or a gold burst around your guardian all the time.' },
   { id: 'pin', label: 'Badge pin', blurb: 'A pin on your tabard and the corner of your card.' },
 ];
 
@@ -79,9 +79,9 @@ export const BADGE_COSMETICS: BadgeCosmetic[] = [
   { id: 'two-week-checkin', slot: 'gem', name: 'Gem Pulse Rings', blurb: 'Glowing rings around your chest gem.', color: '#57d7e8', kind: 'pulse' },
   { id: 'measurement-tracker', slot: 'gem', name: 'Gem Starburst', blurb: 'Light rays bursting from your chest gem.', color: '#ffd23c', kind: 'starburst' },
   // Emote trails.
-  { id: 'full-sequence-week', slot: 'emote', name: 'Confetti Trail', blurb: 'Confetti around your guardian when it celebrates.', color: '#e5566a', color2: '#57c8f8', kind: 'confetti' },
-  { id: 'two-to-three-strength', slot: 'emote', name: 'Flame Trail', blurb: 'Small flames at your guardian\'s sides when it moves.', color: '#ff8a3c', color2: '#ffd23c', kind: 'flame' },
-  { id: 'fifty-workouts', slot: 'emote', name: 'Gold Burst Trail', blurb: 'A ring of gold stars when your guardian celebrates.', color: '#f6d67c', color2: '#c9932b', kind: 'goldburst' },
+  { id: 'full-sequence-week', slot: 'emote', name: 'Confetti Trail', blurb: 'Confetti around your guardian all the time.', color: '#e5566a', color2: '#57c8f8', kind: 'confetti' },
+  { id: 'two-to-three-strength', slot: 'emote', name: 'Flame Trail', blurb: 'Small flames at your guardian\'s sides all the time.', color: '#ff8a3c', color2: '#ffd23c', kind: 'flame' },
+  { id: 'fifty-workouts', slot: 'emote', name: 'Gold Burst Trail', blurb: 'A ring of gold stars around your guardian all the time.', color: '#f6d67c', color2: '#c9932b', kind: 'goldburst' },
   // Badge pins.
   { id: 'phase-3-finisher', slot: 'pin', name: 'Phase Pin', blurb: 'A gold star pin for finishing Phase 3.', color: '#c9932b', color2: '#f6d67c', kind: 'star' },
   { id: 'cycle-3-finisher', slot: 'pin', name: 'Stretch Pin', blurb: 'A teal diamond pin for finishing the third stretch.', color: '#0e7a7a', color2: '#2dd4bf', kind: 'diamond' },

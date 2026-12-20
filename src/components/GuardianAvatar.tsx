@@ -106,26 +106,26 @@ const BASE: Pose = { shR: 25, elR: -20, shL: 27, elL: -40, head: 0, bounce: 0, l
 const POSES: Record<PuppetAction, Partial<Pose>> = {
   idle: {},
   wave: { shR: 128, elR: 34, head: -5, smile: 0.8 },
-  celebrate: { shR: 142, elR: 8, shL: 138, elL: 10, smile: 1, bounce: -8, sparkle: 1 },
+  celebrate: { shR: 128, elR: 8, shL: 126, elL: 10, smile: 1, bounce: -5, sparkle: 1 },
   attack: { shR: 105, elR: -55, shL: 55, elL: -70, lean: 7, smile: 0.15 },
   block: { shL: 78, elL: -18, shR: 35, elR: -65, lean: -3, smile: 0.1 },
   bow: { shR: 18, elR: -78, shL: 18, elL: -78, lean: 13, head: 14, smile: 0.5, bounce: 7 },
   thumbs: { shR: 66, elR: -118, head: -3, smile: 0.85 },
   flex: { shR: 80, elR: -148, shL: 80, elL: -148, smile: 0.9, bounce: -3 },
-  jump: { shR: 150, elR: 5, shL: 150, elL: 5, smile: 1, bounce: -26, sparkle: 0.7 },
+  jump: { shR: 128, elR: 5, shL: 128, elL: 5, smile: 1, bounce: -9, sparkle: 0.7 },
   spin: { shR: 96, elR: 0, shL: 96, elL: 0, lean: -6, smile: 0.9 },
   sleep: { shR: 30, elR: -95, head: 9, smile: 0.05, blink: 0.9 },
   hurt: { shR: 55, elR: -90, shL: 60, elL: -95, lean: -8, head: 6, smile: 0, bounce: 4 },
-  levelup: { shR: 145, elR: 6, shL: 145, elL: 6, smile: 1, bounce: -14, sparkle: 1 },
+  levelup: { shR: 130, elR: 6, shL: 130, elL: 6, smile: 1, bounce: -8, sparkle: 1 },
   taunt: { shR: 112, elR: -38, shL: 42, elL: -88, lean: 5, head: -4, smile: 0.55 },
-  dance: { shR: 126, elR: 42, shL: 58, elL: -105, lean: -7, head: -7, smile: 1, bounce: -6, sparkle: 0.6 },
+  dance: { shR: 118, elR: 36, shL: 58, elL: -105, lean: -7, head: -7, smile: 1, bounce: -6, sparkle: 0.6 },
   kneel: { shR: 16, elR: -35, shL: 16, elL: -35, head: 10, smile: 0.3, bounce: 20, lean: 5 },
   point: { shR: 92, elR: 0, head: -2, smile: 0.7 },
-  cheer: { shR: 158, elR: 4, shL: 158, elL: 4, smile: 1, bounce: -10, sparkle: 0.8 },
+  cheer: { shR: 130, elR: 4, shL: 130, elL: 4, smile: 1, bounce: -6, sparkle: 0.8 },
   sad: { shR: 10, elR: -12, shL: 10, elL: -12, head: 13, smile: 0, lean: 6, bounce: 8 },
   determined: { shR: 48, elR: -95, shL: 48, elL: -95, lean: 4, head: -2, smile: 0.2 },
   'shield-slam': { shL: 96, elL: -10, shR: 70, elR: -80, lean: 9, smile: 0.3, bounce: 5 },
-  'bow-draw': { shL: 92, elL: 0, shR: 78, elR: -118, lean: -4, smile: 0.25 },
+  'bow-draw': { shR: 86, elR: -18, shL: 36, elL: -166, lean: -4, smile: 0.25 },
   cast: { shR: 118, elR: -30, shL: 88, elL: -60, smile: 0.6, sparkle: 0.8 },
 };
 
@@ -176,6 +176,18 @@ function GuardianAvatarInner({
   if (!action && faceId === 'tired') { p.blink = 0.85; p.smile = 0.05; p.head = 6; }
   if (!action && faceId === 'struggling') { p.smile = 0; p.head = 8; p.lean = 4; }
   if (!action && faceId === 'thumbs-up') p.smile = 0.8;
+  // An explicit mood face (Customize preview passes action="wave"
+  // face={mood}) overrides the pose smile/brows/mouth below, so the
+  // preview actually changes per mood. Sad/hurt/sleep actions keep
+  // their own expression via `expr` in the head art.
+  if (face) {
+    if (faceId === 'celebrate') p.smile = 0.95;
+    if (faceId === 'strong') p.smile = 0.68;
+    if (faceId === 'thumbs-up') p.smile = 0.88;
+    if (faceId === 'determined') p.smile = 0.18;
+    if (faceId === 'tired') { p.smile = 0.05; p.blink = Math.max(p.blink, 0.8); }
+    if (faceId === 'struggling') p.smile = 0;
+  }
 
   // --- palette: mockup GEAR.base verbatim for the default guardian ---
   const bodyName = g.bodyColor && COLOR_HEX[g.bodyColor] ? g.bodyColor : g.color;
@@ -231,6 +243,12 @@ function GuardianAvatarInner({
   const HAIR: [string, string] = [hairPal[0], hairPal[1]];
   const HAIR_HI = hairPal[2];
   const HAIR_DARK = shade(hairPal[1], -18);
+  // Beard/brows from the LIGHT end of the palette: the dark end made
+  // Blonde beards brown, Gray near-black and White mid-gray, and
+  // White/Gray brows vanished on Fair skin. Darken just enough for
+  // contrast against skin; fantasy badge hair keeps its own palette.
+  const BEARD = shade(hairPal[0], -28);
+  const BROW = shade(hairPal[0], -62);
   const BOOT: [string, string] = ['#6b4630', '#3a2415'];
   const STEEL: [string, string] = ['#f2f6fb', '#93a9c4'];
   const STEEL_D = '#5f7896';
@@ -465,6 +483,10 @@ function GuardianAvatarInner({
     const hx = cx - 120; const hy = shoY - 6;
     return (
       <g>
+        {/* perch branch the talons grip, running into the cape */}
+        <path d={`M${hx - 42} ${hy + 62} Q${hx + 6} ${hy + 50} ${hx + 58} ${hy + 56}`} fill="none" stroke="#4a2f18" strokeWidth="9" strokeLinecap="round" />
+        <path d={`M${hx - 42} ${hy + 60} Q${hx + 6} ${hy + 48} ${hx + 58} ${hy + 54}`} fill="none" stroke="#7a4a21" strokeWidth="4.5" strokeLinecap="round" />
+        <path d={`M${hx - 34} ${hy + 58} Q${hx - 44} ${hy + 42} ${hx - 34} ${hy + 34} Q${hx - 26} ${hy + 46} ${hx - 34} ${hy + 58} Z`} fill="#3f8a52" stroke="#1d4a2c" strokeWidth="1.6" />
         <path d={`M${hx + 6} ${hy + 34} L${hx - 8} ${hy + 78} L${hx + 4} ${hy + 82} L${hx + 14} ${hy + 44} Z`} fill={hw} />
         <ellipse cx={hx} cy={hy + 22} rx="17" ry="24" fill={hb} stroke={hw} strokeWidth="2" transform={`rotate(-14 ${hx} ${hy + 22})`} />
         <path d={`M${hx - 12} ${hy + 2} Q${hx + 16} ${hy + 16} ${hx + 8} ${hy + 44} Q${hx - 8} ${hy + 34} ${hx - 12} ${hy + 2} Z`} fill={hw} opacity="0.85" />
@@ -472,7 +494,8 @@ function GuardianAvatarInner({
         <path d={`M${hx + 20} ${hy - 10} Q${hx + 32} ${hy - 4} ${hx + 21} ${hy + 3} Q${hx + 16} ${hy - 3} ${hx + 20} ${hy - 10} Z`} fill="#e8a91c" stroke="#8a5c00" strokeWidth="1.6" />
         <circle cx={hx + 13} cy={hy - 8} r="2.6" fill="#140c04" />
         <path d={`M${hx + 2} ${hy - 16} Q${hx + 12} ${hy - 20} ${hx + 19} ${hy - 13}`} fill="none" stroke={ha} strokeWidth="3" strokeLinecap="round" />
-        <path d={`M${hx - 4} ${hy + 44} L${hx - 6} ${hy + 54} M${hx + 6} ${hy + 44} L${hx + 6} ${hy + 54}`} stroke="#e8a91c" strokeWidth="3.4" strokeLinecap="round" />
+        <path d={`M${hx - 4} ${hy + 44} L${hx - 5} ${hy + 53} M${hx + 6} ${hy + 44} L${hx + 7} ${hy + 53}`} stroke="#e8a91c" strokeWidth="3.4" strokeLinecap="round" />
+        <path d={`M${hx - 10} ${hy + 52} Q${hx - 5} ${hy + 58} ${hx} ${hy + 52} M${hx + 2} ${hy + 52} Q${hx + 7} ${hy + 58} ${hx + 12} ${hy + 52}`} fill="none" stroke="#e8a91c" strokeWidth="3" strokeLinecap="round" />
         {backSlot === 'level8' && <path d={`M${hx - 10} ${hy + 12} Q${hx + 2} ${hy + 20} ${hx + 12} ${hy + 12} L${hx + 12} ${hy + 20} Q${hx + 2} ${hy + 28} ${hx - 10} ${hy + 20} Z`} fill="#3f8a52" opacity="0.95" />}
         {backSlot === 'balance' && <circle cx={hx + 2} cy={hy + 30} r="6" fill="#f2d878" stroke="#8a5c00" strokeWidth="1.8" />}
         {backSlot === 'boss' && <circle cx={hx + 13} cy={hy - 8} r="4.4" fill="#c4a5f5" opacity="0.9" />}
@@ -554,9 +577,11 @@ function GuardianAvatarInner({
           ))}
         </g>
       )}
-      {bcCape && [-1, 1].map((s) => [0, 1, 2, 3, 4].map((k) => {
-        const px2 = cx + s * (86 + k * 3) + capeSw * (0.7 + k * 0.16);
-        const py2 = shoY + 96 + k * 52;
+      {bcCape && [-1, 1].map((s) => [0, 1, 2, 3].map((k) => {
+        // Motifs step inward as the cape narrows and stop well above
+        // the hem (the 5th row used to float below the cape at the feet).
+        const px2 = cx + s * (84 - k * 5) + capeSw * (0.7 + k * 0.16);
+        const py2 = shoY + 92 + k * 48;
         if (bcCape.kind === 'chevron') return (
           <polyline key={`${s}-${k}`} points={P([[px2 - 15, py2 - 9], [px2, py2 + 8], [px2 + 15, py2 - 9]])}
             fill="none" stroke={bcCape.color} strokeWidth="6" opacity="0.92" strokeLinecap="round" strokeLinejoin="round" />
@@ -677,9 +702,12 @@ function GuardianAvatarInner({
       {isRanger && <path d={`M${P([T(-42, shoY + 8)])} L${P([T(38, hipY - 16)])}`} stroke="#5b3a1e" strokeWidth="9" opacity="0.85" strokeLinecap="round" />}
       <ellipse cx={gemC[0]} cy={gemC[1]} rx="36" ry="38" fill={gemLight} opacity="0.34" filter={`url(#${id('soft2')})`} />
       <ellipse cx={gemC[0]} cy={gemC[1]} rx="22" ry="24" fill="#fff" opacity="0.16" filter={`url(#${id('soft')})`} />
+      {/* dark halo so a gem matching the body colour still reads */}
+      <ellipse cx={gemC[0]} cy={gemC[1]} rx="20" ry="22" fill="#0d1830" opacity="0.88" />
       <ellipse cx={gemC[0]} cy={gemC[1]} rx="17" ry="19" fill={`url(#${id('trimGrad')})`} stroke={armorLo} strokeWidth="2" />
-      <ellipse cx={gemC[0]} cy={gemC[1]} rx="11.5" ry="13.5" fill={`url(#${id('gemGrad')})`} stroke="#0b2a5e" strokeWidth="2.2" />
-      <ellipse cx={gemC[0] - 4} cy={gemC[1] - 5} rx="4" ry="5.5" fill="#fff" opacity="0.84" />
+      <ellipse cx={gemC[0]} cy={gemC[1]} rx="13" ry="15" fill={`url(#${id('gemGrad')})`} stroke={shade(gem, -85)} strokeWidth="2.6" />
+      <path d={`M${gemC[0] - 13} ${gemC[1]} L${gemC[0] + 13} ${gemC[1]} M${gemC[0]} ${gemC[1] - 15} L${gemC[0]} ${gemC[1] + 15}`} stroke={shade(gem, -70)} strokeWidth="1.8" opacity="0.65" />
+      <ellipse cx={gemC[0] - 4.5} cy={gemC[1] - 6} rx="4.4" ry="6" fill="#fff" opacity="0.9" />
       <polygon points={star(gemC, 7.5)} fill="#fff" opacity="0.92" />
       {bcGem?.kind === 'sparkle' && ([[-30, -22], [30, -26], [-34, 16], [34, 12], [0, -38]] as const).map(([dx, dy], i) => (
         <polygon key={i} points={star([gemC[0] + dx, gemC[1] + dy], i === 4 ? 12 : 9.5, 3.4)} fill={bcGem.color} stroke="#c9932b" strokeWidth="1.2" opacity="0.96" />
@@ -713,20 +741,6 @@ function GuardianAvatarInner({
             fill={`url(#${id('armorGrad')})`} stroke={armorLo} strokeWidth="2" />
           <polyline points={P([T(fx - 13, hipY + 30), T(fx, hipY + 37), T(fx + 13, hipY + 30)])} fill="none" stroke={trim[0]} strokeWidth="3" opacity="0.86" strokeLinejoin="round" />
         </g> ); })}
-      {/* tabard */}
-      <path d={`M${P([T(-19, hipY - 6)])} L${P([T(19, hipY - 6)])} C${P([T(17, hipY + 42)])} ${P([T(12, hipY + (act === 'kneel' ? 48 : 78))])} ${P([T(0, hipY + (act === 'kneel' ? 60 : isSpellweaver ? 118 : 96))])} C${P([T(-12, hipY + (act === 'kneel' ? 48 : 78))])} ${P([T(-17, hipY + 42)])} ${P([T(-19, hipY - 6)])} Z`}
-        fill={/tabard/.test(nameOf('chest')) ? shade(accentOf('chest') ?? '#3d6db4', -20) : `url(#${id('capeGrad')})`} stroke="#2a0a12" strokeWidth="2" />
-      <path d={`M${P([T(-15, hipY + 2)])} C${P([T(-13, hipY + 42)])} ${P([T(-9, hipY + 72)])} ${P([T(0, hipY + 88)])} C${P([T(9, hipY + 72)])} ${P([T(13, hipY + 42)])} ${P([T(15, hipY + 2)])}`}
-        fill="none" stroke={chestTier ?? trim[0]} strokeWidth="2.6" opacity="0.86" />
-      <polygon points={star(T(0, hipY + 34), /tabard/.test(nameOf('chest')) ? 14 : 10)} fill={/tabard/.test(nameOf('chest')) ? (chestTier ?? trim[0]) : trim[0]} opacity="0.94" />
-      {bcPin && (() => { const pc = T(27, hipY + 16); return (
-        <g>
-          <circle cx={pc[0]} cy={pc[1]} r="16.5" fill={bcPin.color} stroke={trim[0]} strokeWidth="3.4" />
-          {bcPin.kind === 'star' && <polygon points={star(pc, 8.5, 3.6)} fill="#fff" />}
-          {bcPin.kind === 'diamond' && <polygon points={P([[pc[0], pc[1] - 8.5], [pc[0] + 6.5, pc[1]], [pc[0], pc[1] + 8.5], [pc[0] - 6.5, pc[1]]])} fill="#fff" />}
-          {bcPin.kind === 'wave' && <path d={`M${pc[0] - 8} ${pc[1]} Q${pc[0] - 4} ${pc[1] - 7} ${pc[0]} ${pc[1]} Q${pc[0] + 4} ${pc[1] + 7} ${pc[0] + 8} ${pc[1]}`} fill="none" stroke="#fff" strokeWidth="3.4" strokeLinecap="round" />}
-        </g>
-      ); })()}
       {/* cape clasps + chain */}
       {[-1, 1].map((s) => { const cl = T(s * 40, shoY + 16); return (
         <g key={s}>
@@ -737,8 +751,33 @@ function GuardianAvatarInner({
     </g>
   );
 
+  // Tabard hangs from the hip OUTSIDE the animated upper group:
+  // inside it, upper rotation swung the tip sideways over the legs
+  // (decorative lines crossing legs) and detached it at the waist.
+  // The belt/faulds in the upper group cover its top edge.
+  const tabardArt = (
+    <g>
+      {/* tabard */}
+      <path d={`M${P([T(-19, hipY - 6)])} L${P([T(19, hipY - 6)])} C${P([T(17, hipY + 42)])} ${P([T(12, hipY + (act === 'kneel' ? 48 : 78))])} ${P([T(0, hipY + (act === 'kneel' ? 60 : isSpellweaver ? 118 : 96))])} C${P([T(-12, hipY + (act === 'kneel' ? 48 : 78))])} ${P([T(-17, hipY + 42)])} ${P([T(-19, hipY - 6)])} Z`}
+        fill={/tabard/.test(nameOf('chest')) ? shade(accentOf('chest') ?? '#3d6db4', -20) : `url(#${id('capeGrad')})`} stroke="#2a0a12" strokeWidth="2" />
+      <path d={`M${P([T(-15, hipY + 2)])} C${P([T(-13, hipY + 42)])} ${P([T(-9, hipY + 72)])} ${P([T(0, hipY + 88)])} C${P([T(9, hipY + 72)])} ${P([T(13, hipY + 42)])} ${P([T(15, hipY + 2)])}`}
+        fill="none" stroke={chestTier ?? trim[0]} strokeWidth="2.6" opacity="0.86" />
+      <polygon points={star(T(0, hipY + 34), /tabard/.test(nameOf('chest')) ? 14 : 10)} fill={/tabard/.test(nameOf('chest')) ? (chestTier ?? trim[0]) : trim[0]} opacity="0.94" />
+      {bcPin && (() => { const pc = T(0, hipY + (act === 'kneel' ? 44 : 64)); return (
+        <g>
+          <circle cx={pc[0]} cy={pc[1]} r="16.5" fill={bcPin.color} stroke={trim[0]} strokeWidth="3.4" />
+          {bcPin.kind === 'star' && <polygon points={star(pc, 8.5, 3.6)} fill="#fff" />}
+          {bcPin.kind === 'diamond' && <polygon points={P([[pc[0], pc[1] - 8.5], [pc[0] + 6.5, pc[1]], [pc[0], pc[1] + 8.5], [pc[0] - 6.5, pc[1]]])} fill="#fff" />}
+          {bcPin.kind === 'wave' && <path d={`M${pc[0] - 8} ${pc[1]} Q${pc[0] - 4} ${pc[1] - 7} ${pc[0]} ${pc[1]} Q${pc[0] + 4} ${pc[1] + 7} ${pc[0] + 8} ${pc[1]}`} fill="none" stroke="#fff" strokeWidth="3.4" strokeLinecap="round" />}
+        </g>
+      ); })()}
+    </g>
+  );
+
   // arms + pauldrons, gen3 verbatim
   const handsTier = tierOf('hands');
+  const gloved = /glove|gauntlet/.test(nameOf('hands'));
+  const gripFill = gloved ? shade(handsTier ?? '#7d93a8', 5) : `url(#${id('skinGrad')})`;
   const pauldronTier = tierOf('pauldrons');
   const armArt = (side: number, a: ReturnType<typeof armGeo>) => {
     const { sho, elb, hand, dv2 } = a;
@@ -758,19 +797,27 @@ function GuardianAvatarInner({
         })}
         {/many wins/.test(nameOf('hands')) && <polygon points={star(mid, 10, 4)} fill="#ffffff" stroke={handsTier ?? trim[0]} strokeWidth="1.6" opacity="0.98" />}
         {/storm/.test(nameOf('hands')) && <polygon points={P([[mid[0] + 5, mid[1] - 14], [mid[0] - 7, mid[1] + 2], [mid[0] - 1, mid[1] + 2], [mid[0] - 4, mid[1] + 15], [mid[0] + 9, mid[1] - 3], [mid[0] + 2, mid[1] - 3]])} fill="#ffffff" stroke="#c9932b" strokeWidth="1.6" strokeLinejoin="round" />}
-        <ellipse cx={hand[0]} cy={hand[1]} rx="12.5" ry="13.5" fill={/glove|gauntlet/.test(nameOf('hands')) ? shade(handsTier ?? '#7d93a8', 5) : `url(#${id('skinGrad')})`} stroke={SKIN_SH} strokeWidth="1.8" />
-        <ellipse cx={hand[0] - side * 9} cy={hand[1] + 3} rx="5.5" ry="7" fill={/glove|gauntlet/.test(nameOf('hands')) ? shade(handsTier ?? '#7d93a8', 5) : `url(#${id('skinGrad')})`} stroke={SKIN_SH} strokeWidth="1.4" transform={`rotate(${side * 24} ${hand[0] - side * 9} ${hand[1] + 3})`} />
+        <ellipse cx={hand[0]} cy={hand[1]} rx="12.5" ry="13.5" fill={gripFill} stroke={SKIN_SH} strokeWidth="1.8" />
+        <ellipse cx={hand[0] - side * 9} cy={hand[1] + 3} rx="5.5" ry="7" fill={gripFill} stroke={SKIN_SH} strokeWidth="1.4" transform={`rotate(${side * 24} ${hand[0] - side * 9} ${hand[1] + 3})`} />
         <ellipse cx={hand[0] - 3} cy={hand[1] - 5} rx="5" ry="4" fill={SKIN_HI} opacity="0.71" />
         {act === 'thumbs' && side === 1 && (
           <g>
             <path d={`M${hand[0] - 5} ${hand[1] - 6} Q${hand[0] - 9} ${hand[1] - 34} ${hand[0] + 1} ${hand[1] - 37} Q${hand[0] + 11} ${hand[1] - 34} ${hand[0] + 8} ${hand[1] - 6} Z`}
-              fill={`url(#${id('skinGrad')})`} stroke={SKIN_SH} strokeWidth="2" />
+              fill={gripFill} stroke={SKIN_SH} strokeWidth="2" />
             {[-2, 4, 10].map((dy) => (
               <path key={dy} d={`M${hand[0] - 9} ${hand[1] + dy} Q${hand[0]} ${hand[1] + dy + 3} ${hand[0] + 9} ${hand[1] + dy}`}
                 fill="none" stroke={SKIN_SH} strokeWidth="1.8" strokeLinecap="round" />
             ))}
           </g>
         )}
+        {act === 'point' && side === 1 && (
+          <path d={`M${hand[0] + 4} ${hand[1] - 3} L${hand[0] + 38} ${hand[1] - 5} Q${hand[0] + 46} ${hand[1] - 4} ${hand[0] + 38} ${hand[1] + 2} L${hand[0] + 6} ${hand[1] + 5} Z`}
+            fill={gripFill} stroke={SKIN_SH} strokeWidth="1.8" strokeLinejoin="round" />
+        )}
+        {act === 'wave' && side === 1 && [-9, -3, 3, 9].map((dx) => (
+          <path key={dx} d={`M${hand[0] + dx} ${hand[1] - 8} Q${hand[0] + dx * 1.5} ${hand[1] - 30} ${hand[0] + dx * 1.7} ${hand[1] - 34}`}
+            fill="none" stroke={gloved ? gripFill : SKIN[0]} strokeWidth="7" strokeLinecap="round" />
+        ))}
         {act === 'flex' && (
           <ellipse cx={(sho[0] + elb[0]) / 2 + side * 6} cy={(sho[1] + elb[1]) / 2 - 13} rx="21" ry="15"
             fill={armPal[0]} stroke={armorLo} strokeWidth="2"
@@ -794,8 +841,15 @@ function GuardianAvatarInner({
   };
 
   // shield, gen3 verbatim (Guardian class shield / equipped shield)
-  const showShield = weaponKindEq === 'shield' || (!isRanger && !isSpellweaver &&
-    (!equippedWeapon || ['sword', 'dagger', 'hammer', 'axe', 'claws'].includes(weaponKindEq ?? '')));
+  // Block/shield-slam always show a shield (Ranger/Spellweaver used
+  // to mime it with an empty arm); bow-draw needs both hands on the
+  // bow and flex needs both fists, so the shield comes off there
+  // (it slid up and covered the flexed arm/chest).
+  const showShield = act === 'block' || act === 'shield-slam'
+    ? true
+    : act === 'bow-draw' || act === 'flex' ? false
+    : weaponKindEq === 'shield' || (!isRanger && !isSpellweaver &&
+      (!equippedWeapon || ['sword', 'dagger', 'hammer', 'axe', 'claws'].includes(weaponKindEq ?? '')));
   const shieldArt = !showShield ? null : (() => {
     // Anchor to the forearm, not the elbow (Dec 20, 2026 shield
     // audit, Derek: "shield doesn't look like it's in the right
@@ -809,16 +863,19 @@ function GuardianAvatarInner({
     const outward: Pt = n1[0] <= 0 ? n1 : [-n1[0], -n1[1]];
     const sc: Pt = [mid[0] + outward[0] * 16, mid[1] + outward[1] * 16];
     const rot = Math.max(-28, Math.min(28, (Math.atan2(armL.dv2[0], armL.dv2[1]) * 180) / Math.PI * 0.55));
-    const big = weaponKindEq === 'shield' ? 1.14 : 1;
+    const raisedShield = act === 'jump' ? 0.62 : act === 'cheer' || act === 'celebrate' || act === 'levelup' ? 0.78 : 1;
+    const big = (weaponKindEq === 'shield' ? 1.14 : 1) * raisedShield;
     const S = (x: number, y: number): Pt => [sc[0] + x * big, sc[1] + y * big];
     const outer = `M${P([S(-40, -50)])} Q${P([S(0, -60)])} ${P([S(40, -50)])} C${P([S(42, -6)])} ${P([S(30, 34)])} ${P([S(0, 60)])} C${P([S(-30, 34)])} ${P([S(-42, -6)])} ${P([S(-40, -50)])} Z`;
     const inner = `M${P([S(-31, -42)])} Q${P([S(0, -50)])} ${P([S(31, -42)])} C${P([S(32, -4)])} ${P([S(22, 28)])} ${P([S(0, 48)])} C${P([S(-22, 28)])} ${P([S(-32, -4)])} ${P([S(-31, -42)])} Z`;
     return (
-      <g className={act === 'shield-slam' ? 'puppet-slam-shield' : act === 'block' ? 'puppet-block-shield' : undefined}>
+      <g>
         {/* forearm strap: visible link from elbow into the shield back */}
         <path d={`M${P([armL.elb])} L${P([sc])}`} stroke="#3a2415" strokeWidth="13" strokeLinecap="round" />
         <path d={`M${P([armL.elb])} L${P([sc])}`} stroke={armPal[0]} strokeWidth="8" strokeLinecap="round" />
-       <g transform={`rotate(${rot} ${sc[0]} ${sc[1]})`}>
+       <g className={act === 'shield-slam' ? 'puppet-slam-shield' : act === 'block' ? 'puppet-block-shield' : undefined}
+          style={{ transformBox: 'view-box', transformOrigin: `${sc[0]}px ${sc[1]}px` }}>
+        <g transform={`rotate(${rot} ${sc[0]} ${sc[1]})`}>
         <path d={outer} fill={`url(#${id('shieldGrad')})`} stroke={armorLo} strokeWidth="2.6" />
         <path d={inner} fill={armorHi} opacity="0.47" />
         <path d={inner} fill="none" stroke={weaponKindEq === 'shield' && weaponTier ? weaponTier : trim[0]} strokeWidth="3.4" opacity="0.92" />
@@ -831,11 +888,12 @@ function GuardianAvatarInner({
         {([[-33, -44], [33, -44], [-36, 2], [36, 2], [0, 52]] as const).map(([dx, dy], i) => (
           <circle key={i} cx={S(dx, dy)[0]} cy={S(dx, dy)[1]} r="3.6" fill={`url(#${id('trimGrad')})`} stroke={armorLo} strokeWidth="1.2" />
         ))}
+        </g>
        </g>
         {/* grip hand over the inner rim, same hand armArt drew behind;
             outside the tilt group so it stays on the arm end */}
         <ellipse cx={armL.hand[0]} cy={armL.hand[1]} rx="11.5" ry="12.5"
-          fill={/glove|gauntlet/.test(nameOf('hands')) ? shade(handsTier ?? '#7d93a8', 5) : `url(#${id('skinGrad')})`}
+          fill={gripFill}
           stroke={SKIN_SH} strokeWidth="1.7" />
         <path d={`M${armL.hand[0] - 8} ${armL.hand[1] - 3} Q${armL.hand[0]} ${armL.hand[1]} ${armL.hand[0] + 8} ${armL.hand[1] - 3} M${armL.hand[0] - 8} ${armL.hand[1] + 4} Q${armL.hand[0]} ${armL.hand[1] + 7} ${armL.hand[0] + 8} ${armL.hand[1] + 4}`}
           fill="none" stroke={SKIN_SH} strokeWidth="1.6" strokeLinecap="round" />
@@ -844,10 +902,45 @@ function GuardianAvatarInner({
   })();
 
   // weapons in right hand; sword + axe are gen3 verbatim
-  const weaponArt = (() => {
+  const baseWeaponKind = weaponKindEq ?? (isRanger ? 'bow' : isSpellweaver ? 'staff' : 'sword');
+  // Bow-draw always puts a bow in the extended right hand (Guardian/
+  // Spellweaver used to draw an invisible bow / hold a sword low
+  // while the other arm reached out empty). Point/wave are empty-hand
+  // gestures. Cast keeps only a staff (orb at its tip); other weapons
+  // would clip and fight the cast orb in the same fist. Block/slam
+  // with a bow/staff/lasso equipped: both hands belong to the shield.
+  const weaponKindEff = act === 'bow-draw' ? 'bow' : baseWeaponKind;
+  const weaponSuppressed =
+    act === 'point' || act === 'wave'
+    || (act === 'cast' && weaponKindEff !== 'staff')
+    || ((act === 'block' || act === 'shield-slam') && ['bow', 'staff', 'lasso'].includes(weaponKindEff))
+    || weaponKindEff === 'shield';
+  // Raised/horizontal emotes used to clip weapon tips out of frame in
+  // 11 actions. Shrink + rotate about the grip hand (grip stays on
+  // the fist) instead of vanishing; thumbs/flex rotate melee weapons
+  // down to the hip so the earned weapon stays visible.
+  const weaponTransform = (() => {
+    const h = armR.hand;
+    const t = (deg: number, sc: number) =>
+      `translate(${h[0]} ${h[1]}) rotate(${deg}) scale(${sc}) translate(${-h[0]} ${-h[1]})`;
+    const tall = ['bow', 'staff', 'lasso'].includes(weaponKindEff);
+    switch (act) {
+      case 'celebrate': return tall ? t(42, 0.6) : t(24, 0.7);
+      case 'levelup': return tall ? t(42, 0.57) : t(24, 0.7);
+      case 'cheer': return tall ? t(42, 0.56) : t(24, 0.66);
+      case 'jump': return tall ? t(42, 0.5) : t(28, 0.62);
+      case 'dance': return tall ? t(42, 0.55) : t(30, 0.66);
+      case 'attack': return t(10, tall ? 0.62 : 0.56);
+      case 'taunt': return t(16, tall ? 0.58 : 0.52);
+      case 'spin': return t(-18, 0.62);
+      case 'cast': return t(16, 0.62);
+      case 'thumbs': case 'flex': return tall ? t(0, 0.82) : t(-104, 0.68);
+      default: return undefined;
+    }
+  })();
+  const weaponArt = weaponSuppressed ? null : (() => {
     const { hand, dv2 } = armR;
-    const kind = weaponKindEq ?? (isRanger ? 'bow' : isSpellweaver ? 'staff' : 'sword');
-    if (kind === 'shield') return null;
+    const kind = weaponKindEff;
     const wa = Math.atan2(dv2[1], dv2[0]) - (10 * Math.PI) / 180;
     const wd: Pt = [Math.cos(wa), Math.sin(wa)]; const wn: Pt = [-wd[1], wd[0]];
     const at = (u: number, v: number): Pt => [hand[0] + wn[0] * u + wd[0] * v, hand[1] + wn[1] * u + wd[1] * v];
@@ -880,25 +973,29 @@ function GuardianAvatarInner({
           {[94, 64].map((v) => <path key={v} d={`M${P([A(-10, v)])} L${P([A(10, v)])}`} stroke={tier} strokeWidth="4.6" strokeLinecap="round" />)}
           <path d={`M${P([A(-9, 92)])} L${P([A(-26, 84)])} L${P([A(-30, 78)])} L${P([A(-26, 70)])} L${P([A(-9, 64)])} Z`} fill="#a9bfd4" stroke="#42566e" strokeWidth="2.2" />
           <path d={`M${P([A(-5, 100)])} L${P([A(0, 118)])} L${P([A(5, 100)])} Z`} fill={`url(#${id('steelGrad')})`} stroke="#42566e" strokeWidth="2" />
-          <ellipse cx={hand[0]} cy={hand[1]} rx="11.5" ry="12.5" fill={`url(#${id('skinGrad')})`} stroke={SKIN_SH} strokeWidth="1.7" />
+          <ellipse cx={hand[0]} cy={hand[1]} rx="11.5" ry="12.5" fill={gripFill} stroke={SKIN_SH} strokeWidth="1.7" />
         </g>
       );
     }
     if (kind === 'bow') {
-      const top: Pt = [hand[0] - 56, hand[1] - 112]; const bot: Pt = [hand[0] - 56, hand[1] + 112]; // limb midpoint = hand (grip), string 56 left
+      const top: Pt = [hand[0] - 28, hand[1] - 104]; const bot: Pt = [hand[0] - 28, hand[1] + 104]; // limb midpoint = hand (grip), string 28 left
       const grip: Pt = hand;
       const drawn = act === 'bow-draw';
-      const nock: Pt = drawn ? [hand[0] - 62, hand[1]] : grip;
+      // Idle string runs straight tip-to-tip; drawn string pulls back
+      // to the left (draw) hand at the cheek, arrow through the grip.
+      const nock: Pt = drawn ? [armL.hand[0] + 8, armL.hand[1] - 4] : [hand[0] - 28, hand[1]];
       return (
-        <g className={drawn ? 'puppet-bowdraw' : undefined}>
-          <path d={`M${P([top])} C${hand[0] + 18} ${hand[1] - 60} ${hand[0] + 18} ${hand[1] + 60} ${P([bot])}`} fill="none" stroke="#4a2f18" strokeWidth="11" strokeLinecap="round" />
-          <path d={`M${P([top])} C${hand[0] + 18} ${hand[1] - 60} ${hand[0] + 18} ${hand[1] + 60} ${P([bot])}`} fill="none" stroke="#a9743f" strokeWidth="5" strokeLinecap="round" />
+        <g className={drawn ? 'puppet-bowdraw' : undefined}
+           style={drawn ? { transformBox: 'view-box', transformOrigin: `${hand[0]}px ${hand[1]}px` } : undefined}>
+          <path d={`M${P([top])} C${hand[0] + 9} ${hand[1] - 60} ${hand[0] + 9} ${hand[1] + 60} ${P([bot])}`} fill="none" stroke="#4a2f18" strokeWidth="11" strokeLinecap="round" />
+          <path d={`M${P([top])} C${hand[0] + 9} ${hand[1] - 60} ${hand[0] + 9} ${hand[1] + 60} ${P([bot])}`} fill="none" stroke="#a9743f" strokeWidth="5" strokeLinecap="round" />
           <path d={`M${P([top])} L${P([nock])} L${P([bot])}`} fill="none" stroke="#fff" strokeWidth="2.6" opacity="0.9" />
           {equippedWeapon && (
             <g>
               <circle cx={top[0]} cy={top[1]} r="8" fill={wAccent} stroke="#4a2f18" strokeWidth="2" />
               <circle cx={bot[0]} cy={bot[1]} r="8" fill={wAccent} stroke="#4a2f18" strokeWidth="2" />
-              <path d={`M${hand[0] + 20} ${hand[1] - 12} L${hand[0] + 46} ${hand[1] + 10}`} stroke={wAccent} strokeWidth="9" strokeLinecap="round" />
+              {/* grip wrap ON the limb, under the fist (was floating right of it) */}
+              <path d={`M${hand[0] - 7} ${hand[1] - 17} Q${hand[0] + 3} ${hand[1]} ${hand[0] - 7} ${hand[1] + 17}`} fill="none" stroke={wAccent} strokeWidth="10" strokeLinecap="round" />
               {/storm/.test(wname) && <polygon points={P([[top[0] + 14, top[1] + 6], [top[0] + 2, top[1] + 30], [top[0] + 10, top[1] + 30], [top[0] + 4, top[1] + 48], [top[0] + 22, top[1] + 24], [top[0] + 14, top[1] + 24]])} fill="#f2d878" stroke="#c9932b" strokeWidth="1.8" strokeLinejoin="round" />}
               {/wind/.test(wname) && <ellipse cx={top[0] + 16} cy={top[1] + 26} rx="7" ry="18" fill="#a8e0d8" stroke="#5fb894" strokeWidth="2" transform={`rotate(24 ${top[0] + 16} ${top[1] + 26})`} />}
               {/steady/.test(wname) && <polygon points={star([top[0] + 14, top[1] + 24], 10, 4)} fill="#3f8a52" stroke="#1d4a2c" strokeWidth="1.8" />}
@@ -906,13 +1003,14 @@ function GuardianAvatarInner({
           )}
           {drawn && (
             <g>
-              <path d={`M${P([nock])} L${hand[0] + 128} ${hand[1]}`} stroke="#e8c98a" strokeWidth="6" strokeLinecap="round" />
-              <polygon points={P([[hand[0] + 128, hand[1]], [hand[0] + 92, hand[1] - 15], [hand[0] + 100, hand[1]], [hand[0] + 92, hand[1] + 15]])} fill="#f2f6fb" stroke={STEEL_D} strokeWidth="2" />
-              <polygon points={P([nock, [nock[0] - 34, hand[1] - 20], [nock[0] - 22, hand[1]], [nock[0] - 34, hand[1] + 20]])} fill="#c2273a" />
-              <circle cx={hand[0] + 118} cy={hand[1]} r="7" fill={gem} opacity="0.55" filter={`url(#${id('soft')})`} />
+              <path d={`M${P([nock])} L${hand[0] + 34} ${hand[1]}`} stroke="#e8c98a" strokeWidth="6" strokeLinecap="round" />
+              <polygon points={P([[hand[0] + 52, hand[1]], [hand[0] + 22, hand[1] - 13], [hand[0] + 30, hand[1]], [hand[0] + 22, hand[1] + 13]])} fill="#f2f6fb" stroke={STEEL_D} strokeWidth="2" />
+              <polygon points={P([nock, [nock[0] - 30, nock[1] - 17], [nock[0] - 19, nock[1]], [nock[0] - 30, nock[1] + 17]])} fill="#c2273a" />
+              <circle cx={hand[0] + 42} cy={hand[1]} r="7" fill={gem} opacity="0.55" filter={`url(#${id('soft')})`} />
             </g>
           )}
-          <ellipse cx={grip[0]} cy={grip[1]} rx="11" ry="12" fill={`url(#${id('skinGrad')})`} stroke={SKIN_SH} strokeWidth="1.7" />
+          {drawn && <ellipse cx={armL.hand[0]} cy={armL.hand[1]} rx="11" ry="12" fill={gripFill} stroke={SKIN_SH} strokeWidth="1.7" />}
+          <ellipse cx={grip[0]} cy={grip[1]} rx="11" ry="12" fill={gripFill} stroke={SKIN_SH} strokeWidth="1.7" />
         </g>
       );
     }
@@ -929,8 +1027,8 @@ function GuardianAvatarInner({
             fill="none" stroke="#7a4a21" strokeWidth="9" strokeLinecap="round" />
           {equippedWeapon && (
             <g>
-              <path d={`M${hand[0] - 2} ${hand[1] - 78} L${hand[0] + 18} ${hand[1] - 66}`} stroke={wAccent} strokeWidth="8" strokeLinecap="round" />
-              <path d={`M${hand[0] + 2} ${hand[1] + 62} L${hand[0] + 22} ${hand[1] + 74}`} stroke={wAccent} strokeWidth="8" strokeLinecap="round" />
+              <ellipse cx={hand[0] + 9} cy={hand[1] - 72} rx="10.5" ry="6" fill="none" stroke={wAccent} strokeWidth="5" transform={`rotate(-18 ${hand[0] + 9} ${hand[1] - 72})`} />
+              <ellipse cx={hand[0] + 11} cy={hand[1] + 68} rx="10.5" ry="6" fill="none" stroke={wAccent} strokeWidth="5" transform={`rotate(14 ${hand[0] + 11} ${hand[1] + 68})`} />
               <circle cx={top[0]} cy={top[1] - 16} r="26" fill="none" stroke={tier} strokeWidth="4.5" opacity="0.95" />
               {/deep rest/.test(wname) && <path d={`M${top[0] + 34} ${top[1] - 44} A17 17 0 1 0 ${top[0] + 34} ${top[1] - 10} A13 13 0 1 1 ${top[0] + 34} ${top[1] - 44} Z`} fill="#f2d878" stroke="#c9932b" strokeWidth="1.8" />}
               {/starfall/.test(wname) && [[-36, -40], [38, -52], [44, -6]].map(([dx, dy], i) => (
@@ -938,9 +1036,10 @@ function GuardianAvatarInner({
               ))}
             </g>
           )}
+          <circle cx={top[0]} cy={top[1] - 16} r="22.5" fill="none" stroke={shade(gem, -85)} strokeWidth="3" />
           <circle cx={top[0]} cy={top[1] - 16} r="21" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="2" />
           <polygon points={star([top[0], top[1] - 16], 11, 4)} fill="#fff" opacity="0.92" />
-          <ellipse cx={hand[0]} cy={hand[1]} rx="11" ry="12" fill={`url(#${id('skinGrad')})`} stroke={SKIN_SH} strokeWidth="1.7" />
+          <ellipse cx={hand[0]} cy={hand[1]} rx="11" ry="12" fill={gripFill} stroke={SKIN_SH} strokeWidth="1.7" />
         </g>
       );
     }
@@ -958,20 +1057,22 @@ function GuardianAvatarInner({
             : <polygon points={star(headC, 13)} fill={tier} opacity="0.95" />}
           {[-22, -12, 18, 30].map((v) => <path key={v} d={`M${P([at(-6, v)])} L${P([at(6, v + 4)])}`} stroke="#3a2415" strokeWidth="4.6" strokeLinecap="round" />)}
           <circle cx={at(0, -34)[0]} cy={at(0, -34)[1]} r="8" fill={`url(#${id('trimGrad')})`} stroke={armorLo} strokeWidth="1.8" />
-          <ellipse cx={hand[0]} cy={hand[1]} rx="11" ry="12" fill={`url(#${id('skinGrad')})`} stroke={SKIN_SH} strokeWidth="1.7" />
+          <ellipse cx={hand[0]} cy={hand[1]} rx="11" ry="12" fill={gripFill} stroke={SKIN_SH} strokeWidth="1.7" />
         </g>
       );
     }
     if (kind === 'dagger' || kind === 'claws' || kind === 'lasso') {
       if (kind === 'lasso') return (
         <g>
-          <ellipse cx={hand[0] + 44} cy={hand[1] - 42} rx="42" ry="52" fill="none" stroke="#c9a86a" strokeWidth="7" transform={`rotate(-18 ${hand[0] + 44} ${hand[1] - 42})`} />
-          <ellipse cx={hand[0] + 44} cy={hand[1] - 42} rx="30" ry="40" fill="none" stroke="#a8843f" strokeWidth="5" transform={`rotate(-18 ${hand[0] + 44} ${hand[1] - 42})`} />
-          <path d={`M${hand[0] + 16} ${hand[1] + 2} Q${hand[0] + 30} ${hand[1] + 34} ${hand[0] + 12} ${hand[1] + 62}`} fill="none" stroke="#c9a86a" strokeWidth="6" strokeLinecap="round" />
-          <circle cx={hand[0] + 30} cy={hand[1] - 88} r="7" fill={tier} stroke="#8a5c00" strokeWidth="2" />
-          <circle cx={hand[0] + 8} cy={hand[1] - 4} r="7.5" fill="#a8843f" stroke="#6e5220" strokeWidth="2" />
-          <polygon points={star([hand[0] + 12, hand[1] + 74], 10, 4)} fill={wAccent} stroke="#8a5c00" strokeWidth="1.6" />
-          <ellipse cx={hand[0]} cy={hand[1]} rx="11" ry="12" fill={`url(#${id('skinGrad')})`} stroke={SKIN_SH} strokeWidth="1.7" />
+          <ellipse cx={hand[0] + 36} cy={hand[1] - 40} rx="36" ry="46" fill="none" stroke="#c9a86a" strokeWidth="7" transform={`rotate(-18 ${hand[0] + 36} ${hand[1] - 40})`} />
+          <ellipse cx={hand[0] + 36} cy={hand[1] - 40} rx="25" ry="35" fill="none" stroke="#a8843f" strokeWidth="5" transform={`rotate(-18 ${hand[0] + 36} ${hand[1] - 40})`} />
+          {/* rope from the loop bottom straight into the fist */}
+          <path d={`M${hand[0] + 24} ${hand[1] + 2} Q${hand[0] + 12} ${hand[1] + 4} ${hand[0] + 2} ${hand[1] + 2}`} fill="none" stroke="#c9a86a" strokeWidth="6.5" strokeLinecap="round" />
+          <path d={`M${hand[0] + 8} ${hand[1] + 6} Q${hand[0] + 24} ${hand[1] + 34} ${hand[0] + 12} ${hand[1] + 60}`} fill="none" stroke="#c9a86a" strokeWidth="6" strokeLinecap="round" />
+          <circle cx={hand[0] + 24} cy={hand[1] - 82} r="7" fill={tier} stroke="#8a5c00" strokeWidth="2" />
+          <circle cx={hand[0] + 10} cy={hand[1] + 2} r="7.5" fill="#a8843f" stroke="#6e5220" strokeWidth="2" />
+          <polygon points={star([hand[0] + 12, hand[1] + 68], 10, 4)} fill={wAccent} stroke="#8a5c00" strokeWidth="1.6" />
+          <ellipse cx={hand[0]} cy={hand[1]} rx="11" ry="12" fill={gripFill} stroke={SKIN_SH} strokeWidth="1.7" />
         </g>
       );
       if (kind === 'claws') return (
@@ -981,7 +1082,7 @@ function GuardianAvatarInner({
               fill={/feral/.test(wname) ? '#e8dcc4' : `url(#${id('steelGrad')})`} stroke={STEEL_D} strokeWidth="2" />
           ))}
           <path d={`M${P([at(-24, 10)])} L${P([at(24, 10)])}`} stroke={tier} strokeWidth="9" strokeLinecap="round" />
-          <ellipse cx={hand[0]} cy={hand[1]} rx="11" ry="12" fill={`url(#${id('skinGrad')})`} stroke={SKIN_SH} strokeWidth="1.7" />
+          <ellipse cx={hand[0]} cy={hand[1]} rx="11" ry="12" fill={gripFill} stroke={SKIN_SH} strokeWidth="1.7" />
         </g>
       );
       const base = at(0, 14); const tip = at(0, 82);
@@ -992,7 +1093,7 @@ function GuardianAvatarInner({
           <path d={`M${P([at(-18, 12)])} L${P([at(18, 12)])}`} stroke={tier} strokeWidth="8" strokeLinecap="round" />
           <path d={`M${P([at(0, -16)])} L${P([base])}`} stroke="#3a2415" strokeWidth="10" strokeLinecap="round" />
           <circle cx={at(0, -20)[0]} cy={at(0, -20)[1]} r="6.5" fill={`url(#${id('trimGrad')})`} stroke={armorLo} strokeWidth="1.6" />
-          <ellipse cx={hand[0]} cy={hand[1]} rx="11" ry="12" fill={`url(#${id('skinGrad')})`} stroke={SKIN_SH} strokeWidth="1.7" />
+          <ellipse cx={hand[0]} cy={hand[1]} rx="11" ry="12" fill={gripFill} stroke={SKIN_SH} strokeWidth="1.7" />
         </g>
       );
     }
@@ -1029,7 +1130,7 @@ function GuardianAvatarInner({
         <circle cx={g2[0]} cy={g2[1]} r="5" fill={`url(#${id('trimGrad')})`} stroke={armorLo} strokeWidth="1.4" />
         <path d={`M${hand[0] - wd[0] * 13} ${hand[1] - wd[1] * 13} L${hand[0] + wd[0] * 12} ${hand[1] + wd[1] * 12}`} stroke={BOOT[1]} strokeWidth="11" strokeLinecap="round" />
         <circle cx={hand[0] - wd[0] * 17} cy={hand[1] - wd[1] * 17} r={/excalibur/.test(wname) ? 11 : 8.5} fill={equippedWeapon ? wAccent : `url(#${id('trimGrad')})`} stroke={armorLo} strokeWidth="1.8" />
-        <ellipse cx={hand[0]} cy={hand[1]} rx="11" ry="12" fill={`url(#${id('skinGrad')})`} stroke={SKIN_SH} strokeWidth="1.6" />
+        <ellipse cx={hand[0]} cy={hand[1]} rx="11" ry="12" fill={gripFill} stroke={SKIN_SH} strokeWidth="1.6" />
       </g>
     );
   })();
@@ -1049,7 +1150,14 @@ function GuardianAvatarInner({
       <path d={`M${P([HP(s * 37, 8)])} Q${P([HP(s * 40, endY / 2)])} ${P([HP(s * 36, endY - 10)])}`} fill="none" stroke={HAIR_HI} strokeWidth="2.6" opacity="0.65" strokeLinecap="round" />
     </g>
   );
-  const knotArt = (gemBand: boolean) => (
+  const knotArt = (gemBand: boolean) => isSpellweaver ? (
+    // Side bun below the hat brim: the top knot poked through the cone.
+    <g>
+      <circle cx={HP(-42, 8)[0]} cy={HP(-42, 8)[1]} r="15" fill={`url(#${id('hairGrad')})`} stroke={HAIR_DARK} strokeWidth="2" />
+      <path d={`M${P([HP(-52, 2)])} Q${P([HP(-42, -4)])} ${P([HP(-32, 2)])}`} fill="none" stroke={HAIR_HI} strokeWidth="3" opacity="0.8" strokeLinecap="round" />
+      {gemBand && <path d={`M${P([HP(-54, 14)])} Q${P([HP(-42, 20)])} ${P([HP(-30, 14)])}`} fill="none" stroke={gem} strokeWidth="5" strokeLinecap="round" />}
+    </g>
+  ) : (
     <g>
       <circle cx={HP(0, -52)[0]} cy={HP(0, -52)[1]} r="17" fill={`url(#${id('hairGrad')})`} stroke={HAIR_DARK} strokeWidth="2" />
       <path d={`M${P([HP(-12, -58)])} Q${P([HP(0, -64)])} ${P([HP(12, -58)])}`} fill="none" stroke={HAIR_HI} strokeWidth="3" opacity="0.8" strokeLinecap="round" />
@@ -1082,7 +1190,9 @@ function GuardianAvatarInner({
       )}
       {hair === 'Curly' && (
         <g fill={`url(#${id('hairGrad')})`} stroke={HAIR_DARK} strokeWidth="1.6">
-          {([[-33, -12, 13], [33, -12, 13], [-35, 8, 11], [35, 8, 11]] as const).map(([x, y, r], i) => (
+          {(isFemale
+            ? ([[-33, -12, 13], [33, -12, 13], [-36, 10, 12], [36, 10, 12], [-34, 30, 10], [34, 30, 10]] as const)
+            : ([[-32, -14, 11], [32, -14, 11], [-33, 2, 9], [33, 2, 9]] as const)).map(([x, y, r], i) => (
             <circle key={i} cx={HP(x, y)[0]} cy={HP(x, y)[1]} r={r} />
           ))}
         </g>
@@ -1093,7 +1203,9 @@ function GuardianAvatarInner({
     <ellipse cx={HP(-6, -30)[0]} cy={HP(-6, -30)[1]} rx="13" ry="5" fill="#fff" opacity="0.28" transform={`rotate(${ht - 14} ${HP(-6, -30)[0]} ${HP(-6, -30)[1]})`} />
   ) : hair === 'Curly' ? (
     <g fill={`url(#${id('hairGrad')})`} stroke={HAIR_DARK} strokeWidth="1.6">
-      {([[-24, -30, 15], [0, -40, 17], [24, -30, 15], [-33, -12, 13], [33, -12, 13], [-35, 8, 11], [35, 8, 11]] as const).map(([x, y, r], i) => (
+      {(isFemale
+        ? ([[-24, -30, 15], [0, -40, 17], [24, -30, 15], [-33, -12, 13], [33, -12, 13], [-36, 10, 12], [36, 10, 12], [-34, 30, 10], [34, 30, 10]] as const)
+        : ([[-22, -32, 13], [0, -40, 15], [22, -32, 13], [-32, -14, 11], [32, -14, 11], [-33, 2, 9], [33, 2, 9]] as const)).map(([x, y, r], i) => (
         <circle key={i} cx={HP(x, y)[0]} cy={HP(x, y)[1]} r={r} />
       ))}
       <path d={`M${P([HP(-20, -38)])} Q${P([HP(-8, -46)])} ${P([HP(4, -40)])} M${P([HP(10, -42)])} Q${P([HP(22, -44)])} ${P([HP(28, -34)])}`}
@@ -1135,7 +1247,7 @@ function GuardianAvatarInner({
     return (
       <g>
         {(n.includes('horn') || n.includes('dragon')) && [-1, 1].map((s) => (
-          <path key={s} d={`M${P([HP(s * 30, -26)])} C${P([HP(s * 58, -44)])} ${P([HP(s * 62, -72)])} ${P([HP(s * 48, -88)])} C${P([HP(s * 52, -62)])} ${P([HP(s * 42, -42)])} ${P([HP(s * 24, -34)])} Z`}
+          <path key={s} d={`M${P([HP(s * 30, -26)])} C${P([HP(s * 58, -44)])} ${P([HP(s * 62, -72)])} ${P([HP(s * 48, -72)])} C${P([HP(s * 52, -62)])} ${P([HP(s * 42, -42)])} ${P([HP(s * 24, -34)])} Z`}
             fill={n.includes('dragon') ? '#7a3c2a' : '#e8dcc4'} stroke={n.includes('dragon') ? '#4a2015' : '#8a7a5c'} strokeWidth="2.2" />
         ))}
         {n.includes('dragon') && [-1, 1].map((s) => (
@@ -1144,7 +1256,7 @@ function GuardianAvatarInner({
         ))}
         {n.includes('first light') && [-52, -26, 0, 26, 52].map((a) => {
           const r1 = HP(Math.sin(a * Math.PI / 180) * 44, -30 - Math.cos(a * Math.PI / 180) * 30);
-          const r2 = HP(Math.sin(a * Math.PI / 180) * 62, -30 - Math.cos(a * Math.PI / 180) * 48);
+          const r2 = HP(Math.sin(a * Math.PI / 180) * 56, -30 - Math.cos(a * Math.PI / 180) * 40);
           return <path key={a} d={`M${P([r1])} L${P([r2])}`} stroke="#ffd23c" strokeWidth="5" strokeLinecap="round" opacity="0.95" />;
         })}
         {n.includes('wing') && [-1, 1].map((s) => (
@@ -1153,17 +1265,17 @@ function GuardianAvatarInner({
         ))}
         {n.includes('flame') || n.includes('ember') ? (
           <g>
-            <path d={`M${P([HP(-16, -44)])} C${P([HP(-20, -68)])} ${P([HP(-6, -78)])} ${P([HP(0, -92)])} C${P([HP(8, -76)])} ${P([HP(20, -66)])} ${P([HP(16, -44)])} Q${P([HP(0, -54)])} ${P([HP(-16, -44)])} Z`}
+            <path d={`M${P([HP(-16, -44)])} C${P([HP(-20, -68)])} ${P([HP(-6, -78)])} ${P([HP(0, -74)])} C${P([HP(8, -76)])} ${P([HP(20, -66)])} ${P([HP(16, -44)])} Q${P([HP(0, -54)])} ${P([HP(-16, -44)])} Z`}
               fill="#f28a3c" stroke="#c6530f" strokeWidth="2.2" />
-            <path d={`M${P([HP(-8, -46)])} C${P([HP(-9, -62)])} ${P([HP(-3, -68)])} ${P([HP(1, -78)])} C${P([HP(6, -66)])} ${P([HP(9, -58)])} ${P([HP(8, -46)])} Q${P([HP(0, -52)])} ${P([HP(-8, -46)])} Z`}
+            <path d={`M${P([HP(-8, -46)])} C${P([HP(-9, -62)])} ${P([HP(-3, -68)])} ${P([HP(1, -64)])} C${P([HP(6, -66)])} ${P([HP(9, -58)])} ${P([HP(8, -46)])} Q${P([HP(0, -52)])} ${P([HP(-8, -46)])} Z`}
               fill="#ffd23c" opacity="0.95" />
           </g>
         ) : null}
         {n.includes('lightning') || n.includes('storm') ? (
-          <polygon points={P([HP(6, -88), HP(-12, -56), HP(-1, -56), HP(-8, -34), HP(17, -64), HP(5, -64)])} fill="#f2d878" stroke="#c9932b" strokeWidth="2" strokeLinejoin="round" />
+          <polygon points={P([HP(6, -72), HP(-12, -50), HP(-1, -50), HP(-8, -34), HP(17, -56), HP(5, -56)])} fill="#f2d878" stroke="#c9932b" strokeWidth="2" strokeLinejoin="round" />
         ) : null}
         {(n.includes('crest') || n.includes('king') || n.includes('sun') || n.includes('first light')) && (
-          <path d={`M${P([HP(-6, -46)])} Q${P([HP(0, -88)])} ${P([HP(6, -46)])} Q${P([HP(0, -54)])} ${P([HP(-6, -46)])} Z`}
+          <path d={`M${P([HP(-6, -46)])} Q${P([HP(0, -70)])} ${P([HP(6, -46)])} Q${P([HP(0, -54)])} ${P([HP(-6, -46)])} Z`}
             fill={htier} stroke={armorLo} strokeWidth="2" />
         )}
         <path d={`M${P([HP(-36, 6)])} C${P([HP(-38, -30)])} ${P([HP(-20, -50)])} ${P([HP(0, -52)])} C${P([HP(20, -50)])} ${P([HP(38, -30)])} ${P([HP(36, 6)])} L${P([HP(30, 6)])} C${P([HP(28, -22)])} ${P([HP(16, -36)])} ${P([HP(0, -37)])} C${P([HP(-16, -36)])} ${P([HP(-28, -22)])} ${P([HP(-30, 6)])} Z`}
@@ -1208,12 +1320,12 @@ function GuardianAvatarInner({
     </g>
   ) : isSpellweaver ? (
     <g>
-      <path d={`M${P([HP(-34, -18)])} C${P([HP(-18, -58)])} ${P([HP(6, -92)])} ${P([HP(30, -112)])} C${P([HP(22, -76)])} ${P([HP(30, -44)])} ${P([HP(36, -18)])} Q${P([HP(0, -28)])} ${P([HP(-34, -18)])} Z`}
+      <path d={`M${P([HP(-34, -18)])} C${P([HP(-18, -52)])} ${P([HP(4, -78)])} ${P([HP(26, -90)])} C${P([HP(20, -62)])} ${P([HP(30, -40)])} ${P([HP(36, -18)])} Q${P([HP(0, -28)])} ${P([HP(-34, -18)])} Z`}
         fill={`url(#${id('armorGrad')})`} stroke={armorLo} strokeWidth="2.4" />
       <ellipse cx={HP(0, -16)[0]} cy={HP(0, -16)[1]} rx="52" ry="11" fill={armor[0]} stroke={armorLo} strokeWidth="2.4" transform={`rotate(${ht} ${HP(0, -16)[0]} ${HP(0, -16)[1]})`} />
       <path d={`M${P([HP(-30, -24)])} Q${P([HP(0, -33)])} ${P([HP(32, -24)])}`} fill="none" stroke={trim[0]} strokeWidth="5" strokeLinecap="round" />
-      <polygon points={star(HP(8, -62), 9, 3.4)} fill={trimHi} opacity="0.95" />
-      <circle cx={HP(30, -112)[0]} cy={HP(30, -112)[1]} r="6" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="1.6" />
+      <polygon points={star(HP(6, -54), 9, 3.4)} fill={trimHi} opacity="0.95" />
+      <circle cx={HP(26, -90)[0]} cy={HP(26, -90)[1]} r="6" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="1.6" />
     </g>
   ) : null;
 
@@ -1229,27 +1341,47 @@ function GuardianAvatarInner({
       <ellipse cx={HP(-16, 16)[0]} cy={HP(-16, 16)[1]} rx="13" ry="9" fill={SKIN_HI} opacity="0.43" filter={`url(#${id('soft')})`} />
       <ellipse cx={HP(17, 15)[0]} cy={HP(17, 15)[1]} rx="11" ry="8" fill="#fff" opacity="0.27" filter={`url(#${id('soft')})`} />
       {[-1, 1].map((s) => (
-        <ellipse key={s} cx={HP(s * 20, 18)[0]} cy={HP(s * 20, 18)[1]} rx="8.5" ry="5" fill="#f0a184" opacity="0.33" filter={`url(#${id('soft')})`} />
+        <ellipse key={s} cx={HP(s * 20, 18)[0]} cy={HP(s * 20, 18)[1]} rx="8.5" ry="5" fill="#f0a184" opacity={faceId === 'thumbs-up' ? 0.6 : 0.33} filter={`url(#${id('soft')})`} />
       ))}
+      {(act === 'sad' || faceId === 'struggling') && (
+        <path d={`M${P([HP(24, 10)])} Q${P([HP(29, 19)])} ${P([HP(24, 23)])} Q${P([HP(19, 19)])} ${P([HP(24, 10)])} Z`} fill="#57b7e8" stroke="#2a7ab0" strokeWidth="1.4" />
+      )}
+      {faceId === 'tired' && act !== 'sleep' && (
+        <path d={`M${P([HP(30, -22)])} L${P([HP(42, -22)])} L${P([HP(30, -10)])} L${P([HP(42, -10)])}`} fill="none" stroke="#bfe3ff" strokeWidth="4" strokeLinejoin="round" />
+      )}
       {hasBeard && (
         <path d={`M${P([HP(-29, 8)])} C${P([HP(-30, 34)])} ${P([HP(-16, 48)])} ${P([HP(0, 50)])} C${P([HP(16, 48)])} ${P([HP(30, 34)])} ${P([HP(29, 8)])} C${P([HP(22, 26)])} ${P([HP(12, 34)])} ${P([HP(0, 35)])} C${P([HP(-12, 34)])} ${P([HP(-22, 26)])} ${P([HP(-29, 8)])} Z`}
-          fill={HAIR[1]} stroke={HAIR_DARK} strokeWidth="1.8" />
+          fill={BEARD} stroke={HAIR_DARK} strokeWidth="1.8" />
       )}
       {hairArt}
       {classHeadArt}
       {(isRanger || isSpellweaver) && hairExtras}
       {helmArt}
       {crownArt}
-      {/* brows */}
-      {[-1, 1].map((s) => (
-        <path key={s} d={`M${P([HP(s * 7, -7 + (faceId === 'strong' ? 2 : 0))])} Q${P([HP(s * 14, -10.5)])} ${P([HP(s * 21, -7.5)])}`}
-          fill="none" stroke={HAIR[1]} strokeWidth="2.7" opacity="0.9" strokeLinecap="round" />
-      ))}
+      {/* brows: each mood distinct (Determined angled in, Strong one
+          raised, Proud/Celebrate raised arcs, Tired droopy,
+          Struggling/Sad worried up-in, Hurt squeezed down) */}
+      {[-1, 1].map((s) => {
+        const inner = act === 'hurt' ? -3 : act === 'sad' || faceId === 'struggling' ? -13
+          : faceId === 'determined' ? -4.5 : faceId === 'strong' ? (s < 0 ? -4 : -12)
+          : faceId === 'tired' ? -8 : -12;
+        const outer = act === 'hurt' ? -10 : act === 'sad' || faceId === 'struggling' ? -5
+          : faceId === 'determined' ? -9 : faceId === 'strong' ? (s < 0 ? -9 : -8)
+          : faceId === 'tired' ? -5.5 : -8.5;
+        return (
+          <path key={s} d={`M${P([HP(s * 6.5, inner)])} Q${P([HP(s * 14, Math.min(inner, outer) - 2.5)])} ${P([HP(s * 21, outer)])}`}
+            fill="none" stroke={BROW} strokeWidth={isFemale ? 2.7 : 3.4} opacity="0.95" strokeLinecap="round" />
+        );
+      })}
       {/* almond eyes */}
       {[-1, 1].map((s) => {
         const ec = HP(s * 14, 3);
+        if (act === 'hurt') return (
+          <path key={s} d={`M${P([HP(s * 14 - 7, -1)])} L${P([HP(s * 14 + 7, 5)])} M${P([HP(s * 14 - 7, 5)])} L${P([HP(s * 14 + 7, -1)])}`}
+            fill="none" stroke={HAIR_DARK} strokeWidth="2.6" strokeLinecap="round" />
+        );
         if (p.blink > 0.72 || faceId === 'celebrate') return (
-          <path key={s} d={`M${P([HP(s * 14 - 7.5, 2)])} Q${P([HP(s * 14, faceId === 'celebrate' ? -3 : 6)])} ${P([HP(s * 14 + 7.5, 2)])}`}
+          <path key={s} d={`M${P([HP(s * 14 - 7.5, 2)])} Q${P([HP(s * 14, faceId === 'celebrate' && act !== 'sleep' ? -3 : 6)])} ${P([HP(s * 14 + 7.5, 2)])}`}
             fill="none" stroke={HAIR_DARK} strokeWidth="2.8" strokeLinecap="round" />
         );
         const eh = 5.6;
@@ -1268,15 +1400,28 @@ function GuardianAvatarInner({
       {(() => {
         const mw = 8 + sm * 4; const md = 3.5 + sm * 4.5;
         const mouthCol = skinIsDark && !hasBeard ? '#a85a44' : '#9c4a38';
+        if (act === 'sad' || act === 'hurt' || faceId === 'struggling') return (
+          <path d={`M${P([HP(-8.5, 29)])} Q${P([HP(0, 22.5)])} ${P([HP(8.5, 29)])}`} fill="none" stroke={mouthCol} strokeWidth="3" strokeLinecap="round" />
+        );
+        if (faceId === 'tired' || act === 'sleep') return (
+          <path d={`M${P([HP(-7, 26.5)])} Q${P([HP(0, 27.5)])} ${P([HP(7, 26.5)])}`} fill="none" stroke={mouthCol} strokeWidth="2.9" strokeLinecap="round" />
+        );
+        if (faceId === 'determined' && sm < 0.4) return (
+          <path d={`M${P([HP(-7.5, 25.5)])} L${P([HP(7.5, 25.5)])}`} fill="none" stroke={mouthCol} strokeWidth="3" strokeLinecap="round" />
+        );
+        if (faceId === 'strong' && sm >= 0.4 && sm <= 0.75) return (
+          <g>
+            <path d={`M${P([HP(-11, 23)])} Q${P([HP(0, 33)])} ${P([HP(11, 23)])} Q${P([HP(0, 27)])} ${P([HP(-11, 23)])} Z`}
+              fill="#fff" stroke={mouthCol} strokeWidth="1.8" />
+            <path d={`M${P([HP(-11, 23)])} Q${P([HP(0, 27)])} ${P([HP(11, 23)])}`} fill="none" stroke={mouthCol} strokeWidth="1.4" />
+          </g>
+        );
         if (sm > 0.75) return (
           <g>
             <path d={`M${P([HP(-mw, 24)])} Q${P([HP(0, 24 + md * 2.1)])} ${P([HP(mw, 24)])} Q${P([HP(0, 24 + md * 0.7)])} ${P([HP(-mw, 24)])} Z`}
               fill="#9c4a38" stroke="#7c3626" strokeWidth="1.4" />
             <path d={`M${P([HP(-mw + 2, 24.6)])} Q${P([HP(0, 24 + md * 1.15)])} ${P([HP(mw - 2, 24.6)])} Q${P([HP(0, 26.5)])} ${P([HP(-mw + 2, 24.6)])} Z`} fill="#fff" opacity="0.92" />
           </g>
-        );
-        if (faceId === 'struggling' && !action) return (
-          <path d={`M${P([HP(-8, 28)])} Q${P([HP(0, 23)])} ${P([HP(8, 28)])}`} fill="none" stroke={mouthCol} strokeWidth="2.9" strokeLinecap="round" />
         );
         return (
           <path d={`M${P([HP(-mw, 23.5)])} Q${P([HP(0, 23.5 + md * 1.7)])} ${P([HP(mw, 23.5)])}`}
@@ -1291,7 +1436,8 @@ function GuardianAvatarInner({
           {circletEquipped && [-19, 19].map((x) => (
             <circle key={x} cx={HP(x, -21.5)[0]} cy={HP(x, -21.5)[1]} r="4.4" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="1.4" />
           ))}
-          <ellipse cx={HP(0, -23.5)[0]} cy={HP(0, -23.5)[1]} rx={circletEquipped ? 7 : 5} ry={circletEquipped ? 9 : 6.5} fill={`url(#${id('gemGrad')})`} stroke={armorLo} strokeWidth="1.4" />
+          <ellipse cx={HP(0, -23.5)[0]} cy={HP(0, -23.5)[1]} rx={circletEquipped ? 8.5 : 6.5} ry={circletEquipped ? 10.5 : 8} fill="#0d1830" opacity="0.85" />
+          <ellipse cx={HP(0, -23.5)[0]} cy={HP(0, -23.5)[1]} rx={circletEquipped ? 7 : 5} ry={circletEquipped ? 9 : 6.5} fill={`url(#${id('gemGrad')})`} stroke={shade(gem, -85)} strokeWidth="1.8" />
           <ellipse cx={HP(0, -23.5)[0] - 1.6} cy={HP(0, -23.5)[1] - 2.2} rx="1.6" ry="2.2" fill="#fff" opacity="0.9" />
           {circletEquipped && <polygon points={star(HP(0, -9), 6.5, 2.6)} fill={crownPiece ? tierColor(crownPiece.tier) : trim[0]} stroke="#fff" strokeWidth="1" />}
         </g>
@@ -1313,8 +1459,8 @@ function GuardianAvatarInner({
         </g>);
       case 'attack': return (
         <g className="puppet-slash">
-          <path d="M300 120 C390 170 405 270 345 360" fill="none" stroke="#fff" strokeWidth="13" opacity="0.71" strokeLinecap="round" />
-          <path d="M300 120 C390 170 405 270 345 360" fill="none" stroke="#bfe3ff" strokeWidth="5" strokeLinecap="round" />
+          <path d="M312 142 C368 188 378 262 342 338" fill="none" stroke="#fff" strokeWidth="9" opacity="0.5" strokeLinecap="round" />
+          <path d="M312 142 C368 188 378 262 342 338" fill="none" stroke="#bfe3ff" strokeWidth="4" opacity="0.85" strokeLinecap="round" />
         </g>);
       case 'block': return (
         <g className="puppet-fx">
@@ -1327,8 +1473,8 @@ function GuardianAvatarInner({
       case 'flex': return <g className="puppet-fx">{[64, 396].map((x) => <polygon key={x} points={star([x, 128], 22, 8)} fill="#ffe9a8" stroke="#c9932b" strokeWidth="1.6" />)}</g>;
       case 'jump': return <g className="puppet-fx">{[130, 230, 330].map((x) => <path key={x} d={`M${x} 455 L${x} 425`} stroke="#fff" strokeWidth="5" opacity="0.67" strokeLinecap="round" />)}</g>;
       case 'spin': return (
-        <g className="puppet-fx">{[170, 260, 350].map((yy) => (
-          <path key={yy} d={`M${cx - 165} ${yy} Q${cx} ${yy - 44} ${cx + 165} ${yy}`} fill="none" stroke="#ffe9a8" strokeWidth="4" opacity="0.75" strokeLinecap="round" />))}</g>);
+        <g className="puppet-fx">{[[-1, 190], [1, 240], [-1, 300], [1, 350]].map(([sd, yy], i) => (
+          <path key={i} d={`M${cx + sd * 118} ${yy} Q${cx + sd * 168} ${yy - 26} ${cx + sd * 182} ${yy + 14}`} fill="none" stroke="#ffe9a8" strokeWidth="5" opacity="0.8" strokeLinecap="round" />))}</g>);
       case 'sleep': return (
         <g className="puppet-fx">{([[322, 98, 18], [350, 72, 24], [384, 44, 30]] as const).map(([x, y, s], i) => (
           <path key={i} d={`M${x} ${y} L${x + s} ${y} L${x} ${y + s} L${x + s} ${y + s}`} fill="none" stroke="#bfe3ff" strokeWidth="5" strokeLinejoin="round" />))}</g>);
@@ -1359,16 +1505,24 @@ function GuardianAvatarInner({
           return <path key={i} d={`M${cx + Math.cos(a) * 95} ${455 - Math.sin(a) * 18} L${cx + Math.cos(a) * 165} ${455 - Math.sin(a) * 42}`}
             stroke="#ffe9a8" strokeWidth="5" opacity="0.86" strokeLinecap="round" />;
         })}</g>);
-      case 'cast': return (
+      case 'cast': {
+        // Orb sits IN the raised fist; with a staff it rings the
+        // staff orb instead of floating detached beside it. Staff
+        // tip after the cast weapon transform (rotate16 scale.62
+        // about the hand): hand + (48,-90).
+        const staffCast = weaponKindEff === 'staff';
+        const oc: Pt = staffCast ? [armR.hand[0] + 48, armR.hand[1] - 90] : [armR.hand[0] - 4, armR.hand[1] - 30];
+        return (
         <g className="puppet-cast-fx">
-          <circle cx="368" cy="128" r="58" fill="#b388e8" opacity="0.35" filter={`url(#${id('soft2')})`} />
-          <circle cx="368" cy="128" r="34" fill={`url(#${id('gemGrad')})`} stroke="#4a2a8a" strokeWidth="3" />
-          <polygon points={star([368, 128], 18, 6)} fill="#fff" />
-          {Array.from({ length: 10 }, (_, i) => {
-            const a = (i / 10) * 2 * Math.PI;
-            return <polygon key={i} points={star([368 + Math.cos(a) * 62, 128 + Math.sin(a) * 62], 8, 3)} fill="#e2ccff" />;
+          <circle cx={oc[0]} cy={oc[1]} r="46" fill="#b388e8" opacity="0.35" filter={`url(#${id('soft2')})`} />
+          {!staffCast && <circle cx={oc[0]} cy={oc[1]} r="27" fill={`url(#${id('gemGrad')})`} stroke={shade(gem, -85)} strokeWidth="3" />}
+          <polygon points={star(oc, staffCast ? 12 : 15, 5)} fill="#fff" />
+          {Array.from({ length: 8 }, (_, i) => {
+            const a = (i / 8) * 2 * Math.PI;
+            return <polygon key={i} points={star([oc[0] + Math.cos(a) * 40, oc[1] + Math.sin(a) * 40], 7.5, 2.8)} fill="#e2ccff" />;
           })}
         </g>);
+      }
       case 'wave': return (
         <g className="puppet-fx">{[28, 44].map((r) => (
           <path key={r} d={`M${368 + r * 0.34} ${118 - r * 0.94} Q${368 + r} 118 ${368 + r * 0.34} ${118 + r * 0.94}`}
@@ -1437,13 +1591,15 @@ function GuardianAvatarInner({
             {capeArt}
             {hair === 'Long' && longHairBack([L(0, shoY + 2)[0], L(0, shoY + 2)[1] - 46 + bob * 0.5])}
             {legsArt}
+            {tabardArt}
             <g className={upperClass}>
               {torsoArt}
               {armArt(-1, armL)}
               {armArt(1, armR)}
               {shieldArt}
-              {act !== 'thumbs' && act !== 'flex' && weaponArt}
+              {weaponKindEff !== 'bow' && <g transform={weaponTransform}>{weaponArt}</g>}
               {headArt}
+              {weaponKindEff === 'bow' && <g transform={weaponTransform}>{weaponArt}</g>}
             </g>
             {sparkleArt}
             {fxArt}

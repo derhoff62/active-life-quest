@@ -16,6 +16,7 @@ import {
 } from './store';
 import { nextRetestDueWeek } from './badges';
 import { journalDaysLogged, nutritionPlateauFor, plateauDismissed, plateauMessagedRecently } from './nutritionPlateau';
+import { coachUnreadCount } from './thread';
 
 export interface CoachReminder {
   kind:
@@ -40,9 +41,24 @@ const DAY = 24 * 60 * 60 * 1000;
 export function coachRemindersForClient(data: ProfileDoc, displayName: string): CoachReminder[] {
   const name = displayName || 'A client';
   const out: CoachReminder[] = [];
-  const unreplied = (data.messages || []).filter((m) => !m.coachReply);
-  for (const m of unreplied) {
-    out.push({ kind: 'message', text: `New ${m.kind === 'video-call-request' ? 'video call request' : m.kind} from ${name}` });
+  // Thread unread (Dec 20, 2026): client bubbles Derek has not
+  // opened this client to see. One reminder with the count, not one
+  // per message, and a thread reply from Derek no longer leaves the
+  // old per-message "unreplied" flags firing forever.
+  const unread = coachUnreadCount(data);
+  if (unread > 0) {
+    out.push({
+      kind: 'message',
+      text: unread === 1
+        ? `1 unread message from ${name}`
+        : `${unread} unread messages from ${name}`,
+    });
+  }
+  const openCall = (data.messages || []).some(
+    (m) => m.kind === 'video-call-request' && m.callStatus !== 'confirmed',
+  );
+  if (openCall) {
+    out.push({ kind: 'message', text: `Video call request from ${name} waiting for a time` });
   }
   // Missed check-ins: 2 or more days since the last daily check-in.
   const missed = missedCheckinDays(data);

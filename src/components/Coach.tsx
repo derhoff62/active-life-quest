@@ -11,6 +11,8 @@ import { journalDaysLogged, nutritionPlateauFor, plateauDismissed, plateauMessag
 import { checkinHistory, clientOverview, volumeAdjustments, volumeByWeek, workoutExerciseRows, shortDate } from '../lib/coachStats';
 import { VOLUME_MUSCLES } from '../lib/data';
 import GuardianEmote from './GuardianEmote';
+import MessageThread from './MessageThread';
+import { COACH_QUICK_REPLIES, THREAD_GUARDRAIL_COACH, coachUnreadCount, lastBubble, markThreadReadByCoach } from '../lib/thread';
 
 interface ClientRow {
   id: string;
@@ -82,7 +84,10 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
   const [clients, setClients] = useState<ClientRow[]>([]);
   const [selected, setSelected] = useState<ClientRow | null>(null);
   const [reply, setReply] = useState('');
-  const [replyFor, setReplyFor] = useState('');
+  const [, setReplyFor] = useState('');
+  // Chat thread composer (Dec 20, 2026): one box at the bottom of
+  // the thread replaces the reply box on every message.
+  const [threadMsg, setThreadMsg] = useState('');
   const [nudge, setNudge] = useState('');
   const [betaInfo, setBetaInfo] = useState<{ code: string; uses: number; maxUses: number; expires: string; configured: boolean; redeemedBy: { email: string; redeemedAt: string }[] } | null>(null);
   const [storageAvailable, setStorageAvailable] = useState<boolean | null>(null);
@@ -144,6 +149,30 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
   // second tap does it. Keyed to the client, cleared on switch.
   const [confirmSafety, setConfirmSafety] = useState('');
   useEffect(() => { setConfirmSafety(''); }, [selected?.id]);
+  // Opening a client marks their thread bubbles seen (read receipt
+  // on their side, unread count clears here). Local state patches
+  // at once; the server stamp follows. Guarded by client id so a
+  // late completion never patches a different open client.
+  const readStampedFor = useRef('');
+  useEffect(() => {
+    if (!selected || readStampedFor.current === selected.id) return;
+    if (coachUnreadCount(selected.data) === 0) { readStampedFor.current = selected.id; return; }
+    readStampedFor.current = selected.id;
+    const id = selected.id;
+    const stamp = (data: ProfileDoc): ProfileDoc => {
+      const copy = { ...data, messages: (data.messages || []).map((m) => ({ ...m })) };
+      markThreadReadByCoach(copy);
+      return copy;
+    };
+    setClients((prev) => prev.map((c) => (c.id === id ? { ...c, data: stamp(c.data) } : c)));
+    setSelected((prev) => (prev && prev.id === id ? { ...prev, data: stamp(prev.data) } : prev));
+    if (api.getMode() === 'server') {
+      api.coachMarkMessagesRead(id).catch(() => { readStampedFor.current = ''; });
+    } else {
+      update((d) => { markThreadReadByCoach(d); });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected?.id]);
   const [confirmOpenId, setConfirmOpenId] = useState('');
   const [confirmClose, setConfirmClose] = useState(false);
   // Which client is open right now, for async completions: a save
@@ -331,6 +360,19 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
     );
   }
 
+  // Open a client (shared by the client list and the message
+  // inbox): unsaved reply/nudge/call/thread/CES work asks first.
+  function openClient(c: ClientRow) {
+    const scrollToClient = () => window.setTimeout(() => document.getElementById('coach-selected-client')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('.reduced-motion') ? 'auto' : 'smooth', block: 'start' }), 50);
+    if (selected?.id === c.id) { scrollToClient(); return; }
+    const cesDirty = !!selected && (JSON.stringify(cesMarks) !== JSON.stringify(selected.data.cesSheet?.marks || []) || JSON.stringify(cesSides) !== JSON.stringify(selected.data.cesSheet?.sides || {}) || cesNotes !== (selected.data.cesSheet?.notes || ''));
+    const dirty = !!selected && (reply.trim() || nudge.trim() || callTime.trim() || threadMsg.trim() || cesDirty);
+    if (dirty && confirmOpenId !== c.id) { setConfirmOpenId(c.id); return; }
+    setConfirmOpenId('');
+    setConfirmClose(false);
+    setSelected(c); setCesMarks(c.data.cesSheet?.marks || []); setCesSides(c.data.cesSheet?.sides || {}); setDaviesR(c.data.cesSheet?.davies?.right != null ? String(c.data.cesSheet.davies.right) : ''); setDaviesL(c.data.cesSheet?.davies?.left != null ? String(c.data.cesSheet.davies.left) : ''); setCesNotes(c.data.cesSheet?.notes || ''); setCesSaved(''); setPhase5Msg(''); setCalorieMsg(''); setCorrectiveMsg(''); setSafetyMsg(''); setRetestMsg(''); setAssessmentMsg(''); setVideoMsg(''); setNudgeMsg(''); setUnflagMsg(''); setPrefMsg(''); setActionMsg(''); setReply(''); setReplyFor(''); setThreadMsg(''); setNudge(''); setCallTime(''); setCallFor(''); setResetToken(''); setResetMsg(''); setDeleteVideoKey(''); setConfirmUnflagId(''); setStrengthEx(''); setReviewConfirm(null); setConfirmReset(false); setConfirmCesClear(false); scrollToClient();
+  }
+
   const localClients: ClientRow[] = api.getMode() === 'local'
     ? [{ id: 'local', email: doc.email, displayName: doc.displayName || 'This device', data: doc, updatedAt: doc.lastActive }]
     : clients;
@@ -466,6 +508,43 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
       </div>
 
       <div className="card">
+        <h3>Message inbox</h3>
+        <p className="small muted">{THREAD_GUARDRAIL_COACH}</p>
+        {(() => {
+          const rows = localClients
+            .map((c) => ({ c, unread: coachUnreadCount(c.data), last: lastBubble(c.data) }))
+            .filter((r) => r.last)
+            .sort((a, z) => z.unread - a.unread || String(z.last?.date || '').localeCompare(String(a.last?.date || '')));
+          const totalUnread = rows.reduce((sum, r) => sum + r.unread, 0);
+          if (rows.length === 0) return <p className="muted">No messages from any client yet.</p>;
+          return (
+            <div>
+              <p className="small"><strong>{totalUnread === 0 ? 'All caught up. No unread messages.' : `${totalUnread} unread ${totalUnread === 1 ? 'message' : 'messages'} waiting.`}</strong></p>
+              {rows.map(({ c, unread, last }) => (
+                <div key={c.id} style={{ borderTop: '1px solid #d7e3ee', padding: '10px 0' }}>
+                  <p style={{ margin: '0 0 2px', overflowWrap: 'anywhere' }}>
+                    <strong>{c.displayName || c.email}</strong>
+                    {unread > 0 && (
+                      <span className="small" style={{ background: '#a11', color: '#fff', borderRadius: 999, padding: '1px 8px', marginLeft: 8, fontWeight: 700 }}>
+                        {unread} unread
+                      </span>
+                    )}
+                  </p>
+                  <p className="small muted" style={{ margin: '0 0 6px', overflowWrap: 'anywhere' }}>
+                    {last?.from === 'coach' ? 'You: ' : ''}{String(last?.body || '').slice(0, 120)}{String(last?.body || '').length > 120 ? '…' : ''}
+                    {last?.date ? ` · ${new Date(last.date).toLocaleDateString()} ${new Date(last.date).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` : ''}
+                  </p>
+                  <button type="button" disabled={!!busy} style={{ minHeight: 48 }} onClick={() => openClient(c)}>
+                    {busy ? 'Wait for the save to finish' : selected?.id === c.id ? 'Thread open below. Tap to jump to it' : confirmOpenId === c.id ? `Throw away unsaved work for ${selected?.displayName || selected?.email} and open ${c.displayName || c.email}? Tap again` : `Open thread with ${c.displayName || c.email}`}
+                  </button>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
+      </div>
+
+      <div className="card">
         <h3>Clients ({localClients.length})</h3>
         {api.getMode() === 'server' && clientsState === 'loading' && <p className="muted">Loading clients...</p>}
         {api.getMode() === 'server' && clientsState === 'error' && (
@@ -489,16 +568,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
               <button
                 type="button"
                 disabled={!!busy}
-                onClick={() => {
-                  const scrollToClient = () => window.setTimeout(() => document.getElementById('coach-selected-client')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('.reduced-motion') ? 'auto' : 'smooth', block: 'start' }), 50);
-                  if (selected?.id === c.id) { scrollToClient(); return; }
-                  const cesDirty = !!selected && (JSON.stringify(cesMarks) !== JSON.stringify(selected.data.cesSheet?.marks || []) || JSON.stringify(cesSides) !== JSON.stringify(selected.data.cesSheet?.sides || {}) || cesNotes !== (selected.data.cesSheet?.notes || ''));
-                  const dirty = !!selected && (reply.trim() || nudge.trim() || callTime.trim() || cesDirty);
-                  if (dirty && confirmOpenId !== c.id) { setConfirmOpenId(c.id); return; }
-                  setConfirmOpenId('');
-                  setConfirmClose(false);
-                  setSelected(c); setCesMarks(c.data.cesSheet?.marks || []); setCesSides(c.data.cesSheet?.sides || {}); setDaviesR(c.data.cesSheet?.davies?.right != null ? String(c.data.cesSheet.davies.right) : ''); setDaviesL(c.data.cesSheet?.davies?.left != null ? String(c.data.cesSheet.davies.left) : ''); setCesNotes(c.data.cesSheet?.notes || ''); setCesSaved(''); setPhase5Msg(''); setCalorieMsg(''); setCorrectiveMsg(''); setSafetyMsg(''); setRetestMsg(''); setAssessmentMsg(''); setVideoMsg(''); setNudgeMsg(''); setUnflagMsg(''); setPrefMsg(''); setActionMsg(''); setReply(''); setReplyFor(''); setNudge(''); setCallTime(''); setCallFor(''); setResetToken(''); setResetMsg(''); setDeleteVideoKey(''); setConfirmUnflagId(''); setStrengthEx(''); setReviewConfirm(null); setConfirmReset(false); setConfirmCesClear(false); scrollToClient();
-                }}
+                onClick={() => openClient(c)}
               >
                 {busy ? 'Wait for the save to finish' : selected?.id === c.id ? 'Client open below. Tap to jump to them' : confirmOpenId === c.id ? `Throw away unsaved work for ${selected?.displayName || selected?.email} and open ${c.displayName || c.email}? Tap again` : 'Open client'}
               </button>
@@ -1528,9 +1598,64 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
             </div>
           ))}
 
-          <h3>Messages and questions</h3>
-          {selected.data.messages.length === 0 && <p className="muted">No messages yet.</p>}
-          {selected.data.messages.map((m) => (
+          <h3>Messages with {selected.displayName || selected.email}</h3>
+          <p className="small muted">{THREAD_GUARDRAIL_COACH}</p>
+          <MessageThread
+            doc={selected.data}
+            perspective="coach"
+            pinnedContext={assessmentPending(selected.data)
+              ? { title: 'Assessment waiting for your review', detail: 'Approve or send back above. The client sees this thread while they wait.' }
+              : nutritionPlateauFor(selected.data)
+                ? { title: 'Nutrition plateau is showing for this client', detail: 'Their numbers and food journal are in the plateau card on this page.' }
+                : null}
+            emptyText="No messages yet. Send the first one below and it starts the thread."
+          />
+          <div className="row" style={{ gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
+            {COACH_QUICK_REPLIES.map((q) => (
+              <button key={q} type="button" style={{ minHeight: 48, borderRadius: 999 }} onClick={() => setThreadMsg(q)}>
+                {q}
+              </button>
+            ))}
+          </div>
+          <p className="small muted">Tap a quick reply to put it in the box. Nothing sends until you tap Send.</p>
+          <label htmlFor="coach-thread-msg">Message {selected.displayName || selected.email}</label>
+          <textarea id="coach-thread-msg" rows={3} maxLength={2000} value={threadMsg} onChange={(e) => setThreadMsg(e.target.value)} placeholder="Type it here, like a text. They see it next time they open the app. No push alert goes out." />
+          <button
+            type="button"
+            className="primary"
+            style={{ marginTop: 8, minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }}
+            disabled={busy === 'thread' || !threadMsg.trim()}
+            onClick={() => withBusy('thread', async () => {
+              const text = threadMsg.trim();
+              if (!text) { setActionMsg('Type a message first. Nothing was sent.'); return; }
+              const clientId = selected.id;
+              try {
+                if (api.getMode() === 'server') await api.coachMessage(clientId, text);
+                const now = new Date().toISOString();
+                const bubble = { id: `c${Date.now()}`, kind: 'message' as const, sender: 'coach' as const, body: text, date: now };
+                if (api.getMode() === 'local') {
+                  update((d) => { markThreadReadByCoach(d); d.messages.unshift({ ...bubble }); });
+                }
+                const patch = (data: ProfileDoc): ProfileDoc => {
+                  const copy = { ...data, messages: [{ ...bubble }, ...(data.messages || []).map((m) => ({ ...m }))] };
+                  markThreadReadByCoach(copy);
+                  return copy;
+                };
+                setClients((prev) => prev.map((c) => (c.id === clientId ? { ...c, data: patch(c.data) } : c)));
+                setSelected((prev) => (prev && prev.id === clientId ? { ...prev, data: patch(prev.data) } : prev));
+                setThreadMsg('');
+                setActionMsg('');
+                toast('Message sent. They see it next time they open the app.');
+              } catch { setActionMsg('That message could not be sent. Your typed message is still here. Try again.'); }
+            })}
+          >
+            {busy === 'thread' ? 'Sending…' : `Send to ${selected.displayName || selected.email}`}
+          </button>
+          {!threadMsg.trim() && <p className="small muted">Type above and the Send button turns on.</p>}
+          {/* Action items under the thread: video playback/delete and
+              confirming a requested call time. Plain messages live
+              in the thread above, not repeated here. */}
+          {selected.data.messages.filter((m) => m.video || (m.kind === 'video-call-request' && m.callStatus !== 'confirmed')).map((m) => (
             <div key={m.id} style={{ borderTop: '1px solid #d7e3ee', padding: '8px 0' }}>
               {m.emote && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
@@ -1597,35 +1722,6 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                     })}
                   >
                     {busy === 'call' ? 'Confirming…' : 'Confirm this call'}
-                  </button>
-                </div>
-              )}
-              {m.coachReply ? <p className="ok">You replied: {m.coachReply}</p> : (
-                <div className="row">
-                  <input aria-label="Reply to this client" value={replyFor === m.id ? reply : ''} onChange={(e) => { setReplyFor(m.id); setReply(e.target.value); }} placeholder="Type your reply, then tap Send reply" />
-                  <button
-                    className="primary"
-                    disabled={busy === 'reply' || replyFor !== m.id || !reply.trim()}
-                    onClick={() => withBusy('reply', async () => {
-                      if (!reply.trim()) { setActionMsg('Type a reply first. Nothing was sent.'); return; }
-                      try {
-                      if (api.getMode() === 'server') await api.coachReply(selected.id, m.id, reply.trim());
-                      if (api.getMode() === 'local') {
-                        update((d) => {
-                          const x = d.messages.find((y) => y.id === m.id);
-                          if (x) { x.coachReply = reply.trim(); x.repliedAt = new Date().toISOString(); }
-                        });
-                      }
-                      setClients((prev) => prev.map((c) => (c.id === selected.id ? { ...c, data: { ...c.data, messages: c.data.messages.map((x) => (x.id === m.id ? { ...x, coachReply: reply.trim(), repliedAt: new Date().toISOString() } : x)) } } : c)));
-                      setSelected((prev) => (prev && prev.id === selected.id ? { ...prev, data: { ...prev.data, messages: prev.data.messages.map((x) => (x.id === m.id ? { ...x, coachReply: reply.trim(), repliedAt: new Date().toISOString() } : x)) } } : prev));
-                      setReply('');
-                      setReplyFor('');
-                      setActionMsg('');
-                      toast('Reply sent.');
-                      } catch { setActionMsg('That reply could not be sent. Your typed reply is still here. Try again.'); }
-                    })}
-                  >
-                    {busy === 'reply' ? 'Sending…' : 'Send reply'}
                   </button>
                 </div>
               )}
