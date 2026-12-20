@@ -193,7 +193,7 @@ let lastKnownDoc: ProfileDoc | null = null;
 
 const COACH_WRITTEN_KEYS = new Set([
   'serverVersion', 'assessmentStatus', 'assessmentReviewedAt',
-  'phase5Approved', 'calorieCalcEnabled', 'cesSheet', 'balanceBaseline',
+  'phase5Approved', 'correctiveOverrideApproved', 'correctiveOverrideReviewedAt', 'calorieCalcEnabled', 'cesSheet', 'balanceBaseline',
   'betaRedeemed', 'betaExpiresAt', 'betaRedeemedAt', 'betaExpired',
   'phaseOverride', 'cesStep', 'xp', 'badges', 'armorEarned',
   'rarityEarned', 'messages', 'nudges', 'retests', 'assessmentVideos',
@@ -450,6 +450,13 @@ export async function coachSetCalorieCalc(userId: string, enabled: boolean) {
   return req<{ ok: boolean; enabled: boolean }>('/api/coach/calorie-calc', {
     method: 'POST',
     body: JSON.stringify({ userId, enabled }),
+  });
+}
+
+export async function coachSetCorrectiveOverride(userId: string, approved: boolean) {
+  return req<{ ok: boolean; approved: boolean }>('/api/coach/corrective-override', {
+    method: 'POST',
+    body: JSON.stringify({ userId, approved }),
   });
 }
 

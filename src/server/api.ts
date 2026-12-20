@@ -494,6 +494,8 @@ function mergeCoachFields(
     else delete incoming[field];
   };
   pin("phase5Approved");
+  pin("correctiveOverrideApproved");
+  pin("correctiveOverrideReviewedAt");
   pin("calorieCalcEnabled");
   pin("cesSheet");
   pin("balanceBaseline");
@@ -1214,6 +1216,16 @@ app.put("/api/profile", async (c) => {
   }
   if (existing?.phase5Approved !== true && profile.phase5Approved === true) {
     profile.phase5Approved = existing?.phase5Approved === true;
+  }
+  // Corrective-first override is Coach-only the same way: a client
+  // in the severe-imbalance block cannot approve itself out of it.
+  if (existing?.correctiveOverrideApproved !== true && profile.correctiveOverrideApproved === true) {
+    profile.correctiveOverrideApproved = existing?.correctiveOverrideApproved === true;
+  }
+  if (existing?.correctiveOverrideReviewedAt) {
+    profile.correctiveOverrideReviewedAt = existing.correctiveOverrideReviewedAt;
+  } else {
+    delete profile.correctiveOverrideReviewedAt;
   }
   // Earned back-item gate (Dec 18, 2026): back-item slot choice
   // saves with the guardian customization, so validate it here.
@@ -2207,6 +2219,30 @@ app.post("/api/coach/calorie-calc", async (c) => {
   doc.calorieCalcEnabled = enabled;
   await saveProfileDoc(db, userId, doc);
   return c.json({ ok: true, enabled });
+});
+
+app.post("/api/coach/corrective-override", async (c) => {
+  const db = getDb(c);
+  if (!db) {
+    return dbMissing(c);
+  }
+  if (!(await hasCoachSession(c, db))) {
+    return coachSessionExpired(c);
+  }
+  const body = await readJson(c);
+  const userId = body && typeof body.userId === "string" ? body.userId : "";
+  const approved = body && body.approved === true;
+  if (!userId) {
+    return c.json({ error: "Client not found." }, 404);
+  }
+  const doc = await getProfileDoc(db, userId);
+  if (!doc) {
+    return c.json({ error: "Client not found." }, 404);
+  }
+  doc.correctiveOverrideApproved = approved;
+  doc.correctiveOverrideReviewedAt = new Date().toISOString();
+  await saveProfileDoc(db, userId, doc);
+  return c.json({ ok: true, approved });
 });
 
 app.post("/api/coach/phase5", async (c) => {

@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import type { Ctx } from '../App';
 import * as api from '../lib/api';
-import { PHASES, WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, WEEK13, CLASS_GOOD_FOR, GOAL_TYPES, splitForDays, foodQuestForDate, DELOAD_LINE, JARGON_GLOSSES, resolveWorkoutId } from '../lib/data';
+import { PHASES, WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, WEEK13, CLASS_GOOD_FOR, GOAL_TYPES, splitForDays, foodQuestForDate, DELOAD_LINE, JARGON_GLOSSES } from '../lib/data';
 import type { TrainingStyle } from '../lib/data';
-import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, isTodayLocal, todayDayKey, yesterdayDayKey, awardBadges, streakDaysForDoc, checkinStreakDays, awardStreakBonuses, messageXpEarnedToday, STREAK_BONUSES, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, hasFullAccess, volumeTierForDoc, recoveryPartsLine, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked, monthlyChallengeForDoc, weekLabelForDoc, isDeloadForDoc, truePrCount } from '../lib/store';
+import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, isTodayLocal, todayDayKey, yesterdayDayKey, awardBadges, streakDaysForDoc, checkinStreakDays, awardStreakBonuses, messageXpEarnedToday, STREAK_BONUSES, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, hasFullAccess, volumeTierForDoc, recoveryPartsLine, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked, monthlyChallengeForDoc, weekLabelForDoc, isDeloadForDoc, truePrCount, correctiveBlockActive, CORRECTIVE_BLOCK_LINE, correctivePlanForDoc } from '../lib/store';
 import { stretchForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
 import type { AssessmentVideo } from '../lib/store';
 import GuardianAvatar from './GuardianAvatar';
@@ -73,11 +73,14 @@ export default function Today({ ctx }: { ctx: Ctx }) {
             || phaseWorkouts[(lastIdx + 1) % Math.max(1, phaseWorkouts.length)];
         })()
         : (doc.sessionMinutes === 45 || doc.sessionMinutes === 60)
-          // A 45 or 60 minute session uses that one workout every
-          // day, not the A/B rotation.
-          // Phase 4 and 5 have one full session (merged Dec 17,
-          // 2026): a 45-minute pick there resolves to the 60.
-          ? WORKOUTS.find((w) => w.id === resolveWorkoutId(`p${phase}-${doc.sessionMinutes}`)) || phaseWorkouts[(lastIdx + 1) % Math.max(1, phaseWorkouts.length)]
+          // Long sessions alternate A and B. Phase 4 and 5 run the
+          // 60-minute A/B pair for a 45-minute pick.
+          ? (() => {
+            const split = splitForDays(doc.trainingDays || 3, phase, 'full-body', doc.sessionMinutes || 30);
+            const idx = lastSplitIndex(doc, split.days, 'full-body');
+            const next = split.days[(idx + 1) % split.days.length];
+            return WORKOUTS.find((w) => w.id === next.workoutId) || phaseWorkouts[(lastIdx + 1) % Math.max(1, phaseWorkouts.length)];
+          })()
           : phaseWorkouts[(lastIdx + 1) % Math.max(1, phaseWorkouts.length)] || WORKOUTS.find((w) => w.phase === phase);
   const unfinished = doc.sessions;
   const week12Done = hasApprovedRetest(doc, 12);
@@ -727,7 +730,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         </summary>
         <p>Phase {phase}: {phaseInfo?.name}{assessmentPending(doc) ? ' (provisional, until Derek approves your assessment)' : ''}. {phaseInfo?.description}</p>
         <p className="small muted">{phaseInfo?.why}</p>
-        {nextWorkout && <p className="small">{assessmentPending(doc) ? 'First workout after Derek approves' : 'Next workout'}: {nextWorkout.title}, about {nextWorkout.minutes} minutes.{!hasFullAccess(doc) && nextWorkout.id !== 'day1-first' ? ' It unlocks with the trial or beta access. Train shows the Week 1 workout open now.' : ''}</p>}
+        {correctiveBlockActive(doc) ? <p className="small"><strong>{CORRECTIVE_BLOCK_LINE}</strong> Corrective day: about {correctivePlanForDoc(doc, doc.sessionMinutes || 30).fullMinutes} minutes in Train.</p> : nextWorkout && <p className="small">{assessmentPending(doc) ? 'First workout after Derek approves' : 'Next workout'}: {nextWorkout.title}, about {nextWorkout.minutes} minutes.{!hasFullAccess(doc) && nextWorkout.id !== 'day1-first' ? ' It unlocks with the trial or beta access. Train shows the Week 1 workout open now.' : ''}</p>}
       </details>
 
       <details className="card">

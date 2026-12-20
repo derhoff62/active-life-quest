@@ -4,7 +4,7 @@ import * as api from '../lib/api';
 import { CES_TEMPLATES } from '../lib/data';
 import Metrics, { latestMetric, TrendChart, metricSeries } from './Metrics';
 import type { ProfileDoc } from '../lib/store';
-import { checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, normalizeProfile, phaseForDoc, recoveryScoreForDoc, cardioCreditedSum, pendingRetests, applyRetestReview, hasCleanApprovedRetest, retestNextPhase, applyAssessmentReview, assessmentPending, assessmentStatus, volumeTierForDoc, proteinToday } from '../lib/store';
+import { checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, normalizeProfile, phaseForDoc, recoveryScoreForDoc, cardioCreditedSum, pendingRetests, applyRetestReview, hasCleanApprovedRetest, retestNextPhase, applyAssessmentReview, assessmentPending, assessmentStatus, volumeTierForDoc, proteinToday, severeImbalanceForDoc, correctivePlanForDoc, correctiveBlockActive } from '../lib/store';
 import { weekLabel } from '../lib/yearPlan';
 import { coachReminders, coachRemindersForClient, retestWeeksDue } from '../lib/coachReminders';
 import { checkinHistory, clientOverview, volumeAdjustments, volumeByWeek, workoutExerciseRows, shortDate } from '../lib/coachStats';
@@ -41,6 +41,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
   const [daviesL, setDaviesL] = useState('');
   const [cesNotes, setCesNotes] = useState('');
   const [phase5Msg, setPhase5Msg] = useState('');
+  const [correctiveMsg, setCorrectiveMsg] = useState('');
   const [retestMsg, setRetestMsg] = useState('');
   const [assessmentMsg, setAssessmentMsg] = useState('');
   const [cesSaved, setCesSaved] = useState('');
@@ -827,6 +828,60 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
               );
             })}
             {retestMsg && <p className="ok">{retestMsg}</p>}
+          </div>
+
+          <div className="card">
+            <h4 style={{ margin: '0 0 4px' }}>Corrective-first block</h4>
+            {(() => {
+              const severe = severeImbalanceForDoc(selected.data);
+              const plan = correctivePlanForDoc(selected.data, selected.data.sessionMinutes || 30);
+              const blocked = correctiveBlockActive(selected.data);
+              return (
+                <div>
+                  <p className="small muted">Severe threshold: 5 or more movement patterns flagged, or 3 or more with 2 poor form ratings, or 3 or more with balance under 10 seconds on one side, or 4 or more with health flags. This is a coaching gate, not a diagnosis. Corrective work is time-boxed in the workout at 6 minutes for 30, 9 for 45, and 10 for 60. The rest goes on a separate corrective day.</p>
+                  <p className="small"><strong>{blocked ? 'Strength workouts locked. Fix the imbalance first.' : severe.severe ? 'Severe threshold met, but the block is open by retest improvement or your override.' : 'Severe threshold not met.'}</strong></p>
+                  {severe.reasons.length > 0 && <p className="small">Why: {severe.reasons.join('; ')}.</p>}
+                  <p className="small">{plan.line} {plan.separateDayLine}</p>
+                  <p className="small"><strong>{selected.data.correctiveOverrideApproved ? 'You approved moving forward.' : 'No override approved.'}</strong></p>
+                  <div className="row">
+                    <button
+                      className="primary"
+                      disabled={busy === 'corrective-override'}
+                      onClick={() => withBusy('corrective-override', async () => {
+                        try {
+                          if (api.getMode() === 'server') await api.coachSetCorrectiveOverride(selected.id, true);
+                          if (api.getMode() === 'local') update((d) => { d.correctiveOverrideApproved = true; d.correctiveOverrideReviewedAt = new Date().toISOString(); });
+                          const patch = (d: ProfileDoc) => ({ ...d, correctiveOverrideApproved: true, correctiveOverrideReviewedAt: new Date().toISOString() });
+                          setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
+                          setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
+                          setCorrectiveMsg('Approved to move forward. Strength workouts open.');
+                          toast('Corrective override approved.');
+                        } catch { setCorrectiveMsg('That could not be saved. Try again.'); }
+                      })}
+                    >
+                      {busy === 'corrective-override' ? 'Saving…' : 'Approve moving forward'}
+                    </button>
+                    <button
+                      disabled={busy === 'corrective-override'}
+                      onClick={() => withBusy('corrective-override', async () => {
+                        try {
+                          if (api.getMode() === 'server') await api.coachSetCorrectiveOverride(selected.id, false);
+                          if (api.getMode() === 'local') update((d) => { d.correctiveOverrideApproved = false; d.correctiveOverrideReviewedAt = new Date().toISOString(); });
+                          const patch = (d: ProfileDoc) => ({ ...d, correctiveOverrideApproved: false, correctiveOverrideReviewedAt: new Date().toISOString() });
+                          setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
+                          setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
+                          setCorrectiveMsg('Override removed. The corrective-first block applies again if the threshold is still met.');
+                          toast('Corrective override removed.');
+                        } catch { setCorrectiveMsg('That could not be saved. Try again.'); }
+                      })}
+                    >
+                      {busy === 'corrective-override' ? 'Saving…' : 'Remove override'}
+                    </button>
+                  </div>
+                  {correctiveMsg && <p className="ok">{correctiveMsg}</p>}
+                </div>
+              );
+            })()}
           </div>
 
           <div className="card">

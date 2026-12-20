@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Ctx } from '../App';
 import { ASSESSMENT_EXAMPLES, ASSESSMENT_QUESTIONS, CES_TEMPLATES, CONTRAINDICATIONS, DEFAULT_EQUIPMENT, EQUIPMENT_NOTES, EQUIPMENT_OPTIONS, FOCUS_AREAS, recommendPhase } from '../lib/data';
-import { bestBalanceSec, lastLoggedLabel, loggedToday, hasApprovedRetest, pendingRetests, retestStatus, retestNextPhase, assessmentStatus, phaseForDoc } from '../lib/store';
+import { bestBalanceSec, lastLoggedLabel, loggedToday, hasApprovedRetest, pendingRetests, retestStatus, retestNextPhase, assessmentStatus, phaseForDoc, severeImbalanceForDoc, correctivePlanForDoc, correctiveBlockActive, CORRECTIVE_BLOCK_LINE } from '../lib/store';
 import { RETEST_WEEKS, weekLabel } from '../lib/yearPlan';
 import { nextRetestDueWeek } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
@@ -305,6 +305,10 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
           <p className="small muted">If Derek asks to see your movement, email is the way to send video: film your overhead squat and single-leg squat and email the video to activelifepersonal@gmail.com. Put your name and the week in the subject, like: Your Name – Week 1 Assessment.</p>
           {result.findings.length === 0 && <p>Your screen was clean, meaning no movement patterns were flagged. No corrective work was added. Corrective work means gentle exercises that help you move better.</p>}
           {result.findings.length > 0 && <p>Movement patterns to work on: {result.findings.map((f) => FINDING_LABELS.find((x) => x.id === f)?.label).join(', ')}.</p>}
+          {result.findings.length > 0 && <p className="small">{correctivePlanForDoc(doc, doc.sessionMinutes || 30).line} {correctivePlanForDoc(doc, doc.sessionMinutes || 30).separateDayLine}</p>}
+          {severeImbalanceForDoc(doc).severe && (
+            <p className="notice">{correctiveBlockActive(doc) ? CORRECTIVE_BLOCK_LINE : 'Your assessment flagged enough movement patterns that Derek may keep you in a corrective-first block: fix the imbalance first, then move forward. He decides when he reviews it, and a retest that improves opens strength training.'}</p>
+          )}
           <p>Balance baseline: {(result.balanceLeftSec || 0) > 0 || (result.balanceRightSec || 0) > 0 ? `${result.balanceLeftSec}s left, ${result.balanceRightSec}s right.` : 'not set yet.'} A baseline is your starting number, so you can see change later. This is a general balance check, not a formal test.</p>
           <p>Your equipment: Workouts swap out moves you cannot do with this gear.</p>
           <div className="equip-list">

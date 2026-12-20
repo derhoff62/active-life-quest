@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ctx } from '../App';
-import { WORKOUTS, PPL_WORKOUTS, UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, weeklyVolumeDetailForSplit, LEG_SUBGROUPS, filterGroupForExercise, exerciseNeeds, daysForTime, splitForDays, TRAINING_STYLES, CES_TEMPLATES, CES_TEMPLATE_VIDEOS, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, resolveSwapName, findExerciseByName, CLASS_WORKOUT_FOCUS, applyClassFocus, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, trackRepRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, JARGON_GLOSSES, MOVEMENT_WARMUP_LINE, CES_STEP_GLOSSES, workoutSplitLine, phaseMaxSets, resolveWorkoutId } from '../lib/data';
+import { WORKOUTS, PPL_WORKOUTS, UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, weeklyVolumeDetailForSplit, LEG_SUBGROUPS, filterGroupForExercise, exerciseNeeds, daysForTime, splitForDays, TRAINING_STYLES, CES_TEMPLATES, CES_TEMPLATE_VIDEOS, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, resolveSwapName, findExerciseByName, CLASS_WORKOUT_FOCUS, applyClassFocus, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, trackRepRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, JARGON_GLOSSES, MOVEMENT_WARMUP_LINE, CES_STEP_GLOSSES, workoutSplitLine, phaseMaxSets, resolveWorkoutId, resolveSessionExercises } from '../lib/data';
 import type { TrainingStyle, FilterGroup } from '../lib/data';
 import type { ExerciseFeedback } from '../lib/store';
-import { phaseForDoc, hasFullAccess, metCompanionIds, lastTimeFor, awardBadges, currentWeekForDoc, hasCleanApprovedRetest, hasCleanApprovedRetestWeek, assessmentApproved, assessmentPending, volumeTierForDoc, volumeSetsFor, latestWorkout, latestWorkoutDate, lastSplitIndex, latestWorkoutSplitGroups, clampWorkoutDate, workoutDateIso, workoutDateRange, todayDayKey, yesterdayDayKey, localDayKeyOf, evaluatePr, sanityCheck, isDeloadForDoc, weekLabelForDoc } from '../lib/store';
+import { phaseForDoc, hasFullAccess, metCompanionIds, lastTimeFor, awardBadges, currentWeekForDoc, hasCleanApprovedRetest, hasCleanApprovedRetestWeek, assessmentApproved, assessmentPending, volumeTierForDoc, volumeSetsFor, latestWorkout, latestWorkoutDate, lastSplitIndex, latestWorkoutSplitGroups, clampWorkoutDate, workoutDateIso, workoutDateRange, todayDayKey, yesterdayDayKey, localDayKeyOf, evaluatePr, sanityCheck, isDeloadForDoc, weekLabelForDoc, correctivePlanForDoc, correctiveBlockActive, CORRECTIVE_BLOCK_LINE } from '../lib/store';
 import { cardioThisWeek, retestDue } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
 import BackToTop from './BackToTop';
@@ -45,6 +45,10 @@ function resolveForDoc(ex: Parameters<typeof resolveExercise>[0], doc: { equipme
     return { exercise: { ...c, sets: ex.sets, reps: ex.reps, restSec: ex.restSec, tempo: ex.tempo ?? c.tempo }, swappedFrom: ex.name, missingEquipment: 'you marked it', unavailable: false };
   }
   return { exercise: ex, swappedFrom: null, missingEquipment: 'you marked it', unavailable: true };
+}
+
+function resolveSessionForDoc(exercises: Parameters<typeof resolveSessionExercises>[0], doc: { equipment: string[]; dislikedExercises?: string[]; hurtExercises?: string[] }) {
+  return resolveSessionExercises(exercises, doc.equipment, [...(doc.dislikedExercises || []), ...(doc.hurtExercises || [])]);
 }
 
 /** Plain-words reason a move was swapped, for the player and the list.
@@ -385,6 +389,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const lockReason = (w: Workout): string | null => {
     if (!doc.assessmentDone) return 'Do the assessment first. It sets your starting phase.';
     if (!assessmentApproved(doc)) return 'Locked until Derek reviews your assessment';
+    if (correctiveBlock) return 'Locked for now. Fix the imbalance first with your corrective day. A retest that improves, or Derek approving it in Coach, opens strength training.';
     if (volumeTierForDoc(doc).tier === 'pain') return 'You noted sharp, new, or worsening pain. See a doctor or physical therapist. No workout today.';
     if (w.phase > phase) return `Phase ${w.phase}. You are on Phase ${phase} right now.`;
     if (w.phase === 4 && !hasCleanApprovedRetestWeek(doc, 12)) return 'Locked until your Week 12 retest is approved with clean form.';
@@ -411,6 +416,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   function customLogBlockedReason(): string | null {
     if (!doc.assessmentDone) return 'Do the assessment first. It sets your starting phase.';
     if (!assessmentApproved(doc)) return 'Assessment waiting for Derek to review. Your workouts unlock once he approves it.';
+    if (correctiveBlock) return 'Strength workouts are locked for now. Fix the imbalance first with your corrective day.';
     if (volumeTierForDoc(doc).tier === 'pain') return 'You noted sharp, new, or worsening pain. See a doctor or physical therapist. No workout today.';
     if (!full) return 'Week 2 and later workouts need the trial or beta access. Start the trial or enter your beta code on Today.';
     return null;
@@ -422,7 +428,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     ? Math.min(vol.tier === 'bad' ? 15 : vol.tier === 'ok' ? Math.min(timeMin, 30) : timeMin, 30)
     : vol.tier === 'bad' ? 15 : vol.tier === 'ok' ? Math.min(timeMin, 30) : timeMin;
   const best: Workout | null = useMemo(() => {
-    if (!assessmentApproved(doc) || isRestDay) return null;
+    if (!assessmentApproved(doc) || isRestDay || correctiveBlock) return null;
     // Pain in the last check-in: no workout is prescribed.
     if (vol.tier === 'pain') return null;
     const candidates = WORKOUTS.filter(unlocked);
@@ -454,8 +460,8 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       if (plannedW && unlocked(plannedW) && (plannedW.phase === phase || plannedW.id === 'core-balance-mobility' || plannedW.id === 'core-balance-mobility-light')) return plannedW;
     }
     // Under 4 days, Best is the next workout in the same rotation
-    // Today previews (Day 1, then A, then B; the 45 or 60 minute
-    // session every day at those lengths). The old longest-that-fits
+    // Today previews (Day 1, then A, then B; long 45 and 60 minute
+    // sessions alternate A and B too). The old longest-that-fits
     // pick re-picked Day 1 at 12 minutes while Today previewed the
     // 35 minute A session, so the two tabs quoted different sessions.
     // A rotation pick longer than the time cap is shortened in the
@@ -465,7 +471,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       const lastId = latestWorkout(doc) ? String(latestWorkout(doc)!.workoutId || '') : '';
       const lastIdx = rotation.findIndex((w) => w.id === lastId);
       const nextW = (doc.sessionMinutes === 45 || doc.sessionMinutes === 60)
-        ? WORKOUTS.find((w) => w.id === resolveWorkoutId(`p${phase}-${doc.sessionMinutes}`)) || rotation[(lastIdx + 1) % Math.max(1, rotation.length)]
+        ? WORKOUTS.find((w) => w.id === planned.workoutId) || rotation[(lastIdx + 1) % Math.max(1, rotation.length)]
         : rotation[(lastIdx + 1) % Math.max(1, rotation.length)];
       if (nextW && unlocked(nextW)) return nextW;
     }
@@ -480,6 +486,19 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   // player shortens it by 1 set on each move.
   const bestShortened = !!best && best.minutes > bestCap;
   const myTemplates = CES_TEMPLATES.filter((t) => doc.assessment?.findings.includes(t.id));
+  const correctiveBlock = correctiveBlockActive(doc);
+  const correctivePlan = correctivePlanForDoc(doc, doc.sessionMinutes || 30);
+  const correctiveLoggedToday = doc.quests.some((q) => (q as { kind?: string }).kind === 'corrective-day' && String(q.date || '').slice(0, 10) === todayStr);
+  function logCorrectiveDay() {
+    if (correctiveLoggedToday) { setNotice('Corrective day already logged today.'); return; }
+    update((d) => {
+      d.quests.push({ id: `q${Date.now()}`, date: workoutDateIso(todayDayKey()), kind: 'corrective-day', minutes: correctivePlan.separateDayMinutes || correctivePlan.fullMinutes });
+      d.xp += 10;
+      d.mana = Math.min(10, d.mana + 1);
+    });
+    setNotice('Corrective day logged. +10 XP. It does not count as a strength workout, so your rest days still count.');
+    toast('Corrective day logged. +10 XP.');
+  }
   const startedAt = useRef(Date.now());
 
   useEffect(() => {
@@ -641,6 +660,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     }
     if (!assessmentApproved(doc)) {
       setNotice('Assessment waiting for Derek to review. Your workouts unlock once he approves it.');
+      return;
+    }
+    if (correctiveBlock) {
+      setNotice(CORRECTIVE_BLOCK_LINE);
       return;
     }
     if (volumeTierForDoc(doc).tier === 'pain') {
@@ -920,6 +943,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       setNotice('Assessment waiting for Derek to review. Your workouts unlock once he approves it.');
       return;
     }
+    if (correctiveBlock) {
+      setNotice(CORRECTIVE_BLOCK_LINE);
+      return;
+    }
     if (volumeTierForDoc(doc).tier === 'pain') {
       setNotice('You noted sharp, new, or worsening pain. See a doctor or physical therapist. No workout today.');
       return;
@@ -1038,7 +1065,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   }
 
   if (active) {
-    const rawEx0 = active.exercises[step];
+    // Session order after equipment and flagged swaps: power first,
+    // compounds heaviest first, accessories, core last. A home
+    // fallback keeps its own order class instead of sitting in the
+    // planned move's slot.
+    const sessionExercises = resolveSessionForDoc(active.exercises, doc);
+    const rawEx0 = sessionExercises[Math.min(step, sessionExercises.length - 1)].planned;
     // "Just for today" wins for this move: a swap for this session
     // only, without flagging the move. Then the regression pick wins,
     // if the client tapped "Use the easier version".
@@ -1047,7 +1079,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const rawEx = todaySwapName
       ? (findExerciseByName(todaySwapName) || rawEx0)
       : regressionName ? (findExerciseByName(regressionName) || rawEx0) : rawEx0;
-    const resolved = resolveForDoc(rawEx, doc);
+    const resolved = todaySwapName || regressionName ? resolveForDoc(rawEx, doc) : sessionExercises[Math.min(step, sessionExercises.length - 1)].resolved;
     const focused = applyClassFocus(resolved.exercise, classId, active.phase);
     // Week stepping, inside each 4-week block: Week 2 adds a rep on
     // main lifts, Week 3 adds a set on main lifts, Week 4 is the
@@ -1078,8 +1110,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const activeIsTrack = REFERENCE_TRACKS.some((t) => t.id === activeId);
     // The warm-up uses one light set of the first main lift, or the
     // first move when the workout has no main lift.
-    const warmupFirst = active.exercises.find((e) => MAIN_LIFT_IDS.includes(e.id)) || active.exercises[0];
-    const warmupFirstName = resolveForDoc(warmupFirst, doc).exercise.name;
+    const warmupFirst = sessionExercises.find((item) => MAIN_LIFT_IDS.includes(item.resolved.exercise.id)) || sessionExercises[0];
+    const warmupFirstName = warmupFirst.resolved.exercise.name;
+    const activeCorrectivePlan = correctivePlanForDoc(doc, active.minutes);
     const isLast = step >= active.exercises.length - 1;
     // Sticky session header (Derek, Dec 19, 2026): the exercise title
     // moved out of the exercise card into a bar that stays at the top
@@ -1160,16 +1193,16 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             <summary>All exercises in this workout</summary>
             <p className="small muted">Tap any exercise to jump to it. Logged sets stay saved.</p>
             <div className="row">
-              {active.exercises.map((e, i) => {
-                const n = setsOf(log[e.id]).length;
+              {sessionExercises.map((item, i) => {
+                const n = setsOf(log[item.planned.id]).length;
                 return (
                   <button
-                    key={e.id}
+                    key={item.planned.id}
                     className={i === step ? 'primary' : ''}
                     aria-current={i === step ? 'step' : undefined}
                     onClick={() => goToStep(i)}
                   >
-                    {i + 1}. {resolveForDoc(e, doc).exercise.name}{n > 0 ? ` (${n} set${n === 1 ? '' : 's'} logged)` : ''}
+                    {i + 1}. {item.resolved.exercise.name}{n > 0 ? ` (${n} set${n === 1 ? '' : 's'} logged)` : ''}
                   </button>
                 );
               })}
@@ -1192,26 +1225,31 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           <div className="card gold-frame">
             <h3>Movement warm-up first</h3>
             <p>{MOVEMENT_WARMUP_LINE}</p>
+            <p className="small"><strong>{activeCorrectivePlan.line}</strong></p>
+            {activeCorrectivePlan.needsSeparateDay && <p className="small">{activeCorrectivePlan.separateDayLine}</p>}
             <p className="small muted">Do these corrective moves before the workout. They stay the same until a retest clears them. {CES_STEP_GLOSSES.map((g) => `${g.step}: ${g.gloss}`).join(' ')}</p>
-            {myTemplates.map((t) => {
+            {activeCorrectivePlan.templates.map((plan) => {
+              const t = plan.template;
               const stepN = Math.min((doc.cesStep?.[t.id] || 0) + 1, t.progression.length);
               return (
                 <details key={t.id}>
-                  <summary>{t.plainName}</summary>
-                  <p><strong>Inhibit:</strong> {t.inhibit}</p>
-                  <p><strong>Lengthen:</strong> {t.lengthen}</p>
-                  <p><strong>Activation:</strong> {t.activation}</p>
+                  <summary>{t.plainName} · about {plan.inWorkoutMinutes} min in this workout{plan.separateDayMinutes > 0 ? `, ${plan.separateDayMinutes} min on your corrective day` : ''}</summary>
+                  {plan.inWorkoutSteps.includes('inhibit') && <p><strong>Inhibit:</strong> {t.inhibit}</p>}
+                  {plan.inWorkoutSteps.includes('lengthen') && <p><strong>Lengthen:</strong> {t.lengthen}</p>}
+                  {plan.inWorkoutSteps.includes('activation') && <p><strong>Activation:</strong> {t.activation}</p>}
+                  {plan.inWorkoutSteps.length === 0 && <p className="small">This one moves to your separate corrective day, so this workout still fits.</p>}
                   {/* Derek's clip (Dec 5, 2026): the activation move
                       filmed by Derek shows right under the activation
                       line, for the three templates whose activation
                       move is named in a clip. */}
-                  {CES_TEMPLATE_VIDEOS[t.id] && (
+                  {plan.inWorkoutSteps.includes('activation') && CES_TEMPLATE_VIDEOS[t.id] && (
                     <div>
                       <p style={{ marginBottom: 4 }}><strong>Watch Derek do it</strong></p>
                       <ExampleVideo src={CES_TEMPLATE_VIDEOS[t.id]} label="Derek's clip" />
                     </div>
                   )}
-                  <p><strong>Integration:</strong> {t.integration}</p>
+                  {plan.inWorkoutSteps.includes('integration') && <p><strong>Integration:</strong> {t.integration}</p>}
+                  {plan.separateDaySteps.length > 0 && <p className="small muted">On your corrective day: {plan.separateDaySteps.join(', ')}.</p>}
                   <p className="small muted">Next step {stepN} of {t.progression.length}: {t.progression[stepN - 1]}</p>
                 </details>
               );
@@ -1654,7 +1692,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   // Show more list always show the same card.
   const workoutCard = (w: Workout) => {
     const reason = lockReason(w);
-    const resolved = w.exercises.map((e) => resolveForDoc(e, doc));
+    const resolved = resolveSessionForDoc(w.exercises, doc).map((item) => item.resolved);
     const swapped = resolved.filter((r) => r.swappedFrom);
     const flagged = w.exercises.filter((e) => (doc.dislikedExercises || []).includes(e.id) || (doc.hurtExercises || []).includes(e.id));
     return (
@@ -1742,6 +1780,8 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         {myTemplates.length > 0 && (
           <details>
             <summary>Your movement warm-up ({myTemplates.length} {myTemplates.length === 1 ? 'move' : 'moves'})</summary>
+            <p className="small"><strong>{correctivePlan.line}</strong></p>
+            {correctivePlan.needsSeparateDay && <p className="small">{correctivePlan.separateDayLine}</p>}
             {myTemplates.map((t) => (
               <div key={t.id}>
                 <p><strong>{t.plainName}:</strong> {t.activation}</p>
@@ -1756,6 +1796,33 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           </details>
         )}
       </div>
+
+      {correctiveBlock && (
+        <div className="card gold-frame">
+          <h3>Fix the imbalance first</h3>
+          <p>{CORRECTIVE_BLOCK_LINE}</p>
+        </div>
+      )}
+
+      {myTemplates.length > 0 && assessmentApproved(doc) && (correctivePlan.needsSeparateDay || correctiveBlock) && (
+        <div className="card">
+          <h3>Separate corrective day</h3>
+          <p>{correctiveBlock ? `About ${correctivePlan.fullMinutes} minutes for the full corrective work. ` : ''}{correctivePlan.separateDayLine}</p>
+          {correctivePlan.templates.map((plan) => (
+            <details key={plan.template.id}>
+              <summary>{plan.template.plainName}</summary>
+              {(correctiveBlock || plan.separateDaySteps.includes('inhibit')) && <p><strong>Inhibit:</strong> {plan.template.inhibit}</p>}
+              {(correctiveBlock || plan.separateDaySteps.includes('lengthen')) && <p><strong>Lengthen:</strong> {plan.template.lengthen}</p>}
+              {(correctiveBlock || plan.separateDaySteps.includes('activation')) && <p><strong>Activation:</strong> {plan.template.activation}</p>}
+              {(correctiveBlock || plan.separateDaySteps.includes('integration')) && <p><strong>Integration:</strong> {plan.template.integration}</p>}
+            </details>
+          ))}
+          <p className="small muted">Corrective work is not a strength workout. It does not replace your rest days, and it does not move your phase forward on its own. A retest that improves, or Derek approving it in Coach, does that.</p>
+          <button className="primary" disabled={correctiveLoggedToday} onClick={logCorrectiveDay}>
+            {correctiveLoggedToday ? 'Corrective day logged today' : 'Log corrective day (+10 XP)'}
+          </button>
+        </div>
+      )}
 
       <details className="card">
         <summary>
@@ -1829,11 +1896,15 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         {!trainedYesterday && !trainedToday && (
           <p>Rest days are active days. On a rest day, walk, stretch, and do your 2-minute balance hold. Take 1 to 2 rest days between strength days.</p>
         )}
+        {doc.assessmentDone && correctiveBlock && (
+          <p><strong>{CORRECTIVE_BLOCK_LINE}</strong></p>
+        )}
         {doc.assessmentDone && !isRestDay && best && (
           <div>
             <p><strong>{best.title}</strong> · Phase {best.phase} · about {best.minutes} minutes{assessmentPending(doc) ? ' (preview, unlocks after Derek approves)' : ''}</p>
             {bestShortened && <p className="small"><strong>Shortened to fit {bestCap} minutes:</strong> 1 fewer set on each move, same Phase {phase} moves.</p>}
             <p className="small muted">{workoutSplitLine(best.minutes)}</p>
+            {myTemplates.length > 0 && <p className="small">{correctivePlanForDoc(doc, best.minutes).line}</p>}
             <p className="small">Picked for your goal ({goalLabel}), your gear ({effectiveEquipment(doc.equipment).join(', ')}), and {timeMin === 45 ? '45 or more' : timeMin} minutes. {goalNote}</p>
             {classFocus && (
               <p className="small"><strong>{classFocus.line}</strong></p>
@@ -1844,7 +1915,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                 <p className="small">{classFocus.detail}</p>
               </details>
             )}
-            <p className="small muted">{best.exercises.map((e) => resolveForDoc(e, doc).exercise.name).join(' · ')}</p>
+            <p className="small muted">{resolveSessionForDoc(best.exercises, doc).map((item) => item.resolved.exercise.name).join(' · ')}</p>
             <button className="primary" onClick={() => startWorkout(best, { shorten: bestShortened })}>Start this workout</button>
           </div>
         )}

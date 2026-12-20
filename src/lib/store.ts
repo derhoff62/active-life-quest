@@ -235,6 +235,10 @@ export interface ProfileDoc {
   cesStep: Record<string, number>;
   phaseOverride: number | null;
   phase5Approved: boolean;
+  // Coach-only override for the severe-imbalance corrective-first
+  // block. Server-pinned like phase5Approved; the client never sets it.
+  correctiveOverrideApproved?: boolean;
+  correctiveOverrideReviewedAt?: string;
   cesSheet?: { marks: string[]; sides?: Record<string, 'right' | 'left' | 'both'>; davies?: { right: number | null; left: number | null }; notes: string; date: string };
   manaLastRefill: string;
   week13Goal: string | null;
@@ -683,6 +687,8 @@ export function checkinPreferenceText(doc: ProfileDoc): string {
 }
 
 export function phaseForDoc(doc: ProfileDoc): number {
+  // Severe imbalance holds the phase in the corrective-first block.
+  if (correctiveBlockActive(doc)) return 1;
   if (doc.phaseOverride) return doc.phaseOverride;
   return doc.assessment?.startingPhase ?? 1;
 }
@@ -835,6 +841,158 @@ export function applyRetestReview(doc: ProfileDoc, week: number, approved: boole
   awardBadges(doc);
   return true;
 }
+
+
+// ---------- Corrective time budget + severe imbalance gate ----------
+// Derek, Dec 19, 2026: corrective work must not eat the workout.
+// Each flagged template is estimated at 5 minutes in full: Inhibit 1,
+// Lengthen 1, Activation 2, Integration 1. Inside a strength session
+// corrective work is capped so the compounds and accessories still
+// fit: 6 minutes in a 30-minute session, 9 in 45, 10 in 60. Priority
+// steps (Inhibit, then Activation) go in first for as many templates
+// as fit. Lengthen and Integration, and any template that does not
+// fit, move to a separate corrective day. That day is corrective
+// work, not a strength workout: it does not count as training the
+// muscles, so it sits well on a day between strength days and never
+// replaces the rest rule.
+export const CORRECTIVE_STEP_MINUTES = { inhibit: 1, lengthen: 1, activation: 2, integration: 1 } as const;
+export type CorrectiveStepId = keyof typeof CORRECTIVE_STEP_MINUTES;
+export const CORRECTIVE_TEMPLATE_MINUTES = 5;
+
+export function correctiveCapMinutes(sessionMinutes: number): number {
+  if (sessionMinutes >= 60) return 10;
+  if (sessionMinutes >= 45) return 9;
+  if (sessionMinutes >= 30) return 6;
+  return Math.max(3, Math.round(sessionMinutes / 3));
+}
+
+export interface CorrectiveTemplatePlan {
+  template: (typeof CES_TEMPLATES)[number];
+  inWorkoutSteps: CorrectiveStepId[];
+  separateDaySteps: CorrectiveStepId[];
+  inWorkoutMinutes: number;
+  separateDayMinutes: number;
+}
+
+export interface CorrectivePlan {
+  templates: CorrectiveTemplatePlan[];
+  fullMinutes: number;
+  capMinutes: number;
+  inWorkoutMinutes: number;
+  separateDayMinutes: number;
+  needsSeparateDay: boolean;
+  line: string;
+  separateDayLine: string;
+}
+
+export function correctivePlanForDoc(doc: ProfileDoc, sessionMinutes: number): CorrectivePlan {
+  const templates = CES_TEMPLATES.filter((t) => doc.assessment?.findings.includes(t.id));
+  const capMinutes = correctiveCapMinutes(sessionMinutes);
+  const plans: CorrectiveTemplatePlan[] = templates.map((template) => ({
+    template,
+    inWorkoutSteps: [],
+    separateDaySteps: [],
+    inWorkoutMinutes: 0,
+    separateDayMinutes: 0,
+  }));
+  let used = 0;
+  const addStep = (plan: CorrectiveTemplatePlan, step: CorrectiveStepId): boolean => {
+    const mins = CORRECTIVE_STEP_MINUTES[step];
+    if (used + mins > capMinutes) return false;
+    plan.inWorkoutSteps.push(step);
+    plan.inWorkoutMinutes += mins;
+    used += mins;
+    return true;
+  };
+  // Priority first, across templates: calm it down, wake the right
+  // muscles up. Only then lengthen and integrate with leftover time.
+  for (const step of ['inhibit', 'activation', 'lengthen', 'integration'] as CorrectiveStepId[]) {
+    for (const plan of plans) addStep(plan, step);
+  }
+  for (const plan of plans) {
+    plan.separateDaySteps = (Object.keys(CORRECTIVE_STEP_MINUTES) as CorrectiveStepId[])
+      .filter((step) => !plan.inWorkoutSteps.includes(step));
+    plan.separateDayMinutes = plan.separateDaySteps.reduce((sum, step) => sum + CORRECTIVE_STEP_MINUTES[step], 0);
+    // Keep steps in template order for display, not allocation order.
+    const order = Object.keys(CORRECTIVE_STEP_MINUTES) as CorrectiveStepId[];
+    plan.inWorkoutSteps.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  }
+  const fullMinutes = templates.length * CORRECTIVE_TEMPLATE_MINUTES;
+  const separateDayMinutes = fullMinutes - used;
+  const needsSeparateDay = separateDayMinutes > 0;
+  return {
+    templates: plans,
+    fullMinutes,
+    capMinutes,
+    inWorkoutMinutes: used,
+    separateDayMinutes,
+    needsSeparateDay,
+    line: templates.length === 0
+      ? 'No corrective warm-up flagged from your assessment.'
+      : needsSeparateDay
+        ? `Corrective warm-up is time-boxed to about ${used} minutes in this ${sessionMinutes}-minute workout, so you still have time to finish. The full corrective work is about ${fullMinutes} minutes. The other ${separateDayMinutes} minutes go on a separate corrective day.`
+        : `Corrective warm-up: about ${used} minutes, inside this ${sessionMinutes}-minute workout.`,
+    separateDayLine: needsSeparateDay
+      ? `Separate corrective day: about ${separateDayMinutes} minutes of the steps that did not fit, plus any step you want to repeat. Do it on a day between strength days. It is corrective work, not a strength workout, so your muscles still get their rest.`
+      : 'No separate corrective day needed. It all fits in the workout.',
+  };
+}
+
+export interface SevereImbalance {
+  severe: boolean;
+  reasons: string[];
+  findings: number;
+  poorForms: number;
+  balanceMinSec: number;
+}
+
+/** Plain severe-imbalance threshold from assessment data only. This
+ * is a coaching gate, not a diagnosis: many flagged movement patterns,
+ * poor form ratings, very short balance, or health flags together
+ * mean fix the imbalance first before moving forward. */
+export function severeImbalanceForDoc(doc: ProfileDoc): SevereImbalance {
+  const a = doc.assessment;
+  const findings = a?.findings.length ?? 0;
+  const poorForms = a ? [a.squatForm, a.hingeForm, a.benchForm].filter((f) => f === 'poor').length : 0;
+  const balanceMinSec = a ? Math.min(Number(a.balanceLeftSec || 0), Number(a.balanceRightSec || 0)) : 0;
+  const healthCount = (doc.healthFlags?.length ?? 0) + (doc.contraindications?.length ?? 0);
+  const reasons: string[] = [];
+  if (findings >= 5) reasons.push(`${findings} movement patterns flagged`);
+  if (findings >= 3 && poorForms >= 2) reasons.push(`${findings} movement patterns flagged and ${poorForms} poor form ratings`);
+  if (findings >= 3 && balanceMinSec < 10) reasons.push(`${findings} movement patterns flagged and balance under 10 seconds on one side`);
+  if (findings >= 4 && healthCount > 0) reasons.push(`${findings} movement patterns flagged with health flags to work around`);
+  return { severe: reasons.length > 0, reasons, findings, poorForms, balanceMinSec };
+}
+
+function correctiveRetestImproved(doc: ProfileDoc): boolean {
+  const a = doc.assessment;
+  if (!a) return false;
+  const since = doc.assessmentApprovedAt || doc.assessmentReviewedAt || '';
+  const baseMin = Math.min(Number(a.balanceLeftSec || 0), Number(a.balanceRightSec || 0));
+  return approvedRetests(doc).some((r) => {
+    if (since && String(r.date || '') < since) return false;
+    if ((r as { clean?: boolean }).clean === true) return true;
+    const left = Number((r as { balanceLeftSec?: number }).balanceLeftSec || 0);
+    const right = Number((r as { balanceRightSec?: number }).balanceRightSec || 0);
+    return left >= 20 && right >= 20 && Math.min(left, right) >= baseMin + 5;
+  });
+}
+
+/** Corrective-first block: severe imbalance holds the phase at Phase 1
+ * and locks strength workouts until a retest improves or Derek
+ * approves moving forward in Coach. Corrective days, walking, and
+ * balance practice stay open. Derek cannot fix, treat, diagnose, or
+ * cure pain; sharp, new, or worsening pain goes to a doctor or
+ * physical therapist. */
+export function correctiveBlockActive(doc: ProfileDoc): boolean {
+  if (!doc.assessmentDone || assessmentStatus(doc) !== 'approved') return false;
+  if (!severeImbalanceForDoc(doc).severe) return false;
+  if (doc.correctiveOverrideApproved === true) return false;
+  return !correctiveRetestImproved(doc);
+}
+
+export const CORRECTIVE_BLOCK_LINE =
+  'Fix the imbalance first. Your assessment flagged enough movement patterns that strength workouts stay locked for now. Do your corrective day, walk, and practice balance. A retest that improves, or Derek approving it in Coach, opens strength training. Derek cannot fix, treat, diagnose, or cure pain. Sharp, new, or worsening pain goes to a doctor or physical therapist.';
 
 /** Mana refills to full once a day. Call on save; harmless if already done today. Local day, not UTC. */
 export function refillMana(doc: ProfileDoc): void {
