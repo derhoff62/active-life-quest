@@ -54,7 +54,16 @@ export function diffRewards(before: ProfileDoc, next: ProfileDoc): RewardLine[] 
   if (xpGain > 0) lines.push({ text: `+${xpGain} XP`, picture: guardianPic });
 
   const manaGain = (next.mana || 0) - (before.mana || 0);
-  if (manaGain > 0) lines.push({ text: `+${manaGain} mana`, picture: { kind: 'mana' } });
+  // The daily refill runs inside save(), so the first save of a day
+  // jumps mana to full whatever the action was. That is a refill, not
+  // mana earned by the action, and the popup must not claim it as an
+  // earn (a plain settings change would otherwise pop "+7 mana").
+  const refilled = next.manaLastRefill !== before.manaLastRefill;
+  if (manaGain > 0 && refilled) {
+    lines.push({ text: `Mana refilled to ${next.mana} for today.`, picture: { kind: 'mana' } });
+  } else if (manaGain > 0) {
+    lines.push({ text: `+${manaGain} mana`, picture: { kind: 'mana' } });
+  }
 
   const beforeLevel = levelForXp(before.xp || 0);
   if (level > beforeLevel) {
@@ -84,9 +93,12 @@ export function diffRewards(before: ProfileDoc, next: ProfileDoc): RewardLine[] 
   const beforeStreak = new Set(before.streakBonuses || []);
   for (const days of (next.streakBonuses || []).filter((d) => !beforeStreak.has(d))) {
     const bonus = STREAK_BONUSES.find((b) => b.days === days);
+    // The bonus XP and mana are already inside the +XP / +mana totals
+    // above. Naming the amounts again here reads as a second award,
+    // so this line only says the bonus is included.
     lines.push({
       text: bonus
-        ? `${days}-day streak bonus: +${bonus.xp} XP, +${bonus.mana} mana.`
+        ? `${days}-day streak bonus included in the totals above.`
         : `${days}-day streak bonus earned.`,
       picture: { kind: 'streak', days },
     });
