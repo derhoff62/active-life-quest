@@ -22,12 +22,16 @@ import {
   SLOT_TO_WING,
   WING_TO_SLOT,
   buildWidth,
+  gemNameFor,
+  guardianClassFor,
   hairColorFor,
+  isBackItemChoice,
   hairForLook,
   skinHex,
   skinToneFor,
 } from '../lib/guardianOptions';
 import { equippedCosmetic } from '../lib/badgeCosmetics';
+import { RARITY_ORDER, rarityColor, rarityOf, rarityRank } from '../lib/combat';
 
 const SIZES = { large: 180, medium: 120, compact: 96, small: 72 } as const;
 export type GuardianAvatarSize = keyof typeof SIZES;
@@ -146,8 +150,11 @@ function GuardianAvatarInner({
   backItemAllowed?: boolean;
 }) {
   const g = guardian ?? DEFAULT_GUARDIAN;
-  const isRanger = g.classId === 'Ranger';
-  const isSpellweaver = g.classId === 'Spellweaver';
+  // Unknown saved class reads as Guardian everywhere (audit3: it kept
+  // shield/sword/scene but lost the circlet and the level crown).
+  const classId = guardianClassFor(g.classId);
+  const isRanger = classId === 'Ranger';
+  const isSpellweaver = classId === 'Spellweaver';
   const isFemale = g.look !== 'Male';
   const hair = hairForLook(g.look, g.hair);
   const hasBeard = !isFemale && HAIR_WITH_BEARD.includes(hair);
@@ -155,7 +162,7 @@ function GuardianAvatarInner({
   const px = SIZES[size];
   const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const id = (n: string) => `${n}-${uid}`;
-  const scene: GuardianScene = background ?? CLASS_SCENE[g.classId] ?? 'guardian';
+  const scene: GuardianScene = background ?? CLASS_SCENE[classId];
 
   const actionFace: Partial<Record<PuppetAction, GuardianMood>> = {
     wave: 'thumbs-up', celebrate: 'celebrate', attack: 'strong', block: 'determined',
@@ -165,17 +172,23 @@ function GuardianAvatarInner({
     cheer: 'celebrate', sad: 'struggling', determined: 'determined',
     'shield-slam': 'strong', 'bow-draw': 'determined', cast: 'strong',
   };
-  const faceId: GuardianMood = face ?? (action ? actionFace[action] : undefined) ?? g.mood ?? 'determined';
+  const MOODS: GuardianMood[] = ['celebrate', 'determined', 'tired', 'strong', 'struggling', 'thumbs-up'];
+  const moodFor = (m: string | undefined): GuardianMood | undefined =>
+    m && (MOODS as string[]).includes(m) ? (m as GuardianMood) : undefined;
+  const faceId: GuardianMood = moodFor(face) ?? (action ? actionFace[action] : undefined) ?? moodFor(g.mood) ?? 'determined';
   // A picked mood is a face, not a permanent pose: Celebrate/Strong as
   // the default mood used to leave the avatar arms-up / mid-attack on
   // every tab that passes no action. Poses come from `action` only.
   const act: PuppetAction = action ?? 'idle';
   const p: Pose = { ...BASE, ...POSES[act] };
+  // Stored mood uses the same smile values as the explicit face
+  // below, so the Customize preview matches every other tab exactly.
   if (!action && faceId === 'celebrate') p.smile = 0.95;
-  if (!action && faceId === 'strong') p.smile = 0.55;
+  if (!action && faceId === 'strong') p.smile = 0.68;
+  if (!action && faceId === 'determined') p.smile = 0.18;
   if (!action && faceId === 'tired') { p.blink = 0.85; p.smile = 0.05; p.head = 6; }
   if (!action && faceId === 'struggling') { p.smile = 0; p.head = 8; p.lean = 4; }
-  if (!action && faceId === 'thumbs-up') p.smile = 0.8;
+  if (!action && faceId === 'thumbs-up') p.smile = 0.88;
   // An explicit mood face (Customize preview passes action="wave"
   // face={mood}) overrides the pose smile/brows/mouth below, so the
   // preview actually changes per mood. Sad/hurt/sleep actions keep
@@ -190,8 +203,11 @@ function GuardianAvatarInner({
   }
 
   // --- palette: mockup GEAR.base verbatim for the default guardian ---
-  const bodyName = g.bodyColor && COLOR_HEX[g.bodyColor] ? g.bodyColor : g.color;
-  const main = COLOR_HEX[bodyName] ?? COLOR_HEX.Navy;
+  // Unknown body/overall color reads as exact Navy (audit3: 'Neon'
+  // shaded a different navy torso mismatching Navy arms/legs).
+  const bodyName = g.bodyColor && COLOR_HEX[g.bodyColor] ? g.bodyColor
+    : g.color && COLOR_HEX[g.color] ? g.color : 'Navy';
+  const main = COLOR_HEX[bodyName];
   const palFor = (name: string): [string, string] =>
     name === 'Navy' ? ['#3d6db4', '#1d3a6e'] : [shade(COLOR_HEX[name] ?? main, 55), shade(COLOR_HEX[name] ?? main, -35)];
   const armor: [string, string] = palFor(bodyName);
@@ -212,9 +228,9 @@ function GuardianAvatarInner({
   const capeHi = capeName === 'Crimson' ? '#e5566a' : shade(cape[0], 45);
   const trim: [string, string] = ['#f6d67c', '#c9932b'];
   const trimHi = '#ffe9a8';
-  const gemName = g.gem ?? 'Sapphire';
-  const gem = GEM_HEX[gemName] ?? GEM_HEX.Sapphire;
-  const gemLight = GEM_LIGHT_HEX[gemName] ?? '#8db4f2';
+  const gemName = gemNameFor(g.gem);
+  const gem = GEM_HEX[gemName];
+  const gemLight = GEM_LIGHT_HEX[gemName];
   const pants: [string, string] = legName === 'Navy' ? ['#2c3e63', '#16233f']
     : legName === 'Purple' ? ['#3a2a63', '#1d1438']
     : [shade(COLOR_HEX[legName] ?? main, -15), shade(COLOR_HEX[legName] ?? main, -75)];
@@ -258,15 +274,24 @@ function GuardianAvatarInner({
   const equippedArmors = equippedArmorPieces(g);
   const kinds = new Set(equippedArmors.map((a) => armorKind(a)));
   const pieceIn = (k: string) => equippedArmors.find((a) => armorKind(a) === k);
-  const tierOf = (k: string) => { const pc = pieceIn(k); return pc ? tierColor(pc.tier) : null; };
+  const tierOf = (k: string) => { const pc = pieceIn(k); return pc ? tierColor(rarityOf(pc)) : null; };
   const weaponKindEq = equippedWeapon ? weaponKind(equippedWeapon) : null;
-  const weaponTier = equippedWeapon ? tierColor(equippedWeapon.tier) : null;
+  const weaponTier = equippedWeapon ? tierColor(rarityOf(equippedWeapon)) : null;
+  // Rarity look (Derek, Dec 20, 2026): the highest rarity worn
+  // drives the aura. Common plain, Rare soft trim glow, Epic
+  // particles, Legendary gold aura and filigree, Mythical dramatic
+  // purple and gold. Behind the figure, never over the face.
+  const wornRarities = [equippedWeapon, ...equippedArmors].filter(Boolean).map((pc) => rarityOf(pc!));
+  const topRarity = wornRarities.length
+    ? RARITY_ORDER[Math.max(...wornRarities.map((r) => rarityRank(r)))]
+    : 'Common';
+  const topRarityColor = rarityColor(topRarity);
   const helmEquipped = kinds.has('helm');
   const crownPiece = equippedArmorInKind(g, 'crown');
   // An equipped crown/circlet piece always wins over the level-10
   // auto-crown, so equipping the circlet at high level still shows it.
   const showCrown = (!!crownPiece && /crown/i.test(crownPiece.name))
-    || (level >= 10 && g.classId === 'Guardian' && !crownPiece);
+    || (level >= 10 && classId === 'Guardian' && !crownPiece);
   const circletEquipped = !!crownPiece && /circlet/i.test(crownPiece.name);
   // Equipped-only set motif colour (Dec 20, 2026 gear audit): pieces in
   // the same kind and tier used to render pixel-identical because only
@@ -295,12 +320,17 @@ function GuardianAvatarInner({
     : /iron|veteran|sturdy|apprentice|guardian|mountain king|dragon/.test(n) ? '#8a9aa8'
     : null;
   const accentOf = (k: string) => motifOf(nameOf(k)) ?? tierOf(k) ?? undefined;
-  const backSlot = !backItemAllowed || g.backItem === 'none' || g.wing === 'none'
+  // A bogus saved backItem (corrupt draft/profile that skipped
+  // normalize) must read as no pick, never reach the palette
+  // lookups below: bannerPal/hawkPal[unknown] is undefined and
+  // destructuring it crashed every tab for all three classes.
+  const backPick = isBackItemChoice(g.backItem) ? g.backItem : undefined;
+  const backSlot = !backItemAllowed || backPick === 'none' || g.wing === 'none'
     ? null
-    : g.backItem ?? (g.wing ? WING_TO_SLOT[g.wing] : level >= 8 ? 'level8' : null);
+    : backPick ?? (g.wing ? WING_TO_SLOT[g.wing] : level >= 8 ? 'level8' : null);
   const wingType = backSlot && isSpellweaver ? SLOT_TO_WING[backSlot] : null;
 
-  const name = guardian ? `${g.name} the ${g.classId}` : 'Your guardian';
+  const name = guardian ? `${g.name} the ${classId}` : 'Your guardian';
   const caption = label ?? `${name} · Level ${level}`;
 
   // --- geometry, gen3 draw_guardian at t=0.6 (breath/cape/hair sway) ---
@@ -470,9 +500,9 @@ function GuardianAvatarInner({
               <path key={k} d={`M${cx + s * (132 + k * 4)} ${shoY + 6 + k * 38} Q${cx + s * (156 + k * 4)} ${shoY - 14 + k * 38} ${cx + s * (142 + k * 4)} ${shoY + 26 + k * 38} Q${cx + s * 134} ${shoY + 18 + k * 38} ${cx + s * (132 + k * 4)} ${shoY + 6 + k * 38} Z`}
                 fill="#ffd23c" stroke="#e86a1e" strokeWidth="2" opacity="0.95" />
             ))}
-            {wingType === 'crystal' && [0, 1, 2, 3].map((k) => (
+            {(wingType === 'crystal' || wingType === 'shadow' || wingType === 'feathered') && [0, 1, 2, 3].map((k) => (
               <path key={k} d={`M${cx + s * 48} ${shoY + 22 + k * 22} L${cx + s * (136 + k * 4)} ${shoY + 16 + k * 36}`}
-                stroke="#ffffff" strokeWidth="2.6" opacity="0.85" strokeLinecap="round" />
+                stroke={wingType === 'shadow' ? '#b388e8' : wingType === 'feathered' ? '#5f7896' : '#ffffff'} strokeWidth="2.6" opacity="0.85" strokeLinecap="round" />
             ))}
           </g>
         );
@@ -482,7 +512,7 @@ function GuardianAvatarInner({
     const [hb, hw, ha] = hawkPal[backSlot];
     const hx = cx - 120; const hy = shoY - 6;
     return (
-      <g>
+      <g transform={`translate(${hx} ${hy + 30}) scale(1.18) translate(${-hx} ${-(hy + 30)})`}>
         {/* perch branch the talons grip, running into the cape */}
         <path d={`M${hx - 42} ${hy + 62} Q${hx + 6} ${hy + 50} ${hx + 58} ${hy + 56}`} fill="none" stroke="#4a2f18" strokeWidth="9" strokeLinecap="round" />
         <path d={`M${hx - 42} ${hy + 60} Q${hx + 6} ${hy + 48} ${hx + 58} ${hy + 54}`} fill="none" stroke="#7a4a21" strokeWidth="4.5" strokeLinecap="round" />
@@ -674,16 +704,16 @@ function GuardianAvatarInner({
       {pieceIn('chest') && /chestplate/.test(nameOf('chest')) && (
         <g>
           <path d={`M${P([T(-46, shoY + 14)])} Q${P([T(0, shoY + 2)])} ${P([T(46, shoY + 14)])} C${P([T(50, shoY + 52)])} ${P([T(40, shoY + 88)])} ${P([T(30, hipY - 30)])} Q${P([T(0, hipY - 20)])} ${P([T(-30, hipY - 30)])} C${P([T(-40, shoY + 88)])} ${P([T(-50, shoY + 52)])} ${P([T(-46, shoY + 14)])} Z`}
-            fill={accentOf('chest') ?? undefined} opacity="0.32" />
+            fill={accentOf('chest') ?? undefined} opacity="0.48" />
           <path d={`M${P([T(-40, shoY + 30)])} L${P([T(0, shoY + 76)])} L${P([T(40, shoY + 30)])}`} fill="none" stroke={chestTier ?? trim[0]} strokeWidth="4" opacity="0.9" strokeLinejoin="round" />
           {/summit/.test(nameOf('chest')) && [[-30, 34], [-14, 24], [16, 26], [30, 38]].map(([dx, dy], i) => { const sp = T(dx, shoY + dy); return <circle key={i} cx={sp[0]} cy={sp[1]} r="4" fill="#ffffff" opacity="0.95" />; })}
           {/peak/.test(nameOf('chest')) && <polygon points={star(T(0, shoY + 30), 9, 3.6)} fill="#57d7e8" opacity="0.95" />}
-          {/storm/.test(nameOf('chest')) && (() => { const bp = T(0, shoY + 34); return <polygon points={P([[bp[0] + 7, bp[1] - 16], [bp[0] - 8, bp[1] + 3], [bp[0] - 1, bp[1] + 3], [bp[0] - 5, bp[1] + 17], [bp[0] + 10, bp[1] - 4], [bp[0] + 2, bp[1] - 4]])} fill="#ffffff" stroke="#c9932b" strokeWidth="1.8" strokeLinejoin="round" />; })()}
-          {/sun/.test(nameOf('chest')) && (() => { const sp = T(0, shoY + 34); return (
+          {/storm/.test(nameOf('chest')) && (() => { const bp = T(37, shoY + 60); return <polygon points={P([[bp[0] + 7, bp[1] - 16], [bp[0] - 8, bp[1] + 3], [bp[0] - 1, bp[1] + 3], [bp[0] - 5, bp[1] + 17], [bp[0] + 10, bp[1] - 4], [bp[0] + 2, bp[1] - 4]])} fill="#ffffff" stroke="#c9932b" strokeWidth="1.8" strokeLinejoin="round" />; })()}
+          {/sun/.test(nameOf('chest')) && (() => { const sp = T(37, shoY + 60); return (
             <g>
-              <circle cx={sp[0]} cy={sp[1]} r="10" fill="#ffd23c" stroke="#e86a1e" strokeWidth="2.4" />
+              <circle cx={sp[0]} cy={sp[1]} r="8" fill="#ffd23c" stroke="#e86a1e" strokeWidth="2.4" />
               {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
-                <path key={a} d={`M${sp[0] + Math.cos(a * Math.PI / 180) * 13} ${sp[1] + Math.sin(a * Math.PI / 180) * 13} L${sp[0] + Math.cos(a * Math.PI / 180) * 19} ${sp[1] + Math.sin(a * Math.PI / 180) * 19}`} stroke="#ff9a3c" strokeWidth="3.4" strokeLinecap="round" />
+                <path key={a} d={`M${sp[0] + Math.cos(a * Math.PI / 180) * 11} ${sp[1] + Math.sin(a * Math.PI / 180) * 11} L${sp[0] + Math.cos(a * Math.PI / 180) * 16} ${sp[1] + Math.sin(a * Math.PI / 180) * 16}`} stroke="#ff9a3c" strokeWidth="3.4" strokeLinecap="round" />
               ))}
             </g> ); })()}
         </g>
@@ -708,9 +738,9 @@ function GuardianAvatarInner({
       <ellipse cx={gemC[0]} cy={gemC[1]} rx="13" ry="15" fill={`url(#${id('gemGrad')})`} stroke={shade(gem, -85)} strokeWidth="2.6" />
       <path d={`M${gemC[0] - 13} ${gemC[1]} L${gemC[0] + 13} ${gemC[1]} M${gemC[0]} ${gemC[1] - 15} L${gemC[0]} ${gemC[1] + 15}`} stroke={shade(gem, -70)} strokeWidth="1.8" opacity="0.65" />
       <ellipse cx={gemC[0] - 4.5} cy={gemC[1] - 6} rx="4.4" ry="6" fill="#fff" opacity="0.9" />
-      <polygon points={star(gemC, 7.5)} fill="#fff" opacity="0.92" />
+      <polygon points={star(gemC, 4.8)} fill="#fff" opacity="0.92" />
       {bcGem?.kind === 'sparkle' && ([[-30, -22], [30, -26], [-34, 16], [34, 12], [0, -38]] as const).map(([dx, dy], i) => (
-        <polygon key={i} points={star([gemC[0] + dx, gemC[1] + dy], i === 4 ? 12 : 9.5, 3.4)} fill={bcGem.color} stroke="#c9932b" strokeWidth="1.2" opacity="0.96" />
+        <polygon key={i} points={star([gemC[0] + dx, gemC[1] + dy], i === 4 ? 15 : 12, 4.2)} fill={bcGem.color} stroke="#c9932b" strokeWidth="1.6" opacity="0.96" />
       ))}
       {bcGem?.kind === 'pulse' && [26, 36, 46].map((r, i) => (
         <ellipse key={r} cx={gemC[0]} cy={gemC[1]} rx={r} ry={r * 1.08} fill="none" stroke={bcGem.color} strokeWidth={4.4 - i} opacity={0.9 - i * 0.22} />
@@ -795,6 +825,12 @@ function GuardianAvatarInner({
           const bp: Pt = [elb[0] + (hand[0] - elb[0]) * f, elb[1] + (hand[1] - elb[1]) * f];
           return <path key={f} d={`M${bp[0] - dv2[1] * 14} ${bp[1] + dv2[0] * 14} L${bp[0] + dv2[1] * 14} ${bp[1] - dv2[0] * 14}`} stroke={accentOf('hands') ?? trim[0]} strokeWidth="7" strokeLinecap="round" />;
         })}
+        {/gauntlet/.test(nameOf('hands')) && (() => { const wp: Pt = [elb[0] + (hand[0] - elb[0]) * 0.8, elb[1] + (hand[1] - elb[1]) * 0.8]; return (
+          <path d={`M${wp[0] - dv2[1] * 17} ${wp[1] + dv2[0] * 17} L${wp[0] + dv2[1] * 17} ${wp[1] - dv2[0] * 17}`} stroke={accentOf('hands') ?? trim[0]} strokeWidth="11" strokeLinecap="round" />
+        ); })()}
+        {/glove/.test(nameOf('hands')) && (() => { const wp: Pt = [elb[0] + (hand[0] - elb[0]) * 0.8, elb[1] + (hand[1] - elb[1]) * 0.8]; return (
+          <path d={`M${wp[0] - dv2[1] * 13} ${wp[1] + dv2[0] * 13} L${wp[0] + dv2[1] * 13} ${wp[1] - dv2[0] * 13}`} fill="none" stroke="#fff3c4" strokeWidth="3" strokeDasharray="5 4" strokeLinecap="round" />
+        ); })()}
         {/many wins/.test(nameOf('hands')) && <polygon points={star(mid, 10, 4)} fill="#ffffff" stroke={handsTier ?? trim[0]} strokeWidth="1.6" opacity="0.98" />}
         {/storm/.test(nameOf('hands')) && <polygon points={P([[mid[0] + 5, mid[1] - 14], [mid[0] - 7, mid[1] + 2], [mid[0] - 1, mid[1] + 2], [mid[0] - 4, mid[1] + 15], [mid[0] + 9, mid[1] - 3], [mid[0] + 2, mid[1] - 3]])} fill="#ffffff" stroke="#c9932b" strokeWidth="1.6" strokeLinejoin="round" />}
         <ellipse cx={hand[0]} cy={hand[1]} rx="12.5" ry="13.5" fill={gripFill} stroke={SKIN_SH} strokeWidth="1.8" />
@@ -978,24 +1014,27 @@ function GuardianAvatarInner({
       );
     }
     if (kind === 'bow') {
-      const top: Pt = [hand[0] - 28, hand[1] - 104]; const bot: Pt = [hand[0] - 28, hand[1] + 104]; // limb midpoint = hand (grip), string 28 left
+      // Bow length by name (the three bows were near-duplicates):
+      // longbow longest, Windrunner shortest, class bow between.
+      const bowLen = /longbow/.test(wname) ? 120 : /windrunner/.test(wname) ? 90 : 104;
+      const top: Pt = [hand[0] - 40, hand[1] - bowLen]; const bot: Pt = [hand[0] - 40, hand[1] + bowLen]; // wide arc: tips 40 left of the grip, limb bulges right of the fist so it reads as a bow, not a hair strand
       const grip: Pt = hand;
       const drawn = act === 'bow-draw';
       // Idle string runs straight tip-to-tip; drawn string pulls back
       // to the left (draw) hand at the cheek, arrow through the grip.
-      const nock: Pt = drawn ? [armL.hand[0] + 8, armL.hand[1] - 4] : [hand[0] - 28, hand[1]];
+      const nock: Pt = drawn ? [armL.hand[0] + 8, armL.hand[1] - 4] : [hand[0] - 40, hand[1]];
       return (
         <g className={drawn ? 'puppet-bowdraw' : undefined}
            style={drawn ? { transformBox: 'view-box', transformOrigin: `${hand[0]}px ${hand[1]}px` } : undefined}>
-          <path d={`M${P([top])} C${hand[0] + 9} ${hand[1] - 60} ${hand[0] + 9} ${hand[1] + 60} ${P([bot])}`} fill="none" stroke="#4a2f18" strokeWidth="11" strokeLinecap="round" />
-          <path d={`M${P([top])} C${hand[0] + 9} ${hand[1] - 60} ${hand[0] + 9} ${hand[1] + 60} ${P([bot])}`} fill="none" stroke="#a9743f" strokeWidth="5" strokeLinecap="round" />
-          <path d={`M${P([top])} L${P([nock])} L${P([bot])}`} fill="none" stroke="#fff" strokeWidth="2.6" opacity="0.9" />
+          <path d={`M${P([top])} C${hand[0] + 18} ${hand[1] - 60} ${hand[0] + 18} ${hand[1] + 60} ${P([bot])}`} fill="none" stroke="#4a2f18" strokeWidth="13" strokeLinecap="round" />
+          <path d={`M${P([top])} C${hand[0] + 18} ${hand[1] - 60} ${hand[0] + 18} ${hand[1] + 60} ${P([bot])}`} fill="none" stroke="#c98a4b" strokeWidth="6.5" strokeLinecap="round" />
+          <path d={`M${P([top])} L${P([nock])} L${P([bot])}`} fill="none" stroke="#fff" strokeWidth="3.2" opacity="0.95" />
           {equippedWeapon && (
             <g>
               <circle cx={top[0]} cy={top[1]} r="8" fill={wAccent} stroke="#4a2f18" strokeWidth="2" />
               <circle cx={bot[0]} cy={bot[1]} r="8" fill={wAccent} stroke="#4a2f18" strokeWidth="2" />
               {/* grip wrap ON the limb, under the fist (was floating right of it) */}
-              <path d={`M${hand[0] - 7} ${hand[1] - 17} Q${hand[0] + 3} ${hand[1]} ${hand[0] - 7} ${hand[1] + 17}`} fill="none" stroke={wAccent} strokeWidth="10" strokeLinecap="round" />
+              <path d={`M${hand[0] - 4} ${hand[1] - 17} Q${hand[0] + 8} ${hand[1]} ${hand[0] - 4} ${hand[1] + 17}`} fill="none" stroke={wAccent} strokeWidth="10" strokeLinecap="round" />
               {/storm/.test(wname) && <polygon points={P([[top[0] + 14, top[1] + 6], [top[0] + 2, top[1] + 30], [top[0] + 10, top[1] + 30], [top[0] + 4, top[1] + 48], [top[0] + 22, top[1] + 24], [top[0] + 14, top[1] + 24]])} fill="#f2d878" stroke="#c9932b" strokeWidth="1.8" strokeLinejoin="round" />}
               {/wind/.test(wname) && <ellipse cx={top[0] + 16} cy={top[1] + 26} rx="7" ry="18" fill="#a8e0d8" stroke="#5fb894" strokeWidth="2" transform={`rotate(24 ${top[0] + 16} ${top[1] + 26})`} />}
               {/steady/.test(wname) && <polygon points={star([top[0] + 14, top[1] + 24], 10, 4)} fill="#3f8a52" stroke="#1d4a2c" strokeWidth="1.8" />}
@@ -1027,8 +1066,8 @@ function GuardianAvatarInner({
             fill="none" stroke="#7a4a21" strokeWidth="9" strokeLinecap="round" />
           {equippedWeapon && (
             <g>
-              <ellipse cx={hand[0] + 9} cy={hand[1] - 72} rx="10.5" ry="6" fill="none" stroke={wAccent} strokeWidth="5" transform={`rotate(-18 ${hand[0] + 9} ${hand[1] - 72})`} />
-              <ellipse cx={hand[0] + 11} cy={hand[1] + 68} rx="10.5" ry="6" fill="none" stroke={wAccent} strokeWidth="5" transform={`rotate(14 ${hand[0] + 11} ${hand[1] + 68})`} />
+              <ellipse cx={hand[0] + 13} cy={hand[1] - 72} rx="9" ry="5.5" fill="none" stroke={wAccent} strokeWidth="5" transform={`rotate(-18 ${hand[0] + 13} ${hand[1] - 72})`} />
+              <ellipse cx={hand[0] + 12} cy={hand[1] + 68} rx="9" ry="5.5" fill="none" stroke={wAccent} strokeWidth="5" transform={`rotate(14 ${hand[0] + 12} ${hand[1] + 68})`} />
               <circle cx={top[0]} cy={top[1] - 16} r="26" fill="none" stroke={tier} strokeWidth="4.5" opacity="0.95" />
               {/deep rest/.test(wname) && <path d={`M${top[0] + 34} ${top[1] - 44} A17 17 0 1 0 ${top[0] + 34} ${top[1] - 10} A13 13 0 1 1 ${top[0] + 34} ${top[1] - 44} Z`} fill="#f2d878" stroke="#c9932b" strokeWidth="1.8" />}
               {/starfall/.test(wname) && [[-36, -40], [38, -52], [44, -6]].map(([dx, dy], i) => (
@@ -1150,18 +1189,23 @@ function GuardianAvatarInner({
       <path d={`M${P([HP(s * 37, 8)])} Q${P([HP(s * 40, endY / 2)])} ${P([HP(s * 36, endY - 10)])}`} fill="none" stroke={HAIR_HI} strokeWidth="2.6" opacity="0.65" strokeLinecap="round" />
     </g>
   );
+  // Bun = big low knot, Topknot = small high knot, ManBun = mid knot
+  // (audit3: all three were the same ball, 0.03-0.10% apart).
+  const knot = hair === 'Bun' ? { r: 19, y: -47, sr: 17, sy: 12 }
+    : hair === 'ManBun' ? { r: 16, y: -52, sr: 15, sy: 8 }
+    : { r: 13.5, y: -57, sr: 12.5, sy: 2 };
   const knotArt = (gemBand: boolean) => isSpellweaver ? (
     // Side bun below the hat brim: the top knot poked through the cone.
     <g>
-      <circle cx={HP(-42, 8)[0]} cy={HP(-42, 8)[1]} r="15" fill={`url(#${id('hairGrad')})`} stroke={HAIR_DARK} strokeWidth="2" />
-      <path d={`M${P([HP(-52, 2)])} Q${P([HP(-42, -4)])} ${P([HP(-32, 2)])}`} fill="none" stroke={HAIR_HI} strokeWidth="3" opacity="0.8" strokeLinecap="round" />
-      {gemBand && <path d={`M${P([HP(-54, 14)])} Q${P([HP(-42, 20)])} ${P([HP(-30, 14)])}`} fill="none" stroke={gem} strokeWidth="5" strokeLinecap="round" />}
+      <circle cx={HP(-42, knot.sy)[0]} cy={HP(-42, knot.sy)[1]} r={knot.sr} fill={`url(#${id('hairGrad')})`} stroke={HAIR_DARK} strokeWidth="2" />
+      <path d={`M${P([HP(-42 - knot.sr * 0.66, knot.sy - 6)])} Q${P([HP(-42, knot.sy - 12)])} ${P([HP(-42 + knot.sr * 0.66, knot.sy - 6)])}`} fill="none" stroke={HAIR_HI} strokeWidth="3" opacity="0.8" strokeLinecap="round" />
+      {gemBand && <path d={`M${P([HP(-42 - knot.sr * 0.8, knot.sy + 6)])} Q${P([HP(-42, knot.sy + 12)])} ${P([HP(-42 + knot.sr * 0.8, knot.sy + 6)])}`} fill="none" stroke={gem} strokeWidth="5" strokeLinecap="round" />}
     </g>
   ) : (
     <g>
-      <circle cx={HP(0, -52)[0]} cy={HP(0, -52)[1]} r="17" fill={`url(#${id('hairGrad')})`} stroke={HAIR_DARK} strokeWidth="2" />
-      <path d={`M${P([HP(-12, -58)])} Q${P([HP(0, -64)])} ${P([HP(12, -58)])}`} fill="none" stroke={HAIR_HI} strokeWidth="3" opacity="0.8" strokeLinecap="round" />
-      {gemBand && <path d={`M${P([HP(-15, -44)])} Q${P([HP(0, -39)])} ${P([HP(15, -44)])}`} fill="none" stroke={gem} strokeWidth="5" strokeLinecap="round" />}
+      <circle cx={HP(0, knot.y)[0]} cy={HP(0, knot.y)[1]} r={knot.r} fill={`url(#${id('hairGrad')})`} stroke={HAIR_DARK} strokeWidth="2" />
+      <path d={`M${P([HP(-knot.r * 0.7, knot.y - 6)])} Q${P([HP(0, knot.y - 12)])} ${P([HP(knot.r * 0.7, knot.y - 6)])}`} fill="none" stroke={HAIR_HI} strokeWidth="3" opacity="0.8" strokeLinecap="round" />
+      {gemBand && <path d={`M${P([HP(-knot.r * 0.88, knot.y + 8)])} Q${P([HP(0, knot.y + 13)])} ${P([HP(knot.r * 0.88, knot.y + 8)])}`} fill="none" stroke={gem} strokeWidth="5" strokeLinecap="round" />}
     </g>
   );
   // Hair extras (knot, ponytail, braid, bob locks, curly puffs) are
@@ -1174,6 +1218,13 @@ function GuardianAvatarInner({
         <g>{knotArt(hair !== 'Bun')}{sideLockArt(-1, 62, 9)}{sideLockArt(1, 62, 9)}</g>
       )}
       {hair === 'ShortBob' && <g>{sideLockArt(-1, 56, 12)}{sideLockArt(1, 56, 12)}</g>}
+      {/* Sideburns: Short/ShortBeard vs Buzz/Bald were 0.01% apart
+          under the Spellweaver hat (and near-identical under the
+          Ranger hood) because the hair top is hidden. */}
+      {(hair === 'Short' || hair === 'ShortBeard') && [-1, 1].map((s) => (
+        <path key={s} d={`M${P([HP(s * 29, -8)])} L${P([HP(s * 34, -6)])} L${P([HP(s * 33, 16)])} Q${P([HP(s * 30, 20)])} ${P([HP(s * 29, 14)])} Z`}
+          fill={`url(#${id('hairGrad')})`} stroke={HAIR_DARK} strokeWidth="1.6" />
+      ))}
       {hair === 'Ponytail' && (
         <g>
           {strand(HP(30, -26), 118, 1, 26, 9, 1.4, 4, 13, `url(#${id('hairGrad')})`, 'pony')}
@@ -1279,7 +1330,7 @@ function GuardianAvatarInner({
             fill={htier} stroke={armorLo} strokeWidth="2" />
         )}
         <path d={`M${P([HP(-36, 6)])} C${P([HP(-38, -30)])} ${P([HP(-20, -50)])} ${P([HP(0, -52)])} C${P([HP(20, -50)])} ${P([HP(38, -30)])} ${P([HP(36, 6)])} L${P([HP(30, 6)])} C${P([HP(28, -22)])} ${P([HP(16, -36)])} ${P([HP(0, -37)])} C${P([HP(-16, -36)])} ${P([HP(-28, -22)])} ${P([HP(-30, 6)])} Z`}
-          fill={n.includes('mountain king') ? '#9aa5b1' : n.includes('dragon') ? '#8a5a4a' : n.includes('first light') ? '#f2e2b0' : `url(#${id('steelGrad')})`} stroke="#42566e" strokeWidth="2.4" />
+          fill={n.includes('mountain king') ? '#9aa5b1' : n.includes('dragon') ? '#8a5a4a' : n.includes('first light') ? '#f2e2b0' : n.includes('summit') ? '#eef4fa' : n.includes('peak') ? '#8fb0cc' : n.includes('tide') ? '#7fc4d8' : n.includes('ember') ? '#d8a878' : n.includes('storm') ? '#c9bd96' : n.includes('wanderer') ? '#a8b09a' : `url(#${id('steelGrad')})`} stroke="#42566e" strokeWidth="2.4" />
         <path d={`M${P([HP(-36, -8)])} Q${P([HP(0, -18)])} ${P([HP(36, -8)])}`} fill="none" stroke={htier} strokeWidth="6" strokeLinecap="round" />
         {n.includes('mountain king') && [-22, 0, 22].map((x) => (
           <polygon key={x} points={P([HP(x - 7, -14), HP(x, -30), HP(x + 7, -14)])} fill="#f6d67c" stroke="#8a5c00" strokeWidth="1.6" strokeLinejoin="round" />
@@ -1343,12 +1394,6 @@ function GuardianAvatarInner({
       {[-1, 1].map((s) => (
         <ellipse key={s} cx={HP(s * 20, 18)[0]} cy={HP(s * 20, 18)[1]} rx="8.5" ry="5" fill="#f0a184" opacity={faceId === 'thumbs-up' ? 0.6 : 0.33} filter={`url(#${id('soft')})`} />
       ))}
-      {(act === 'sad' || faceId === 'struggling') && (
-        <path d={`M${P([HP(24, 10)])} Q${P([HP(29, 19)])} ${P([HP(24, 23)])} Q${P([HP(19, 19)])} ${P([HP(24, 10)])} Z`} fill="#57b7e8" stroke="#2a7ab0" strokeWidth="1.4" />
-      )}
-      {faceId === 'tired' && act !== 'sleep' && (
-        <path d={`M${P([HP(30, -22)])} L${P([HP(42, -22)])} L${P([HP(30, -10)])} L${P([HP(42, -10)])}`} fill="none" stroke="#bfe3ff" strokeWidth="4" strokeLinejoin="round" />
-      )}
       {hasBeard && (
         <path d={`M${P([HP(-29, 8)])} C${P([HP(-30, 34)])} ${P([HP(-16, 48)])} ${P([HP(0, 50)])} C${P([HP(16, 48)])} ${P([HP(30, 34)])} ${P([HP(29, 8)])} C${P([HP(22, 26)])} ${P([HP(12, 34)])} ${P([HP(0, 35)])} C${P([HP(-12, 34)])} ${P([HP(-22, 26)])} ${P([HP(-29, 8)])} Z`}
           fill={BEARD} stroke={HAIR_DARK} strokeWidth="1.8" />
@@ -1358,6 +1403,21 @@ function GuardianAvatarInner({
       {(isRanger || isSpellweaver) && hairExtras}
       {helmArt}
       {crownArt}
+      {/* Mood marks over hair/headwear (audit3: the tired Z was drawn
+          under the Ranger hood / Spellweaver hat and vanished).
+          Celebrate sparkles separate it from Proud at 96px. */}
+      {(act === 'sad' || faceId === 'struggling') && (
+        <path d={`M${P([HP(24, 10)])} Q${P([HP(29, 19)])} ${P([HP(24, 23)])} Q${P([HP(19, 19)])} ${P([HP(24, 10)])} Z`} fill="#57b7e8" stroke="#2a7ab0" strokeWidth="1.4" />
+      )}
+      {faceId === 'tired' && act !== 'sleep' && (
+        <path d={`M${P([HP(36, -26)])} L${P([HP(50, -26)])} L${P([HP(36, -12)])} L${P([HP(50, -12)])}`} fill="none" stroke="#bfe3ff" strokeWidth="4.5" strokeLinejoin="round" />
+      )}
+      {faceId === 'celebrate' && act !== 'sleep' && (
+        <g fill="#f6d67c" stroke="#c9932b" strokeWidth="1.2">
+          <polygon points={star(HP(-42, -26), 8.5, 3.4)} />
+          <polygon points={star(HP(44, -36), 9.5, 3.8)} />
+        </g>
+      )}
       {/* brows: each mood distinct (Determined angled in, Strong one
           raised, Proud/Celebrate raised arcs, Tired droopy,
           Struggling/Sad worried up-in, Hurt squeezed down) */}
@@ -1429,17 +1489,17 @@ function GuardianAvatarInner({
         );
       })()}
       {/* circlet, gen3 verbatim (Guardian; equipped circlet any class) */}
-      {!showCrown && (circletEquipped || (!helmEquipped && !crownPiece && g.classId === 'Guardian')) && (
+      {!showCrown && (circletEquipped || (!helmEquipped && !crownPiece && classId === 'Guardian')) && (
         <g transform={helmEquipped ? 'translate(0 -10)' : undefined}>
-          <path d={`M${P([HP(-27, -19)])} Q${P([HP(0, -27)])} ${P([HP(27, -19)])}`} fill="none" stroke={circletEquipped && crownPiece ? tierColor(crownPiece.tier) : trim[1]} strokeWidth={circletEquipped ? 8 : 5} opacity={circletEquipped ? 0.95 : 0.92} strokeLinecap="round" />
+          <path d={`M${P([HP(-27, -19)])} Q${P([HP(0, -27)])} ${P([HP(27, -19)])}`} fill="none" stroke={circletEquipped && crownPiece ? tierColor(crownPiece.tier) : trim[1]} strokeWidth={circletEquipped ? 10 : 5} opacity={circletEquipped ? 0.95 : 0.92} strokeLinecap="round" />
           <path d={`M${P([HP(-27, -19)])} Q${P([HP(0, -27)])} ${P([HP(27, -19)])}`} fill="none" stroke={trim[0]} strokeWidth="3" opacity="0.96" strokeLinecap="round" />
           {circletEquipped && [-19, 19].map((x) => (
-            <circle key={x} cx={HP(x, -21.5)[0]} cy={HP(x, -21.5)[1]} r="4.4" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="1.4" />
+            <circle key={x} cx={HP(x, -21.5)[0]} cy={HP(x, -21.5)[1]} r="5.6" fill={`url(#${id('gemGrad')})`} stroke="#fff" strokeWidth="1.4" />
           ))}
           <ellipse cx={HP(0, -23.5)[0]} cy={HP(0, -23.5)[1]} rx={circletEquipped ? 8.5 : 6.5} ry={circletEquipped ? 10.5 : 8} fill="#0d1830" opacity="0.85" />
           <ellipse cx={HP(0, -23.5)[0]} cy={HP(0, -23.5)[1]} rx={circletEquipped ? 7 : 5} ry={circletEquipped ? 9 : 6.5} fill={`url(#${id('gemGrad')})`} stroke={shade(gem, -85)} strokeWidth="1.8" />
           <ellipse cx={HP(0, -23.5)[0] - 1.6} cy={HP(0, -23.5)[1] - 2.2} rx="1.6" ry="2.2" fill="#fff" opacity="0.9" />
-          {circletEquipped && <polygon points={star(HP(0, -9), 6.5, 2.6)} fill={crownPiece ? tierColor(crownPiece.tier) : trim[0]} stroke="#fff" strokeWidth="1" />}
+          {circletEquipped && <polygon points={star(HP(0, -8), 8.5, 3.4)} fill={crownPiece ? tierColor(crownPiece.tier) : trim[0]} stroke="#fff" strokeWidth="1" />}
         </g>
       )}
     </g>
@@ -1499,12 +1559,21 @@ function GuardianAvatarInner({
             <path d={`M${x} 190 C${x - 24} 150 ${x - 8} 118 ${x} 88 C${x + 12} 122 ${x + 26} 150 ${x} 190 Z`} fill="#ff8a3c" stroke="#c6530f" strokeWidth="2" />
             <path d={`M${x} 182 C${x - 11} 156 ${x - 3} 138 ${x} 120 C${x + 8} 140 ${x + 12} 158 ${x} 182 Z`} fill="#ffd23c" />
           </g>))}</g>);
-      case 'shield-slam': return (
+      case 'shield-slam': {
+        // Burst around the shield (same centre math as shieldArt):
+        // the old burst sat at the feet while the shield slams at
+        // shoulder height, so the impact read detached (audit3 C).
+        const mid: Pt = [(armL.elb[0] + armL.hand[0]) / 2, (armL.elb[1] + armL.hand[1]) / 2];
+        const n1: Pt = [-armL.dv2[1], armL.dv2[0]];
+        const outward: Pt = n1[0] <= 0 ? n1 : [-n1[0], -n1[1]];
+        const sc: Pt = [mid[0] + outward[0] * 16, mid[1] + outward[1] * 16];
+        return (
         <g className="puppet-impact">{Array.from({ length: 9 }, (_, i) => {
-          const a = Math.PI * (0.08 + i * 0.105);
-          return <path key={i} d={`M${cx + Math.cos(a) * 95} ${455 - Math.sin(a) * 18} L${cx + Math.cos(a) * 165} ${455 - Math.sin(a) * 42}`}
+          const a = Math.PI * (0.53 + i * 0.1175);
+          return <path key={i} d={`M${sc[0] + Math.cos(a) * 64} ${sc[1] + Math.sin(a) * 64} L${sc[0] + Math.cos(a) * 94} ${sc[1] + Math.sin(a) * 94}`}
             stroke="#ffe9a8" strokeWidth="5" opacity="0.86" strokeLinecap="round" />;
         })}</g>);
+      }
       case 'cast': {
         // Orb sits IN the raised fist; with a staff it rings the
         // staff orb instead of floating detached beside it. Staff
@@ -1544,6 +1613,11 @@ function GuardianAvatarInner({
   const figClass = ['jump', 'spin', 'dance', 'kneel', 'bow', 'sad', 'sleep', 'hurt', 'levelup', 'celebrate', 'cheer', 'taunt', 'flex', 'determined'].includes(act)
     ? `puppet-figure puppet-fig-${act}` : 'puppet-figure';
   const upperClass = act === 'idle' ? 'puppet-upper puppet-idle' : `puppet-upper puppet-${act}`;
+  // Hand-tracked fx (cast orb ring, wave arcs, attack slash, point
+  // arrow, shield-slam burst) rides the upper group so it stays on
+  // the fist/weapon/shield at mid-animation; ambient fx renders
+  // outside the figure group below (audit3 slice C).
+  const fxInUpper = ['cast', 'wave', 'attack', 'point', 'shield-slam'].includes(act);
 
   const grad = (name: string, c: [string, string]) => (
     <linearGradient id={id(name)} x1="0" y1="0" x2="0" y2="1">
@@ -1583,10 +1657,47 @@ function GuardianAvatarInner({
               {q.spark && <polygon points={star([q.x, q.y], q.r * 3.4, q.r * 1.1)} fill="#fff3c4" opacity={q.a} />}
             </g>
           ))}
+          {/* Rarity aura: scaled by highest rarity worn. */}
+          {topRarity !== 'Common' && (
+            <g aria-hidden className={`rarity-aura rarity-${topRarity.toLowerCase()}`}>
+              <ellipse cx="230" cy="252" rx="196" ry="224" fill={topRarityColor}
+                opacity={topRarity === 'Rare' ? 0.1 : topRarity === 'Epic' ? 0.14 : 0.18} filter={`url(#${id('soft2')})`} />
+              <ellipse cx="230" cy="252" rx={topRarity === 'Rare' ? 176 : 192} ry={topRarity === 'Rare' ? 204 : 220}
+                fill="none" stroke={topRarityColor}
+                strokeWidth={topRarity === 'Rare' ? 7 : topRarity === 'Epic' ? 9 : topRarity === 'Mythical' ? 15 : 11}
+                strokeDasharray={topRarity === 'Mythical' ? '18 10' : undefined}
+                opacity={topRarity === 'Rare' ? 0.8 : 0.95} />
+              {(topRarity === 'Legendary' || topRarity === 'Mythical') && (
+                <ellipse cx="230" cy="252" rx="198" ry="226" fill="none"
+                  stroke={topRarity === 'Mythical' ? '#c9a227' : topRarityColor}
+                  strokeWidth="3" opacity="0.65" />
+              )}
+              {(topRarity === 'Epic' || topRarity === 'Legendary' || topRarity === 'Mythical') && (
+                <g fill={topRarityColor} className="rarity-particles">
+                  {([[64, 150], [396, 138], [52, 320], [408, 330], [110, 76], [352, 70]] as const).map(([x, y], i) => (
+                    <polygon key={i} points={star([x, y], topRarity === 'Mythical' ? 17 : 14, 5.5)} opacity="0.9" />
+                  ))}
+                  {topRarity === 'Mythical' && ([[230, 48], [84, 238], [376, 238]] as const).map(([x, y], i) => (
+                    <polygon key={`m${i}`} points={star([x, y], 15, 5.5)} fill="#c9a227" opacity="0.95" />
+                  ))}
+                </g>
+              )}
+              {(topRarity === 'Legendary' || topRarity === 'Mythical') && (
+                <g fill={topRarity === 'Mythical' ? '#c9a227' : topRarityColor}>
+                  {([[52, 66], [408, 66], [52, 448], [408, 448]] as const).map(([x, y], i) => (
+                    <polygon key={i} points={P([[x, y - 16], [x + 11, y], [x, y + 16], [x - 11, y]])} opacity="0.95" />
+                  ))}
+                </g>
+              )}
+            </g>
+          )}
+          {/* Ground shadow stays OUTSIDE the animated figure group:
+              inside it, jump lifted the shadow with the boots, spin
+              squashed it to a line and kneel/sad sank it (audit3 C). */}
+          <ellipse cx={cx} cy={ground + 8} rx="108" ry="16" fill="#000" opacity="0.27" filter={`url(#${id('soft2')})`} />
+          <ellipse cx={cx} cy={ground + 6} rx="86" ry="12" fill="#000" opacity="0.47" filter={`url(#${id('soft')})`} />
+          <ellipse cx={cx} cy={ground + 4} rx="52" ry="8" fill="#000" opacity="0.43" filter={`url(#${id('soft')})`} />
           <g className={figClass}>
-            <ellipse cx={cx} cy={ground + 8} rx="108" ry="16" fill="#000" opacity="0.27" filter={`url(#${id('soft2')})`} />
-            <ellipse cx={cx} cy={ground + 6} rx="86" ry="12" fill="#000" opacity="0.47" filter={`url(#${id('soft')})`} />
-            <ellipse cx={cx} cy={ground + 4} rx="52" ry="8" fill="#000" opacity="0.43" filter={`url(#${id('soft')})`} />
             {backItemArt}
             {capeArt}
             {hair === 'Long' && longHairBack([L(0, shoY + 2)[0], L(0, shoY + 2)[1] - 46 + bob * 0.5])}
@@ -1600,11 +1711,16 @@ function GuardianAvatarInner({
               {weaponKindEff !== 'bow' && <g transform={weaponTransform}>{weaponArt}</g>}
               {headArt}
               {weaponKindEff === 'bow' && <g transform={weaponTransform}>{weaponArt}</g>}
+              {fxInUpper && fxArt}
             </g>
-            {sparkleArt}
-            {fxArt}
+          </g>
+          {/* Ambient fx + badge trail OUTSIDE the figure group: inside
+              it, spin crushed confetti/gold-burst/spin-arcs to the
+              centre line and jump lifted its own ground streaks. */}
+          {sparkleArt}
+          {!fxInUpper && fxArt}
             {bcEmote?.kind === 'confetti' && ([[86, 120, 20], [140, 78, -30], [330, 84, 40], [382, 140, -18], [96, 300, 55], [370, 310, -45], [180, 56, 12], [286, 52, -24]] as const).map(([x, y, r], i) => (
-              <rect key={i} x={x - 9} y={y - 4} width="18" height="8" rx="2" fill={i % 3 === 0 ? bcEmote.color : i % 3 === 1 ? bcEmote.color2 : '#f6d67c'} opacity="0.95" transform={`rotate(${r} ${x} ${y})`} />
+              <rect key={i} x={x - 12} y={y - 5} width="24" height="10" rx="2" fill={i % 3 === 0 ? bcEmote.color : i % 3 === 1 ? bcEmote.color2 : '#f6d67c'} opacity="0.95" transform={`rotate(${r} ${x} ${y})`} />
             ))}
             {bcEmote?.kind === 'flame' && [76, 384].map((x) => (
               <g key={x}>
@@ -1616,7 +1732,6 @@ function GuardianAvatarInner({
               const a = (i / 12) * 2 * Math.PI;
               return <polygon key={i} points={star([cx + Math.cos(a) * 168, 238 + Math.sin(a) * 168], 15, 5.4)} fill={bcEmote.color} stroke={bcEmote.color2} strokeWidth="1.8" opacity="0.96" />;
             })}
-          </g>
           {bcFrame && (
             <g>
               <rect x="7" y="37" width="446" height="446" rx="38" fill="none" stroke={bcFrame.color2} strokeWidth="13" />

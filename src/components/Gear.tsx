@@ -15,8 +15,11 @@ import { BADGES } from '../lib/data';
 // later stretch by its absolute week, so scrub that here at render.
 function plainHow(how: string): string {
   return how
-    .replace(/\bWeek (1[3-9]|[2-9][0-9]) retest\b/g, 'later retest')
-    .replace(/\bWeek (1[3-9]|[2-9][0-9]) boss round\b/g, 'later boss round')
+    .replace(/\bWeek (1[3-9]|[2-9][0-9]) (retest|boss round)\b/g, (_m, w, kind) => {
+      const week = Number(w);
+      const stretch = week <= 24 ? 'second' : week <= 36 ? 'third' : week <= 48 ? 'fourth' : 'final';
+      return `${stretch} stretch ${kind}`;
+    })
     .replace(/\bcycles\b/gi, 'stretches')
     .replace(/\bcycle\b/gi, 'stretch');
 }

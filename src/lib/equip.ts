@@ -7,7 +7,7 @@
 // Only earned pieces can be equipped (enforced in Armor.tsx); the avatar
 // only needs the id, and falls back to the class weapon when none is set.
 import { ARMOR } from './data';
-import type { ArmorPiece, ArmorTier } from './types';
+import type { ArmorPiece, ArmorTier, Rarity } from './types';
 
 export type EquipSlot = 'weapon' | 'armor';
 export type WeaponKind =
@@ -65,9 +65,10 @@ export function armorKind(piece: ArmorPiece): ArmorKind {
 // Tier accent colour for equipped gear: the trim / pauldrons / glow on
 // the SVG guardian. Common is steel-grey, Rare blue, Legendary gold,
 // Mythical purple, the same colours as the tier pills in the vault.
-export function tierColor(tier: ArmorTier): string {
+export function tierColor(tier: ArmorTier | Rarity): string {
   if (tier === 'Mythical') return '#7b2fbe';
   if (tier === 'Legendary') return '#c9a227';
+  if (tier === 'Epic') return '#d35400';
   if (tier === 'Rare') return '#2f6fd0';
   return '#7d93a8';
 }

@@ -4,6 +4,7 @@ import Nutrition from './Nutrition';
 import Strength from './Strength';
 import Balance from './Balance';
 import GuardianAvatar from './GuardianAvatar';
+import AvatarBars from './AvatarBars';
 import { assessmentApproved, levelForXp, titleForLevel } from '../lib/store';
 import { autoMood } from '../lib/mood';
 import type { Ctx } from '../App';
@@ -36,6 +37,7 @@ export default function Health({ ctx, section, onSection }: { ctx: Ctx; section:
           collapsed, same small card as on Today. */}
       <div className="card gold-frame">
         <GuardianAvatar guardian={doc.guardian} backItemAllowed={assessmentApproved(doc)} level={level} size="large" face={autoMood(doc)?.face} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
+        <AvatarBars doc={doc} />
       </div>
       <p className="small muted">Strength, balance, cardio, sleep, and nutrition, in one place. Pick one below. XP means experience points, earned for showing up, and they raise your level.</p>
       <div className="row" role="group" aria-label="Daily habits">

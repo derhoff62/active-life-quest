@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Ctx } from '../App';
-import { CREATURES, STORY, SPELLS, CLASSES, BOSS_ROUNDS, JARGON_GLOSSES } from '../lib/data';
+import { CREATURES, STORY, CLASSES, BOSS_ROUNDS, JARGON_GLOSSES } from '../lib/data';
+import { spellDamageRange, equippedSpellsForDoc, weaponStatsForDoc, combatPreviewForDoc } from '../lib/store';
+import { retryLine, terrainFor } from '../lib/combatExperience';
+import { playCombatCue } from '../lib/combatFx';
+import { weaponStatsLine } from '../lib/combat';
+import { SpellIcon } from './SpellIcon';
 import { YEAR_CYCLES, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
-import { assessmentApproved, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, dailyAttacks, powerCharge, powerCharged, powerChargeUsedToday, damageRange, todayDayKey, DAILY_UNLOCK_LEVELS, lockedDailyThings, pendingRetests, bossUnlockedForDoc, canCastSpell, recordCast, castsLeftToday } from '../lib/store';
+import { assessmentApproved, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, dailyAttacks, powerCharge, powerCharged, powerChargeUsedToday, todayDayKey, DAILY_UNLOCK_LEVELS, lockedDailyThings, pendingRetests, bossUnlockedForDoc, canCastSpell, recordCast, castsLeftToday } from '../lib/store';
 import { readyBoss, retestDue } from '../lib/badges';
 import { autoMood } from '../lib/mood';
 import AttentionBadge from './AttentionBadge';
 import GuardianAvatar, { type PuppetAction } from './GuardianAvatar';
+import AvatarBars from './AvatarBars';
 import JourneyMap from './JourneyMap';
 import CompanionAvatar, { BossAvatar } from './CompanionAvatar';
 import BackToTop from './BackToTop';
@@ -39,6 +45,11 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
   const [bossHit, setBossHit] = useState('');
   const [castLock, setCastLock] = useState(false);
   const [castAction, setCastAction] = useState<PuppetAction | null>(null);
+  // Combat experience (Dec 20, 2026): Brace arms for the next cast
+  // (calm tap, no reflex timing), lastDamage drives the damage pop
+  // and boss shake, both cleared by the next cast.
+  const [braced, setBraced] = useState(false);
+  const [lastDamage, setLastDamage] = useState<{ dealt: number; crit: boolean; key: number } | null>(null);
   // Show more collapsing (Derek, Nov 25, 2026): long reference lists
   // start short, one tap expands them, one tap hides them again. The
   // current stretch, the selected boss, and the companions you have met
@@ -82,10 +93,11 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
   // existing retest-due computation. No new fields, no logic change.
   const mapAttention = readyBoss(doc) !== null || retestDue(doc) || pendingRetests(doc).length > 0;
   const combatAttention = readyBoss(doc) !== null || retestDue(doc);
-  const mySpells = SPELLS.filter((s) => {
-    if (s.id === 'second-wind') return level >= 9;
-    return s.classId === 'any' || s.classId === doc.guardian?.classId;
-  });
+  // Equipped loadout only (Dec 20, 2026): spells are unlocked by
+  // level, badge, boss wins, and phase, then equipped in Customize
+  // guardian. Combat casts what is equipped, nothing else.
+  const mySpells = doc.guardian ? equippedSpellsForDoc(doc) : [];
+  const weaponStats = weaponStatsForDoc(doc);
   const met = metCompanionIds(doc);
   // Boss health, stored on the profile so a beaten boss stays beaten.
   const bossHpMap = doc.bossHp || {};
@@ -97,6 +109,18 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
   const bossHp = hpOf(boss);
   const bossBeaten = bossHp <= 0;
   const bossUnlocked = bossUnlockedForDoc(doc, boss);
+  const preview = combatPreviewForDoc(doc, boss, { braced });
+  const terrain = terrainFor(boss.land);
+  // Suggested cast: best damage per mana among affordable equipped
+  // spells, so tapping the obvious button is never the wrong play.
+  // A charged Power Strike always wins the suggestion.
+  const suggestedSpellId = (() => {
+    const affordable = mySpells.filter((sp) => canCastSpell(doc, sp, boss, sp.id === 'second-wind' && powerCharged(doc) ? 0 : undefined).ok);
+    if (affordable.length === 0) return null;
+    const chargedStrike = affordable.find((sp) => sp.id === 'second-wind' && powerCharged(doc));
+    if (chargedStrike) return chargedStrike.id;
+    return [...affordable].sort((a, b) => (b.damage / b.cost) - (a.damage / a.cost) || b.damage - a.damage)[0].id;
+  })();
 
   // One boss row, used for the selected boss (always visible) and for
   // the rest of the rounds behind Show all boss rounds.
@@ -208,6 +232,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
           collapsed, same small card as on Today. */}
       <div className="card gold-frame">
         <GuardianAvatar guardian={doc.guardian} backItemAllowed={assessmentApproved(doc)} level={level} size="large" face={castAction ? undefined : autoMood(doc)?.face} action={castAction ?? (bossBeaten ? 'cheer' : bossUnlocked && castsLeftToday(doc) > 0 ? 'taunt' : bossUnlocked ? 'block' : undefined)} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
+        <AvatarBars doc={doc} />
       </div>
       {/* Collapse (Derek, Nov 28, 2026): "Your journey" (the map)
           starts closed like every other section, with a badge when
@@ -259,19 +284,26 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
           // still never block a workout, quest, check-in, or retest.
           // Power Strike is named in line 1 at every level because
           // the charge meter in line 2 already talks about it.
-          const spellList = SPELLS.filter((s) => s.id === 'second-wind' || mySpells.some((m) => m.id === s.id))
-            .map((s) => `${s.name} (${s.cost} mana, ${damageRange(s.damage)} damage${s.id === 'second-wind' && level < 9 ? ', unlocks at Level 9' : ''})`)
-            .join(', ');
+          const spellList = mySpells.length
+            ? mySpells.map((s) => `${s.name} (${s.cost} mana, ${spellDamageRange(doc, s)} damage)`).join(', ')
+            : 'no spells equipped yet';
           return (
             <>
-              <p>A boss round is a practice fight at the end of a land, plus a review retest when you get there. Win the round, do the retest, and the next land opens. Attack with your class spells: {spellList}. Mana: {doc.mana}/10, refills daily. Damage varies a little each time.</p>
+              <p>A boss round is a practice fight at the end of a land, plus a review retest when you get there. Win the round, do the retest, and the next land opens. Attack with your equipped spells: {spellList}. Weapon: {weaponStats.name} ({weaponStatsLine(weaponStats)}). Mana: {doc.mana}/10, refills daily. Damage varies a little each time, and Speed can land a crit for extra. Equip spells in Gear, under Customize guardian.</p>
               <p className="small muted">{JARGON_GLOSSES.mana} {JARGON_GLOSSES.hp}</p>
               <p className="small"><strong>Attacks left today: {castsLeftToday(doc)}.</strong> Each cast uses 1 attack. <strong>{chargeOpen ? `Power Strike charge: ${charge} of 5.` : `Power Strike charge unlocks at Level ${DAILY_UNLOCK_LEVELS.charge}.`}</strong> {earnedText} {chargeOpen ? (charged ? 'Power Strike is charged, free to use once.' : charge === 5 && powerChargeUsedToday(doc) >= 1 ? 'The free hit is used for today. The meter keeps filling.' : 'Each daily thing adds charge. At 5, Power Strike costs no mana.') : 'Daily things still earn attacks and mana. They just do not fill a charge meter yet.'}{locked.length > 0 ? ` ${locked.map((t) => `${t.label} unlocks at Level ${t.level}`).join('. ')}.` : ''} Spells never block a workout, quest, check-in, or retest.</p>
             </>
           );
         })()}
         <p><strong>What to do here:</strong> {bossBeaten ? 'This boss is beaten. Pick another boss below, or keep training for the next land.' : !bossUnlocked ? 'This boss round is locked. Keep training and it will open. Nothing here blocks your workouts.' : castsLeftToday(doc) <= 0 ? 'You have used today\'s attacks. Log a check-in, sleep, cardio, or a workout tomorrow to earn more. Your workouts still count today.' : 'Tap one spell button below to attack. Each tap uses 1 attack for today, so tap once and read the result.'}</p>
-        {bossRow(boss)}
+        <div key={lastDamage ? lastDamage.key : 'boss'} className={lastDamage && !doc.reducedMotion ? 'combat-boss-shake' : undefined} style={{ position: 'relative' }}>
+          {bossRow(boss)}
+          {lastDamage && (
+            <span className="combat-damage-pop" aria-hidden>
+              -{lastDamage.dealt}{lastDamage.crit ? ' CRIT' : ''}
+            </span>
+          )}
+        </div>
         <p className="small"><strong>{bossBeaten || !bossUnlocked ? 'Viewing:' : 'Attacking:'}</strong> {bossBeaten || bossUnlocked ? boss.name : '???'}. {bossBeaten ? 'Already beaten.' : bossUnlocked ? `${bossHp} of ${boss.maxHp} HP left.` : '??? HP · Locked. Keep training and this round will open.'} Attacks left today: {castsLeftToday(doc)}.</p>
         {(bossBeaten || !bossUnlocked) && firstOpen.id !== boss.id && bossUnlockedForDoc(doc, firstOpen) && hpOf(firstOpen) > 0 && (
           <p>
@@ -285,6 +317,47 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
             <p>No spells yet, because no guardian class is picked. Pick your guardian and your class spells show here.</p>
             <button className="primary" onClick={() => go('gear')}>Pick my guardian in Gear</button>
           </div>
+        )}
+        {bossUnlocked && !bossBeaten && (
+          <div className="card" style={{ margin: '12px 0', padding: 14 }} aria-live="polite">
+            <p style={{ margin: '0 0 6px' }}>
+              <strong>{preview.telegraph.icon} {preview.telegraph.title}.</strong> {preview.telegraph.line}
+            </p>
+            <p className="small" style={{ margin: '0 0 8px' }}>
+              Combo: {preview.combo} cast day{preview.combo === 1 ? '' : 's'} in a row
+              {preview.comboBonus > 0 ? ` (+${preview.comboBonus} damage on your first cast today)` : ' (bonus starts at 3 days)'}.
+              {preview.companionName ? ` ${preview.companionName} assists your first cast today (+${preview.companionDamage}).` : ''}
+              {preview.terrainLine ? ` ${preview.terrainLine} (+${preview.terrainDamage} on your first cast today).` : terrain ? ` ${boss.land} wakes up with ${terrain.dailyLabel} today (+${terrain.damage} on your first cast).` : ''}
+              {' '}Bonuses are capped, so showing up daily beats tapping more.
+            </p>
+            <div className="row">
+              <button
+                aria-pressed={braced}
+                onClick={() => { setBraced((v) => !v); if (!braced) setCastAction('block'); }}
+                style={braced ? { background: '#124571', color: '#fff' } : {}}
+              >
+                {braced ? 'Braced: shield up for your next cast' : 'Brace: raise your shield for the next cast'}
+              </button>
+              <button
+                aria-pressed={Boolean(doc.combatSound)}
+                onClick={() => update((d) => { d.combatSound = !d.combatSound; })}
+              >
+                Combat sound: {doc.combatSound ? 'on' : 'off'}
+              </button>
+              <button
+                aria-pressed={Boolean(doc.combatHaptics)}
+                onClick={() => update((d) => { d.combatHaptics = !d.combatHaptics; })}
+              >
+                Vibration: {doc.combatHaptics ? 'on' : 'off'}
+              </button>
+            </div>
+            <p className="small muted" style={{ margin: '8px 0 0' }}>
+              Brace is a calm tap, never a reflex test. Sound and vibration are off until you turn them on, and vibration does nothing on iPhone Safari.
+            </p>
+          </div>
+        )}
+        {bossUnlocked && !bossBeaten && castsLeftToday(doc) <= 0 && (
+          <p className="small">{retryLine(boss.name, bossHp, boss.maxHp)}</p>
         )}
         <div className="row">
           {mySpells.map((s) => {
@@ -313,7 +386,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
                     let result: ReturnType<typeof recordCast> = null;
                     let larkBonus = false;
                     update((d) => {
-                      result = recordCast(d, s, boss, { costOverride });
+                      result = recordCast(d, s, boss, { costOverride, braced });
                       if (!result) return;
                       if (isChargedStrike) {
                         const today = todayDayKey();
@@ -331,17 +404,40 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
                     const xpText = cast.xp > 0
                       ? (met.has('ember') ? ` Ember cheers you on (+${cast.xp} XP).` : ` +${cast.xp} XP for your first cast today.`)
                       : '';
+                    const critText = cast.crit ? ` Critical hit. ${cast.weaponName} Speed landed it extra hard.` : '';
+                    const manaText = cast.manaRefunded > 0 ? ` ${cast.manaRefunded} mana came back.` : '';
+                    const bonusText = cast.bonusLines.length > 0 ? ` Bonuses: ${cast.bonusLines.join(', ')}.` : '';
+                    const blockText = cast.blockedHeavy ? ' You braced and blocked the heavy hit.' : cast.comboReset ? ' The heavy hit restarted your combo counter. Nothing else was lost, and your health bar is untouched.' : '';
+                    const victoryText = cast.beaten ? ` Victory reward: +${cast.victoryXp} XP and +${cast.victoryMana} mana for the road ahead.` : '';
+                    const retryText = !cast.beaten && cast.castsLeft <= 0 ? ` ${retryLine(boss.name, cast.newHp, boss.maxHp)}` : '';
+                    setBraced(false);
+                    setLastDamage({ dealt: cast.dealt, crit: cast.crit, key: Date.now() });
+                    playCombatCue(cast.beaten ? 'victory' : cast.blockedHeavy ? 'block' : cast.crit ? 'crit' : 'cast', Boolean(doc.combatSound), Boolean(doc.combatHaptics));
                     setBossHit(
                       cast.beaten
-                        ? `${boss.name} beaten. You move on to the next land.${larkBonus ? ' Lark sings (+5 XP).' : ''}${xpText} Attacks left today: ${cast.castsLeft}.`
-                        : `${s.name} dealt ${cast.dealt} damage. Boss took ${cast.dealt} damage, ${cast.newHp} of ${boss.maxHp} HP left.${isChargedStrike ? ' Power Strike was charged, so it cost no mana.' : ''}${xpText} Attacks left today: ${cast.castsLeft}.`,
+                        ? `${boss.name} beaten. You move on to the next land.${critText}${bonusText}${blockText}${victoryText}${manaText}${larkBonus ? ' Lark sings (+5 XP).' : ''}${xpText} Attacks left today: ${cast.castsLeft}.`
+                        : `${s.name} dealt ${cast.dealt} damage.${critText}${bonusText}${blockText} Boss took ${cast.dealt} damage, ${cast.newHp} of ${boss.maxHp} HP left.${isChargedStrike ? ' Power Strike was charged, so it cost no mana.' : ''}${manaText}${xpText} Attacks left today: ${cast.castsLeft}.${retryText}`,
                     );
-                    setCastAction(cast.beaten ? 'cheer' : doc.guardian?.classId === 'Ranger' ? 'bow-draw' : doc.guardian?.classId === 'Spellweaver' ? 'cast' : 'shield-slam');
-                    window.setTimeout(() => setCastAction(null), 3200);
-                    toast(cast.beaten ? `${boss.name} beaten.` : `${s.name} cast.`);
+                    const castAct: PuppetAction = cast.beaten ? 'cheer'
+                      : s.rarity === 'Legendary' || s.rarity === 'Mythical' ? 'levelup'
+                      : doc.guardian?.classId === 'Ranger' ? 'bow-draw' : doc.guardian?.classId === 'Spellweaver' ? 'cast' : 'shield-slam';
+                    if (cast.blockedHeavy && !cast.beaten) {
+                      setCastAction('block');
+                      window.setTimeout(() => setCastAction(castAct), 900);
+                    } else {
+                      setCastAction(castAct);
+                    }
+                    // 2 whole animation loops each (cheer 0.9s, bow-draw
+                    // 1.8s, cast 1.7s, shield-slam 1.5s): a single 3200ms
+                    // timeout cut every one mid-pose (audit3 slice C).
+                    window.setTimeout(() => setCastAction(null), (cast.blockedHeavy && !cast.beaten ? 900 : 0) + (castAct === 'cheer' ? 1800 : castAct === 'bow-draw' ? 3600 : castAct === 'cast' ? 3400 : 3000));
+                    toast(cast.beaten ? `${boss.name} beaten.` : cast.crit ? `${s.name} crit for ${cast.dealt}.` : `${s.name} cast.`);
                   }}
                 >
-                  {s.name} ({isChargedStrike ? 'charged, free' : `${s.cost} mana`}, {damageRange(s.damage)} damage)
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <SpellIcon spell={s} size={34} />
+                    <span>{suggestedSpellId === s.id ? 'Suggested: ' : ''}{s.name} · {s.rarity} ({isChargedStrike ? 'charged, free' : `${s.cost} mana`}, {spellDamageRange(doc, s)} damage{s.cooldownDays ? `, rests ${s.cooldownDays} day${s.cooldownDays === 1 ? '' : 's'}` : ''})</span>
+                  </span>
                 </button>
                 {!verdict.ok && <span id={`spell-reason-${s.id}`} className="small muted" style={{ display: 'block', maxWidth: 260 }}>{reason}</span>}
               </span>

@@ -50,7 +50,7 @@ const ANSWER_FIXES: Record<string, string> = {
   'Do I have to count calories?':
     'No. The app does not count calories by default. Eat whole foods, stop when you feel satisfied at about 80 percent full, and hit your protein target. A rough calorie estimate is available only if Derek turns it on for you, and it is a starting guess Derek adjusts as your weight changes.',
   'What do XP, mana, and HP mean?':
-    'XP means points, earned for showing up, and they raise your guardian level. Mana is the fuel for your spells (your game moves): you earn it from daily things and spend it to cast. HP is a health bar in the game: it drops when your spells land.',
+    'XP means points, earned for showing up, and they raise your guardian level. Mana is the fuel for your spells (your game moves): you earn it from daily things and spend it to cast. HP is health: your guardian bar shows recovery from sleep, energy, and soreness, and low HP just points at rest or a lighter day, nothing is taken away. The boss bar drops when your spells land.',
 };
 
 // About, pricing, beta terms, privacy, and questions only. The

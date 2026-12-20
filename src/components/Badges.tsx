@@ -14,7 +14,11 @@ export function BadgeRow({ badge, group, earned }: { badge: Badge; group: string
   const img = GENERATED_BADGES[badge.id];
   // Future stretch week numbers stay hidden: the how line names the
   // stretch, not the week count, so the length of the road never shows.
-  const how = badge.how.replace(/the Week (?:1[3-9]|[2-4][0-9]|5[0-2]) (retest|boss round)/g, "that stretch's $1");
+  const how = badge.how.replace(/the Week (1[3-9]|[2-4][0-9]|5[0-2]) (retest|boss round)/g, (_m, w, kind) => {
+    const week = Number(w);
+    const stretch = week <= 24 ? 'second' : week <= 36 ? 'third' : week <= 48 ? 'fourth' : 'final';
+    return `the ${stretch} stretch's ${kind}`;
+  });
   return (
     <div className="row" style={{ gap: 10, alignItems: 'flex-start', margin: '8px 0' }}>
       {earned ? (

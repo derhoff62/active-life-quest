@@ -4422,64 +4422,45 @@ export const CLASSES: ClassInfo[] = [
   },
 ];
 
+// Spells (expanded Derek, Dec 20, 2026): two starters per class,
+// then unlocks by level, badge, boss rounds beaten, and phase.
+// Equip a loadout in Customize guardian (Gear tab); only equipped
+// spells cast in Combat. Damage stays near 5 per mana at every
+// rarity, and the biggest spells rest for full days between casts,
+// so a bigger spellbook never speeds a boss round past its pace.
+// Mythical spells stay ??? until unlocked, like Mythical gear.
 export const SPELLS: Spell[] = [
-  {
-    id: 'shield-wall',
-    name: 'Shield Wall',
-    classId: 'Guardian',
-    cost: 3,
-    damage: 15,
-    blurb: 'Raise your shield and stand firm. A steady hit for 3 mana.',
-  },
-  {
-    id: 'stone-grip',
-    name: 'Stone Grip',
-    classId: 'Guardian',
-    cost: 5,
-    damage: 29,
-    blurb: 'Grip like stone and hit hard. Costs more mana, deals more damage.',
-  },
-  {
-    id: 'steady-aim',
-    name: 'Steady Aim',
-    classId: 'Ranger',
-    cost: 3,
-    damage: 15,
-    blurb: 'Breathe, aim, and strike true. A steady hit for 3 mana.',
-  },
-  {
-    id: 'forest-step',
-    name: 'Forest Step',
-    classId: 'Ranger',
-    cost: 5,
-    damage: 29,
-    blurb: 'Move quick and quiet through the trees, then strike. Costs more mana, deals more damage.',
-  },
-  {
-    id: 'deep-rest',
-    name: 'Deep Rest',
-    classId: 'Spellweaver',
-    cost: 3,
-    damage: 15,
-    blurb: 'Rest is part of training. A steady hit for 3 mana, earned by recovering well.',
-  },
-  {
-    id: 'clear-mind',
-    name: 'Clear Mind',
-    classId: 'Spellweaver',
-    cost: 5,
-    damage: 29,
-    blurb: 'Clear your mind and focus the hit. Costs more mana, deals more damage.',
-  },
-  {
-    id: 'second-wind',
-    name: 'Power Strike',
-    classId: 'any',
-    cost: 6,
-    damage: 36,
-    blurb: 'Every class can learn this at Level 9. The biggest hit, for 6 mana, or free once a day when your charge meter is full.',
-  },
+  // Guardian
+  { id: 'shield-wall', name: 'Shield Wall', classId: 'Guardian', cost: 3, damage: 15, rarity: 'Common', icon: '🛡', unlock: { kind: 'starter' }, unlockLabel: 'Guardian starter spell.', cooldownDays: 0, effect: 'Steady hit. No rest needed.', blurb: 'Raise your shield and stand firm. A steady hit for 3 mana.' },
+  { id: 'stone-grip', name: 'Stone Grip', classId: 'Guardian', cost: 5, damage: 29, rarity: 'Rare', icon: '⬢', unlock: { kind: 'starter' }, unlockLabel: 'Guardian starter spell.', cooldownDays: 0, effect: 'Heavier hit for more mana.', blurb: 'Grip like stone and hit hard. Costs more mana, deals more damage.' },
+  { id: 'guardians-oath', name: "Guardian's Oath", classId: 'Guardian', cost: 2, damage: 9, rarity: 'Common', icon: '◆', unlock: { kind: 'level', level: 3 }, unlockLabel: 'Unlocks at Level 3.', cooldownDays: 0, effect: 'Cheap hit for low-mana days.', blurb: 'A promise kept, one small hit at a time. Only 2 mana.' },
+  { id: 'mountain-slam', name: 'Mountain Slam', classId: 'Guardian', cost: 6, damage: 36, rarity: 'Epic', icon: '▲', unlock: { kind: 'badge', badgeId: 'first-pr', label: 'First PR badge' }, unlockLabel: 'Unlocks with the First PR badge.', cooldownDays: 1, effect: 'Big hit, then rests 1 full day.', blurb: 'Strength you proved in training, dropped on the boss all at once.' },
+  { id: 'aegis-nova', name: 'Aegis Nova', classId: 'Guardian', cost: 7, damage: 43, rarity: 'Epic', icon: '✦', unlock: { kind: 'boss', count: 1 }, unlockLabel: 'Unlocks after your first boss round win.', cooldownDays: 1, effect: 'Shield light bursts outward. Rests 1 full day.', blurb: 'Your shield flashes like sunrise. Bosses hate sunrise.' },
+  { id: 'summit-judgment', name: 'Summit Judgment', classId: 'Guardian', cost: 8, damage: 50, rarity: 'Legendary', icon: '♛', unlock: { kind: 'phase', phase: 4 }, unlockLabel: 'Unlocks in Phase 4.', cooldownDays: 2, effect: 'Huge hit, then rests 2 full days.', blurb: 'Heavy-phase strength, saved for the round that matters.' },
+  { id: 'dawnbrand-verdict', name: 'Dawnbrand Verdict', classId: 'Guardian', cost: 10, damage: 64, rarity: 'Mythical', icon: '☀', unlock: { kind: 'badge', badgeId: 'year-finisher', label: 'Summit Finisher badge' }, unlockLabel: '??? Unlocks with a summit badge.', cooldownDays: 2, effect: 'The biggest Guardian hit. Rests 2 full days.', blurb: 'A long road, ended in one bright strike.' },
+  // Ranger
+  { id: 'steady-aim', name: 'Steady Aim', classId: 'Ranger', cost: 3, damage: 15, rarity: 'Common', icon: '◎', unlock: { kind: 'starter' }, unlockLabel: 'Ranger starter spell.', cooldownDays: 0, effect: 'Steady hit. No rest needed.', blurb: 'Breathe, aim, and strike true. A steady hit for 3 mana.' },
+  { id: 'forest-step', name: 'Forest Step', classId: 'Ranger', cost: 5, damage: 29, rarity: 'Rare', icon: '➶', unlock: { kind: 'starter' }, unlockLabel: 'Ranger starter spell.', cooldownDays: 0, effect: 'Heavier hit for more mana.', blurb: 'Move quick and quiet through the trees, then strike. Costs more mana, deals more damage.' },
+  { id: 'quick-shot', name: 'Quick Shot', classId: 'Ranger', cost: 2, damage: 9, rarity: 'Common', icon: '➹', unlock: { kind: 'level', level: 3 }, unlockLabel: 'Unlocks at Level 3.', cooldownDays: 0, effect: 'Cheap hit for low-mana days.', blurb: 'Fast hands, small hit, only 2 mana. Perfect on a busy day.' },
+  { id: 'thorn-volley', name: 'Thorn Volley', classId: 'Ranger', cost: 6, damage: 36, rarity: 'Epic', icon: '❧', unlock: { kind: 'badge', badgeId: '150-club', label: '150 Club badge' }, unlockLabel: 'Unlocks with the 150 Club badge.', cooldownDays: 1, effect: 'A rain of thorns. Rests 1 full day.', blurb: 'Cardio legs, thorn arrows. The whole trail shoots with you.' },
+  { id: 'gale-piercer', name: 'Gale Piercer', classId: 'Ranger', cost: 7, damage: 43, rarity: 'Epic', icon: '➳', unlock: { kind: 'boss', count: 1 }, unlockLabel: 'Unlocks after your first boss round win.', cooldownDays: 1, effect: 'One arrow, all the wind behind it. Rests 1 full day.', blurb: 'You beat a boss once. The wind remembers, and helps.' },
+  { id: 'starfall-arrow', name: 'Starfall Arrow', classId: 'Ranger', cost: 8, damage: 50, rarity: 'Legendary', icon: '★', unlock: { kind: 'phase', phase: 4 }, unlockLabel: 'Unlocks in Phase 4.', cooldownDays: 2, effect: 'Huge hit, then rests 2 full days.', blurb: 'An arrow that falls like a star. Save it for a big round.' },
+  { id: 'moonshot', name: 'Moonshot', classId: 'Ranger', cost: 10, damage: 64, rarity: 'Mythical', icon: '☾', unlock: { kind: 'badge', badgeId: 'ten-prs', label: 'Ten PRs badge' }, unlockLabel: '??? Unlocks with a record badge.', cooldownDays: 2, effect: 'The biggest Ranger hit. Rests 2 full days.', blurb: 'Ten records taught your aim. This one does not miss.' },
+  // Spellweaver
+  { id: 'deep-rest', name: 'Deep Rest', classId: 'Spellweaver', cost: 3, damage: 15, rarity: 'Common', icon: '☽', unlock: { kind: 'starter' }, unlockLabel: 'Spellweaver starter spell.', cooldownDays: 0, effect: 'Steady hit. No rest needed.', blurb: 'Rest is part of training. A steady hit for 3 mana, earned by recovering well.' },
+  { id: 'clear-mind', name: 'Clear Mind', classId: 'Spellweaver', cost: 5, damage: 29, rarity: 'Rare', icon: '◐', unlock: { kind: 'starter' }, unlockLabel: 'Spellweaver starter spell.', cooldownDays: 0, effect: 'Heavier hit for more mana.', blurb: 'Clear your mind and focus the hit. Costs more mana, deals more damage.' },
+  { id: 'ember-spark', name: 'Ember Spark', classId: 'Spellweaver', cost: 2, damage: 9, rarity: 'Common', icon: '✧', unlock: { kind: 'level', level: 3 }, unlockLabel: 'Unlocks at Level 3.', cooldownDays: 0, effect: 'Cheap hit for low-mana days.', blurb: 'A small warm spark. Only 2 mana, still counts.' },
+  { id: 'dream-current', name: 'Dream Current', classId: 'Spellweaver', cost: 6, damage: 36, rarity: 'Epic', icon: '≈', unlock: { kind: 'badge', badgeId: 'sleep-30', label: '30 Nights Logged badge' }, unlockLabel: 'Unlocks with the 30 Nights Logged badge.', cooldownDays: 1, effect: 'Sleep turned into power. Rests 1 full day.', blurb: 'Thirty nights of rest, flowing into one strong hit.' },
+  { id: 'astral-bloom', name: 'Astral Bloom', classId: 'Spellweaver', cost: 7, damage: 43, rarity: 'Epic', icon: '✿', unlock: { kind: 'boss', count: 1 }, unlockLabel: 'Unlocks after your first boss round win.', cooldownDays: 1, effect: 'Starlight blooms open. Rests 1 full day.', blurb: 'A flower made of starlight, opened right on the boss.' },
+  { id: 'eclipse-weave', name: 'Eclipse Weave', classId: 'Spellweaver', cost: 8, damage: 50, rarity: 'Legendary', icon: '◑', unlock: { kind: 'phase', phase: 4 }, unlockLabel: 'Unlocks in Phase 4.', cooldownDays: 2, effect: 'Huge hit, then rests 2 full days.', blurb: 'Day and night woven together. Heavy, calm, final.' },
+  { id: 'worldroot-awakening', name: 'Worldroot Awakening', classId: 'Spellweaver', cost: 10, damage: 64, rarity: 'Mythical', icon: '♣', unlock: { kind: 'badge', badgeId: 'year-finisher', label: 'Summit Finisher badge' }, unlockLabel: '??? Unlocks with a summit badge.', cooldownDays: 2, effect: 'The biggest Spellweaver hit. Rests 2 full days.', blurb: 'The oldest roots wake up, and they are on your side.' },
+  // Any class
+  { id: 'trail-spark', name: 'Trail Spark', classId: 'any', cost: 4, damage: 22, rarity: 'Rare', icon: '⚡', unlock: { kind: 'level', level: 5 }, unlockLabel: 'Unlocks at Level 5, any class.', cooldownDays: 0, effect: 'Solid middle hit, any class.', blurb: 'Every class walks the same trail. This spark walks with you.' },
+  { id: 'second-wind', name: 'Power Strike', classId: 'any', cost: 6, damage: 36, rarity: 'Epic', icon: '✸', unlock: { kind: 'level', level: 9 }, unlockLabel: 'Unlocks at Level 9, any class.', cooldownDays: 0, effect: 'Free once a day when your charge meter is full.', blurb: 'Every class can learn this at Level 9. The biggest hit, for 6 mana, or free once a day when your charge meter is full.' },
+  { id: 'ember-surge', name: 'Ember Surge', classId: 'any', cost: 7, damage: 43, rarity: 'Epic', icon: '♨', unlock: { kind: 'badge', badgeId: 'twenty-five-workouts', label: '25 Workouts badge' }, unlockLabel: 'Unlocks with the 25 Workouts badge, any class.', cooldownDays: 1, effect: 'Twenty-five workouts of fire. Rests 1 full day.', blurb: 'Showing up 25 times builds a fire. Let it out.' },
+  { id: 'phoenix-rally', name: 'Phoenix Rally', classId: 'any', cost: 9, damage: 56, rarity: 'Legendary', icon: '☄', unlock: { kind: 'boss', count: 3 }, unlockLabel: 'Unlocks after 3 boss round wins, any class.', cooldownDays: 2, effect: 'Comeback fire. Rests 2 full days.', blurb: 'Three bosses down. You always get back up, brighter.' },
 ];
+
 
 // ------------------------------------------------------------------- BADGES
 
@@ -4489,7 +4470,7 @@ export const BADGES: Badge[] = [
   { id: 'three-day-checkin', name: '3-Day Check-In Streak', how: 'Check in 3 days in a row.' },
   { id: 'full-sequence-week', name: 'Full Week', how: 'Finish at least 2 workouts, and all your planned weekly workouts, within 7 days.' },
   { id: 'balance-breakthrough', name: 'Balance Breakthrough', how: 'Beat your starting balance hold at an approved retest.' },
-  { id: '150-club', name: '150 Club', how: 'Hit 150 minutes of cardio in one week.' },
+  { id: '150-club', name: '150 Club', how: 'Hit 150 credited cardio minutes in one week.' },
   { id: 'phase-1-finisher', name: 'Phase 1 Finisher', how: 'Finish Phase 1.' },
   { id: 'phase-2-finisher', name: 'Phase 2 Finisher', how: 'Finish Phase 2.' },
   { id: 'phase-3-finisher', name: 'Phase 3 Finisher', how: 'Finish Phase 3.' },
@@ -4506,7 +4487,7 @@ export const BADGES: Badge[] = [
   { id: 'twenty-five-workouts', name: '25 Workouts', how: 'Finish 25 workouts.' },
   { id: 'fifty-workouts', name: '50 Workouts', how: 'Finish 50 workouts.' },
   { id: 'two-week-checkin', name: '14-Day Check-In Streak', how: 'Check in 14 days in a row.' },
-  { id: 'cardio-1000', name: '1,000 Cardio Minutes', how: 'Log 1,000 minutes of cardio in total.' },
+  { id: 'cardio-1000', name: '1,000 Cardio Minutes', how: 'Log 1,000 credited cardio minutes in total.' },
   { id: 'sleep-30', name: '30 Nights Logged', how: 'Log sleep 30 times.' },
   { id: 'measurement-tracker', name: 'Measurement Tracker', how: 'Log 6 measurements.' },
 ];
@@ -4536,12 +4517,12 @@ export const ARMOR: ArmorPiece[] = [
   { id: 'stormforged-chestplate', name: 'Stormforged Chestplate', tier: 'Legendary', set: 'Stormforged', how: 'Finish your first Phase 5 workout.', effect: 'Storm-strong core. Explosive moves stay safe.', tip: "Power starts from the ground. Push hard through your feet and let the strength travel up." },
   { id: 'stormforged-greaves', name: 'Stormforged Greaves', tier: 'Legendary', set: 'Stormforged', how: 'Finish 4 Phase 5 workouts.', effect: 'Quick feet. You move fast and land steady.', tip: "Land soft and quiet. If your landing is loud, the jump was too much for today." },
   { id: 'stormforged-gauntlets', name: 'Stormforged Gauntlets', tier: 'Legendary', set: 'Stormforged', how: 'Reach Phase 5 with a personal record on the books.', effect: 'A thunder grip. Power moves feel sharp and strong.', tip: "Power fades fast, so rest longer between hard sets. Fresh reps build power, tired reps just build fatigue." },
-  { id: 'blade-long-game', name: 'Blade of the Long Game', tier: 'Rare', set: 'Class weapon', how: 'Guardian weapon. Set 3 personal records.', effect: 'Patience made sharp. Your progress adds up, week after week.', tip: "Records come from boring weeks done well. Add a little weight or one more rep, then repeat." },
-  { id: 'bow-steady-steps', name: 'Bow of Steady Steps', tier: 'Rare', set: 'Class weapon', how: 'Ranger weapon. Hold a balance stand for 30 seconds.', effect: 'True aim. Your balance holds longer with every try.', tip: "Balance is a skill, and skills need practice. A minute a day near the counter beats one long session a week." },
-  { id: 'staff-deep-rest', name: 'Staff of Deep Rest', tier: 'Rare', set: 'Class weapon', how: 'Spellweaver weapon. Check in 7 days in a row.', effect: 'Rest made powerful. Good sleep fuels your next workout.', tip: "Sleep is where the workout pays off. Guard your bedtime like you guard your training days." },
+  { id: 'blade-long-game', name: 'Blade of the Long Game', tier: 'Rare', set: 'Class weapon', how: 'Guardian weapon. Set 3 personal records as a Guardian. Once earned, any class can equip it.', effect: 'Patience made sharp. Your progress adds up, week after week.', tip: "Records come from boring weeks done well. Add a little weight or one more rep, then repeat." },
+  { id: 'bow-steady-steps', name: 'Bow of Steady Steps', tier: 'Rare', set: 'Class weapon', how: 'Ranger weapon. Hold a balance stand for 30 seconds as a Ranger. Once earned, any class can equip it.', effect: 'True aim. Your balance holds longer with every try.', tip: "Balance is a skill, and skills need practice. A minute a day near the counter beats one long session a week." },
+  { id: 'staff-deep-rest', name: 'Staff of Deep Rest', tier: 'Rare', set: 'Class weapon', how: 'Spellweaver weapon. Check in 7 days in a row as a Spellweaver. Once earned, any class can equip it.', effect: 'Rest made powerful. Good sleep fuels your next workout.', tip: "Sleep is where the workout pays off. Guard your bedtime like you guard your training days." },
   { id: 'trailwarden-cloak', name: 'Trailwarden Cloak', tier: 'Rare', how: 'Finish 3 workouts in total.', effect: 'The road trusts you. Showing up feels easier to keep.', tip: "Three workouts in, you have a rhythm started. Keep showing up and motivation matters a lot less." },
   { id: 'ember-shortblade', name: 'Ember Shortblade', tier: 'Rare', how: 'Set 3 personal records.', effect: 'A warm edge. Your best lifts burn a little brighter.', tip: "Write your numbers down. You cannot beat a record you do not remember." },
-  { id: 'riverstep-boots', name: 'Riverstep Boots', tier: 'Rare', how: 'Hit 150 minutes of cardio in one week.', effect: 'Light feet. Long walks feel like nothing.', tip: "Easy cardio should feel easy. If you can talk in short sentences, you are in the right zone." },
+  { id: 'riverstep-boots', name: 'Riverstep Boots', tier: 'Rare', how: 'Hit 150 credited cardio minutes in one week.', effect: 'Light feet. Long walks feel like nothing.', tip: "Easy cardio should feel easy. If you can talk in short sentences, you are in the right zone." },
   { id: 'sunforged-chestplate', name: 'Sunforged Chestplate', tier: 'Legendary', how: 'Finish Phase 2.', effect: 'Morning light in your chest. You wake up ready to move.', tip: "Finishing a phase means your body is ready for more. Trust the order: control first, then load." },
   { id: 'stormcaller-longbow', name: 'Stormcaller Longbow', tier: 'Legendary', how: 'Defeat your first boss round.', effect: 'Thunder on your side. Boss rounds feel winnable.', tip: "Boss rounds are just check-ins with a costume. Show up daily and the boss takes care of itself." },
   { id: 'gauntlets-many-wins', name: 'Gauntlets of Many Wins', tier: 'Legendary', how: 'Earn 8 badges.', effect: 'Hands that have done the work. Every win is written on them.', tip: "Small wins stack. A walk, a check-in, a good night of sleep. Count them all." },
@@ -4561,14 +4542,14 @@ export const ARMOR: ArmorPiece[] = [
   { id: 'summitforged-greaves', name: 'Summitforged Greaves', tier: 'Rare', set: 'Summitforged', how: 'Finish 50 workouts.', effect: 'Fifty workouts. The road is worn smooth under your feet.', tip: "Fifty workouts. At this point you are not trying to be consistent, you just are. Protect the routine." },
   { id: 'crown-year', name: 'Crown of the Summit', tier: 'Mythical', how: 'Finish the final stretch: pass the last review retest with clean form, approved by Derek.', effect: 'A crown for a long road, well walked.', tip: "A retest is a report card, not a judgment. Whatever it says, it tells us what to train next." },
   { id: 'cloak-year', name: 'Cloak of Twenty Wins', tier: 'Legendary', how: 'Earn 20 badges.', effect: 'Twenty wins sewn into one cloak.', tip: "Twenty badges means twenty different kinds of effort. Variety keeps training fresh and joints happy." },
-  { id: 'boots-year', name: 'Boots of Two Thousand Minutes', tier: 'Legendary', how: 'Log 2,000 minutes of cardio in total.', effect: 'Two thousand minutes of moving. Your heart knows the road.', tip: "Two thousand minutes of cardio. Your heart and legs thank you every time you climb stairs." },
+  { id: 'boots-year', name: 'Boots of Two Thousand Minutes', tier: 'Legendary', how: 'Log 2,000 credited cardio minutes in total.', effect: 'Two thousand minutes of moving. Your heart knows the road.', tip: "Two thousand minutes of cardio. Your heart and legs thank you every time you climb stairs." },
   // Epic weapons: inspired by famous weapons from popular movies and
   // shows, renamed so nothing here uses a movie, show, or brand name.
   // Legendary and Mythical, so they stay hidden until earned.
   { id: 'epic-excalibur', name: 'Excalibur, Sword of the Stone', tier: 'Mythical', set: 'Epic weapons', how: 'Defeat 5 boss rounds.', effect: 'A sword pulled from stone. Boss rounds feel winnable, because you have done it five times.', tip: "Five boss rounds down. Hard things are just daily things done long enough." },
   { id: 'epic-stormhammer', name: 'Stormhammer Mjolnir', tier: 'Legendary', set: 'Epic weapons', how: 'Set 5 personal records.', effect: 'Thunder in your hands. Your heavy lifts hit harder and steadier.', tip: "Heavy lifts reward setup. Feet planted, grip set, brace hard, then pull." },
   { id: 'epic-starforged-blade', name: 'Starforged Blade', tier: 'Legendary', set: 'Epic weapons', how: 'Finish 15 workouts.', effect: 'A blade that hums with light. Fifteen workouts, and it is yours.', tip: "Fifteen workouts is where most people quit. You did not. That is the whole secret." },
-  { id: 'epic-windrunner-bow', name: 'Windrunner Bow', tier: 'Legendary', set: 'Epic weapons', how: 'Beat your best balance hold of 45 seconds.', effect: 'An arrow that finds its mark. Balance you can trust on one leg.', tip: "Forty-five seconds on one leg is real balance. Keep practicing both sides, the weak side needs it most." },
+  { id: 'epic-windrunner-bow', name: 'Windrunner Bow', tier: 'Legendary', set: 'Epic weapons', how: 'Hold a balance stand for 45 seconds.', effect: 'An arrow that finds its mark. Balance you can trust on one leg.', tip: "Forty-five seconds on one leg is real balance. Keep practicing both sides, the weak side needs it most." },
   { id: 'epic-starfall-staff', name: 'Starfall Staff', tier: 'Legendary', set: 'Epic weapons', how: 'Check in 14 days in a row.', effect: 'A glowing crystal orb at the end of a gnarled staff. Showing up every day is the real magic.', tip: "Fourteen check-ins in a row. Awareness is a training tool: what you track, you improve." },
   { id: 'epic-vanguard-shield', name: 'Vanguard Shield', tier: 'Mythical', set: 'Epic weapons', how: 'Earn 12 badges.', effect: 'A shield that has seen twelve wins. Nothing gets through.', tip: "Twelve badges, twelve proofs. On a low day, read the list instead of trusting the mood." },
   { id: 'epic-truthbound-lasso', name: 'Truthbound Lasso', tier: 'Legendary', set: 'Epic weapons', how: 'Log sleep 30 times.', effect: 'A rope that only tells the truth: rest is part of training.', tip: "Thirty nights logged tells the truth about recovery. Fix sleep first and energy follows." },
@@ -4582,7 +4563,7 @@ export const ARMOR: ArmorPiece[] = [
   { id: 'epic-helm-mountain-king', name: 'Helm of the Mountain King', tier: 'Mythical', set: 'Epic helmets', how: 'Defeat 6 boss rounds.', effect: 'A crown of stone and gold, worn by the king under the mountain. Six boss rounds bow to it.', tip: "Six boss rounds. You do not need to feel ready. You need a plan and a start time." },
   { id: 'epic-helm-horned-north', name: 'Horned Helm of the North', tier: 'Legendary', set: 'Epic helmets', how: 'Finish 20 workouts.', effect: 'Two curved horns, a cold wind at your back. Twenty workouts of northern grit.', tip: "Twenty workouts of grit. Cold mornings and busy weeks included. That is what counts." },
   { id: 'epic-helm-dragonlord', name: 'Helm of the Dragonlord', tier: 'Legendary', set: 'Epic helmets', how: 'Reach Level 11.', effect: 'Scales and fire, tempered into steel. Eleven levels of showing up.', tip: "Eleven levels in, the basics still run the show: squat, hinge, push, pull, carry, walk." },
-  { id: 'epic-helm-winged-swift', name: 'Winged Helm of the Swift', tier: 'Rare', set: 'Epic helmets', how: 'Beat your best balance hold of 60 seconds.', effect: 'Small wings at the temples. Sixty seconds on one leg, steady as a hawk.', tip: "Sixty seconds on one leg. Balance like that protects you on trails, curbs, and icy steps." },
+  { id: 'epic-helm-winged-swift', name: 'Winged Helm of the Swift', tier: 'Rare', set: 'Epic helmets', how: 'Hold a balance stand for 60 seconds.', effect: 'Small wings at the temples. Sixty seconds on one leg, steady as a hawk.', tip: "Sixty seconds on one leg. Balance like that protects you on trails, curbs, and icy steps." },
   { id: 'epic-helm-first-light', name: 'Helm of the First Light', tier: 'Mythical', set: 'Epic helmets', how: 'Check in 30 days in a row.', effect: 'Dawn on polished steel. Thirty days of showing up, and the light is yours.', tip: "Thirty days in a row. The routine runs itself now. Keep the mornings simple and it stays that way." },
 ];
 

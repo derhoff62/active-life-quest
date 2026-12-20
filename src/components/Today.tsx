@@ -8,6 +8,7 @@ import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds,
 import { stretchForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
 import type { AssessmentVideo } from '../lib/store';
 import GuardianAvatar, { type PuppetAction } from './GuardianAvatar';
+import AvatarBars from './AvatarBars';
 import GuidedToday from './GuidedToday';
 import { guidedTodaySteps } from '../lib/guidedToday';
 import AttentionBadge from './AttentionBadge';
@@ -510,6 +511,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           hero below stays collapsed by default with its badge. */}
       <div className="card gold-frame">
         <GuardianAvatar guardian={doc.guardian} backItemAllowed={assessmentApproved(doc)} level={level} size="large" face={moodToday?.face === 'struggling' || moodToday?.face === 'tired' ? moodToday.face : undefined} action={todayAction} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
+        <AvatarBars doc={doc} />
       </div>
 
       <GuidedToday ctx={ctx} steps={guidedSteps} />

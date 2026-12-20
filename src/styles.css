@@ -539,6 +539,9 @@ details:not(.card) > .card.gold-frame {
 }
 .guardian-sticky-preview .guardian-wrap { flex: none; margin: 0; }
 .guardian-sticky-preview .guardian-wrap > p { font-size: 0.8rem; line-height: 1.15; margin: 0; }
+/* The badge title under the avatar would grow the sticky bar and
+   duplicate the title line in the text column beside it. */
+.guardian-sticky-preview .guardian-title { display: none; }
 .guardian-sticky-preview .guardian-preview-text { min-width: 0; overflow-wrap: anywhere; }
 .guardian-sticky-preview .guardian-preview-text strong { color: var(--navy); }
 /* A long equipped list (weapon + up to 8 armor kinds) must not grow
@@ -552,12 +555,16 @@ details:not(.card) > .card.gold-frame {
    landing underneath it (keyboard and name-error focus jumps). */
 .card:has(> .guardian-sticky-preview) button,
 .card:has(> .guardian-sticky-preview) input,
-.card:has(> .guardian-sticky-preview) select {
+.card:has(> .guardian-sticky-preview) select,
+.card:has(> .guardian-sticky-preview) textarea,
+.card:has(> .guardian-sticky-preview) summary {
   scroll-margin-top: calc(136px + env(safe-area-inset-top));
 }
 html.large-text .card:has(> .guardian-sticky-preview) button,
 html.large-text .card:has(> .guardian-sticky-preview) input,
-html.large-text .card:has(> .guardian-sticky-preview) select {
+html.large-text .card:has(> .guardian-sticky-preview) select,
+html.large-text .card:has(> .guardian-sticky-preview) textarea,
+html.large-text .card:has(> .guardian-sticky-preview) summary {
   scroll-margin-top: calc(156px + env(safe-area-inset-top));
 }
 /* Rarity gear cards: Common plain, Rare soft blue glow, Legendary strong
@@ -703,6 +710,32 @@ details.gear-group > summary strong { font-size: 1.05rem; }
   .map-land-glow, .map-boss-glow, .map-companion-glow, .map-twinkle, .map-mist, .map-wave, .map-flag { animation: none; }
 }
 .boss-bar { height: 12px; }
+/* Combat experience (Dec 20, 2026): boss shake + damage pop on a
+   cast. Short and gentle; reduced motion turns both off, and the
+   result text always carries the same numbers. */
+.combat-boss-shake { animation: combat-boss-shake 0.45s ease-in-out; }
+@keyframes combat-boss-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  55% { transform: translateX(4px); }
+  80% { transform: translateX(-2px); }
+}
+.combat-damage-pop {
+  position: absolute; top: 2px; right: 10px; font-weight: 800;
+  color: #a83232; font-size: 1.15rem; pointer-events: none;
+  animation: combat-damage-pop 1.6s ease-out forwards;
+  text-shadow: 0 1px 0 #fff, 0 -1px 0 #fff, 1px 0 0 #fff, -1px 0 0 #fff;
+}
+@keyframes combat-damage-pop {
+  0% { opacity: 0; transform: translateY(6px) scale(0.9); }
+  18% { opacity: 1; transform: translateY(0) scale(1.08); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-14px) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .combat-boss-shake, .combat-damage-pop { animation: none; }
+  .combat-damage-pop { opacity: 1; }
+}
 .boss-bar > div { background: linear-gradient(90deg, #a83232, #e8702a); transition: width 0.6s ease; }
 .progress-bar > div { transition: width 0.6s ease; }
 .avatar {
@@ -874,7 +907,7 @@ footer.appfoot .appfoot-line { margin: 14px 0 0; }
 @media (prefers-reduced-motion: reduce) {
   .reward-popup { animation: none; }
 }
-html.reduced-motion .reward-popup { animation: none; }
+.reduced-motion .reward-popup { animation: none; }
 
 /* Dummy-proof pass Dec 19, 2026: nothing runs off a phone screen,
    every tappable thing is at least 48px, inputs do not zoom iOS.
@@ -972,11 +1005,11 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .puppet-block-shield { animation: puppet-block 1.6s ease-in-out infinite; }
 @keyframes puppet-block { 0%,100% { transform: scale(1); } 30% { transform: scale(1.03); } 45% { transform: scale(0.995); } }
 .puppet-slam-shield { animation: puppet-slam 1.5s ease-in-out infinite; }
-@keyframes puppet-slam { 0%,100% { transform: translateY(-3.5px) rotate(-1.4deg); } 45%,65% { transform: translateY(3px) rotate(0.8deg); } }
+@keyframes puppet-slam { 0%,100% { transform: translateY(-2px) rotate(-0.9deg); } 45%,65% { transform: translateY(1.8px) rotate(0.5deg); } }
 .puppet-impact { animation: puppet-impact 1.5s ease-in-out infinite; }
 @keyframes puppet-impact { 0%,35%,100% { opacity: 0.15; } 50%,70% { opacity: 1; } }
 .puppet-bowdraw { animation: puppet-bowdraw 1.8s ease-in-out infinite; }
-@keyframes puppet-bowdraw { 0%,100% { transform: rotate(0deg); } 45% { transform: rotate(-1.2deg); } 60% { transform: rotate(0.8deg); } }
+@keyframes puppet-bowdraw { 0%,100% { transform: rotate(0deg); } 45% { transform: rotate(-0.7deg); } 60% { transform: rotate(0.45deg); } }
 .puppet-cast-fx { animation: puppet-cast 1.7s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
 @keyframes puppet-cast { 0%,100% { opacity: 0.8; transform: scale(0.96); } 50% { opacity: 1; transform: scale(1.04); } }
 .puppet-fx { animation: puppet-fx 1.6s ease-in-out infinite; }
@@ -990,7 +1023,8 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 @keyframes puppet-upper-bow { 0%,100% { transform: rotate(0deg); } 45%,65% { transform: rotate(2deg) translateY(3.5px); } }
 .puppet-thumbs, .puppet-flex { animation: puppet-upper-proud 1.1s ease-in-out infinite; }
 @keyframes puppet-upper-proud { 0%,100% { transform: scale(1); } 50% { transform: scale(1.02) translateY(-2.5px); } }
-.puppet-jump, .puppet-cheer { animation: puppet-upper-cheer 0.85s ease-in-out infinite; }
+.puppet-jump { animation: puppet-upper-cheer 0.85s ease-in-out infinite; }
+.puppet-cheer { animation: puppet-upper-cheer 0.9s ease-in-out infinite; }
 @keyframes puppet-upper-cheer { 0%,100% { transform: rotate(-1.2deg); } 50% { transform: rotate(1.2deg) translateY(-3.5px); } }
 .puppet-spin { animation: puppet-upper-spin 1.6s ease-in-out infinite; }
 @keyframes puppet-upper-spin { 0%,100% { transform: rotate(-1deg); } 50% { transform: rotate(1deg) translateY(-2.5px); } }
@@ -1022,9 +1056,9 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 .puppet-fig-spin { animation: puppet-fig-spin 1.6s ease-in-out infinite; }
 @keyframes puppet-fig-spin {
   0%, 100% { transform: scaleX(1) translateY(0); }
-  25% { transform: scaleX(0.24) translateY(-5px); }
+  25% { transform: scaleX(0.36) translateY(-4px); }
   50% { transform: scaleX(1) translateY(0); }
-  75% { transform: scaleX(0.24) translateY(-5px); }
+  75% { transform: scaleX(0.36) translateY(-4px); }
 }
 .puppet-fig-dance { animation: puppet-fig-dance 0.9s ease-in-out infinite; }
 @keyframes puppet-fig-dance { 0%,100% { transform: rotate(-1.5deg) translateY(0); } 50% { transform: rotate(1.5deg) translateY(-6px); } }
@@ -1032,7 +1066,8 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 @keyframes puppet-fig-kneel { 0%,100% { transform: translateY(5px) scaleY(0.98); } 50% { transform: translateY(7px) scaleY(0.975); } }
 .puppet-fig-bow { animation: puppet-fig-bow 2.2s ease-in-out infinite; }
 @keyframes puppet-fig-bow { 0%,100% { transform: rotate(0deg); } 45%,65% { transform: rotate(1.2deg) translateY(2px); } }
-.puppet-fig-sad, .puppet-fig-sleep { animation: puppet-fig-slump 3.2s ease-in-out infinite; }
+.puppet-fig-sad { animation: puppet-fig-slump 3s ease-in-out infinite; }
+.puppet-fig-sleep { animation: puppet-fig-slump 3.4s ease-in-out infinite; }
 @keyframes puppet-fig-slump { 0%,100% { transform: translateY(3.5px) rotate(0.6deg); } 50% { transform: translateY(6px) rotate(1.2deg); } }
 .puppet-fig-hurt { animation: puppet-fig-hurt 1.5s ease-in-out infinite; }
 @keyframes puppet-fig-hurt { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-6px) rotate(-1.2deg); } 45% { transform: translateX(2.5px); } }
@@ -1047,6 +1082,15 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 @keyframes puppet-head-proud { 0%,100% { transform: rotate(-2deg) translateY(-2.3px); } 50% { transform: rotate(2deg) translateY(-4.6px); } }
 .puppet-fig-dance .puppet-head { animation: puppet-head-dance 0.9s ease-in-out infinite; }
 @keyframes puppet-head-dance { 0%,100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+/* Long back-hair follows the head overrides at reduced amplitude
+   (audit3 slice C): it sits outside the head group, so dance/bow
+   head tilts used to leave it behind and expose its stepped top. */
+.puppet-fig-dance .puppet-hair-back { animation: puppet-hair-dance 0.9s ease-in-out infinite; }
+@keyframes puppet-hair-dance { 0%,100% { transform: rotate(-3.2deg); } 50% { transform: rotate(3.2deg); } }
+.puppet-fig-bow .puppet-hair-back, .puppet-fig-sad .puppet-hair-back, .puppet-fig-sleep .puppet-hair-back, .puppet-fig-kneel .puppet-hair-back { animation: puppet-hair-down 2.6s ease-in-out infinite; }
+@keyframes puppet-hair-down { 0%,100% { transform: rotate(1.2deg) translateY(1.4px); } 50% { transform: rotate(1.8deg) translateY(2.1px); } }
+.puppet-fig-taunt .puppet-hair-back, .puppet-fig-determined .puppet-hair-back, .puppet-fig-flex .puppet-hair-back { animation: puppet-hair-proud 1.6s ease-in-out infinite; }
+@keyframes puppet-hair-proud { 0%,100% { transform: rotate(-1.2deg) translateY(-1.4px); } 50% { transform: rotate(1.2deg) translateY(-2.8px); } }
 @media (prefers-reduced-motion: reduce) {
   .puppet-figure, .puppet-upper, .puppet-head, .puppet-eye,
   .puppet-hair-back, .puppet-hair-front, .puppet-cape,
@@ -1058,19 +1102,103 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
   /* Effects freeze VISIBLE, not at an opacity-0 keyframe. */
   .puppet-fx, .puppet-cast-fx, .puppet-slash, .puppet-impact { opacity: 1; }
 }
-/* In-app reduced motion: same freeze (the global 0.01ms rule could
-   land fx on a hidden keyframe and left the cape swaying). */
-html.reduced-motion .puppet-figure, html.reduced-motion .puppet-upper,
-html.reduced-motion .puppet-head, html.reduced-motion .puppet-eye,
-html.reduced-motion .puppet-hair-back, html.reduced-motion .puppet-hair-front,
-html.reduced-motion .puppet-cape, html.reduced-motion .puppet-point-arm,
-html.reduced-motion .puppet-block-shield, html.reduced-motion .puppet-slam-shield,
-html.reduced-motion .puppet-impact, html.reduced-motion .puppet-bowdraw,
-html.reduced-motion .puppet-cast-fx, html.reduced-motion .puppet-fx,
-html.reduced-motion .puppet-slash {
+/* In-app reduced motion: same freeze. The .reduced-motion class sits
+   on the app div (App.tsx), not <html> (audit3 slice C: the old
+   html.reduced-motion selectors never matched; only the global
+   0.01ms rule was freezing the avatar). */
+.reduced-motion .puppet-figure, .reduced-motion .puppet-upper,
+.reduced-motion .puppet-head, .reduced-motion .puppet-eye,
+.reduced-motion .puppet-hair-back, .reduced-motion .puppet-hair-front,
+.reduced-motion .puppet-cape, .reduced-motion .puppet-point-arm,
+.reduced-motion .puppet-block-shield, .reduced-motion .puppet-slam-shield,
+.reduced-motion .puppet-impact, .reduced-motion .puppet-bowdraw,
+.reduced-motion .puppet-cast-fx, .reduced-motion .puppet-fx,
+.reduced-motion .puppet-slash {
   animation: none !important;
 }
-html.reduced-motion .puppet-fx, html.reduced-motion .puppet-cast-fx,
-html.reduced-motion .puppet-slash, html.reduced-motion .puppet-impact {
+.reduced-motion .puppet-fx, .reduced-motion .puppet-cast-fx,
+.reduced-motion .puppet-slash, .reduced-motion .puppet-impact {
   opacity: 1 !important;
 }
+
+/* Spells, weapon stats, rarity ladder (Derek, Dec 20, 2026):
+   Common plain, Rare trim/glow, Epic ornate particles, Legendary
+   aura/filigree, Mythical ??? dramatic purple and gold. Same look
+   on gear cards, spell cards, icons, and cast bursts. Effects sit
+   around the item, never over it, readable at 96px. */
+.gear-item.rarity-epic, .spell-card.rarity-epic {
+  border: 2px solid #d35400;
+  background: linear-gradient(120deg, #fff8f2, #fde8d8, #fff8f2);
+  background-size: 200% 100%;
+  box-shadow: 0 0 14px rgba(211, 84, 0, 0.4);
+  animation: rarity-shimmer 3.4s linear infinite;
+}
+.spell-card {
+  position: relative; display: flex; gap: 12px; align-items: flex-start;
+  padding: 12px; margin: 10px 0; border-radius: 14px;
+  border: 1px solid var(--line); background: #fff; overflow: hidden;
+}
+.spell-card.rarity-common { border-color: var(--line); }
+.spell-card.rarity-rare {
+  border: 2px solid #2f6fd0; background: #f0f6fe;
+  box-shadow: 0 0 12px rgba(47, 111, 208, 0.35);
+}
+.spell-card.rarity-legendary {
+  border: 2px solid var(--gold);
+  background: linear-gradient(120deg, #fffdf4, #f6ecd0, #fffdf4);
+  background-size: 200% 100%;
+  box-shadow: 0 0 18px rgba(201, 162, 39, 0.55);
+  animation: rarity-shimmer 3s linear infinite;
+}
+.spell-card.rarity-mythical {
+  border: 2px solid #7b2fbe;
+  background: linear-gradient(120deg, #f6ecff, #fff3d6, #f6ecff);
+  background-size: 200% 100%;
+  animation: mythical-glow 2.4s ease-in-out infinite;
+}
+.spell-card.equipped { outline: 3px solid rgba(18, 69, 113, 0.35); outline-offset: 1px; }
+.spell-card.locked { opacity: 0.88; }
+.tier-epic { background: #fde8d8; color: #8a3400; }
+.weapon-stats {
+  border-top: 1px dashed var(--line); margin-top: 6px; padding-top: 2px;
+}
+.spell-particles, .gear-particles {
+  animation: rarity-particle-drift 2.6s ease-in-out infinite;
+  transform-box: fill-box; transform-origin: center;
+}
+@keyframes rarity-particle-drift {
+  0%, 100% { opacity: 0.55; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(-1.6px); }
+}
+/* Customize preview cast burst, colored by spell rarity. */
+.cast-burst {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; pointer-events: none;
+}
+.cast-burst-ring {
+  width: 72%; aspect-ratio: 1; border-radius: 50%;
+  border: 4px solid #5b6b7a; opacity: 0.85;
+  animation: cast-burst-ring 1.1s ease-out infinite;
+}
+.cast-burst.rarity-rare .cast-burst-ring { border-color: #2f6fd0; box-shadow: 0 0 18px rgba(47, 111, 208, 0.7); }
+.cast-burst.rarity-epic .cast-burst-ring { border-color: #d35400; box-shadow: 0 0 24px rgba(211, 84, 0, 0.8); }
+.cast-burst.rarity-legendary .cast-burst-ring { border-color: #c9a227; box-shadow: 0 0 30px rgba(201, 162, 39, 0.9); }
+.cast-burst.rarity-mythical .cast-burst-ring {
+  border-color: #7b2fbe; border-style: dashed;
+  box-shadow: 0 0 34px rgba(123, 47, 190, 0.9), inset 0 0 24px rgba(201, 162, 39, 0.7);
+}
+.cast-burst-name {
+  margin-top: 6px; font-weight: 800; color: #124571;
+  background: rgba(255, 255, 255, 0.88); border-radius: 999px; padding: 2px 12px;
+}
+@keyframes cast-burst-ring {
+  0% { transform: scale(0.55); opacity: 0.95; }
+  100% { transform: scale(1.05); opacity: 0.25; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gear-item.rarity-epic, .spell-card.rarity-epic, .spell-card.rarity-legendary,
+  .spell-card.rarity-mythical, .spell-particles, .gear-particles,
+  .cast-burst-ring { animation: none; }
+}
+.rarity-particles { animation: rarity-particle-drift 2.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@media (prefers-reduced-motion: reduce) { .rarity-particles { animation: none; } }

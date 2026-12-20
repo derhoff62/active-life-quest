@@ -119,6 +119,10 @@ export interface Badge {
 }
 
 export type ArmorTier = 'Common' | 'Rare' | 'Legendary' | 'Mythical';
+/** Display rarity ladder (Derek, Dec 20, 2026). Epic sits between
+ * Rare and Legendary: the epic weapon/helmet sets display as Epic
+ * while their stored tier keeps the old hidden-until-earned rule. */
+export type Rarity = 'Common' | 'Rare' | 'Epic' | 'Legendary' | 'Mythical';
 
 export interface ArmorPiece {
   id: string;
@@ -132,6 +136,13 @@ export interface ArmorPiece {
   set?: 'Peakforged' | 'Stormforged' | 'Class weapon' | 'Emberforged' | 'Tideforged' | 'Summitforged' | 'Epic weapons' | 'Epic helmets';
 }
 
+export type SpellUnlock =
+  | { kind: 'starter' }
+  | { kind: 'level'; level: number }
+  | { kind: 'badge'; badgeId: string; label: string }
+  | { kind: 'boss'; count: number }
+  | { kind: 'phase'; phase: number };
+
 export interface Spell {
   id: string;
   name: string;
@@ -139,6 +150,19 @@ export interface Spell {
   cost: number;
   damage: number;
   blurb: string;
+  /** Rarity drives the card, icon, and cast effect look. Mythical
+   * spells stay ??? until unlocked, like Mythical gear. */
+  rarity: Rarity;
+  /** Short glyph drawn in the spell icon, readable at 96px. */
+  icon: string;
+  unlock: SpellUnlock;
+  /** Plain unlock line shown while locked (never names a Mythical). */
+  unlockLabel: string;
+  /** Full days that must pass before this spell can cast again.
+   * 0 = cast any time attacks and mana allow. Big spells rest. */
+  cooldownDays: number;
+  /** One-line special effect, in plain words. */
+  effect: string;
 }
 
 export type GoalType =

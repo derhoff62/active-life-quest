@@ -10,6 +10,10 @@ import type { SplitDay, TrainingStyle } from './data';
 import { BUILD_OPTIONS, DEFAULT_HAIR, GUARDIAN_COLORS, GUARDIAN_GEMS, HAIR_COLORS, HAIR_OPTIONS, SKIN_TONES, WING_TO_SLOT, isBackItemChoice, isWingChoice } from './guardianOptions';
 import type { BackItemChoice, BackItemSlot, WingChoice, WingId } from './guardianOptions';
 import { sanitizeBadgeCosmetics } from './badgeCosmetics';
+import { activeWeaponStats, addDaysKey, critMultiplier, sanitizeLoadout, spellReadyDay, spellUnlocked, unlockedSpells } from './combat';
+import { COMPANION_ASSIST_DAMAGE, cappedBonus, comboBonus, companionAssistFor, nextComboCount, telegraphDamageMod, telegraphFor, terrainFor, victoryReward } from './combatExperience';
+import type { Telegraph } from './combatExperience';
+import type { SpellContext, WeaponStats } from './combat';
 import type { BadgeCosmeticPicks } from './badgeCosmetics';
 
 export const GUARDIAN_MOODS = ['celebrate', 'determined', 'tired', 'strong', 'struggling', 'thumbs-up'] as const;
@@ -69,6 +73,13 @@ export interface GuardianState {
   // earned, and the server save gate mirrors that, so a cosmetic
   // can never be self-granted. Undefined on old profiles.
   badgeCosmetics?: BadgeCosmeticPicks;
+  // Equipped spell loadout (Derek, Dec 20, 2026): spell ids picked
+  // in Customize guardian, 2 slots at first, 3 at Level 5, 4 at
+  // Level 9. Only equipped spells cast in Combat. Undefined on old
+  // profiles: normalize fills in the class starters. Locked or
+  // other-class picks are stripped on normalize and in the picker,
+  // so a loadout can never self-grant a spell.
+  equippedSpellIds?: string[];
 }
 
 export interface ProgressPhoto {
@@ -284,6 +295,19 @@ export interface ProfileDoc {
   // The day key keeps yesterday's casts from blocking today.
   bossCastsToday?: number;
   bossCastsDay?: string;
+  // Spell cooldowns (Dec 20, 2026): last local day each spell was
+  // cast, keyed by spell id. Big spells rest full days between
+  // casts, so the bigger spellbook cannot outrun boss pacing.
+  spellLastCastDay?: Record<string, string>;
+  // Combat experience (Dec 20, 2026): combo streak across cast days,
+  // once-a-day companion/terrain assist stamp, and optional combat
+  // sound/haptics (both off until the client turns them on).
+  combatComboCount?: number;
+  combatComboDay?: string;
+  combatComboBest?: number;
+  combatAssistDay?: string;
+  combatSound?: boolean;
+  combatHaptics?: boolean;
   // Protein meals logged (see ProteinMealEntry above) and the Power
   // Strike charge meter: how many charged hits were used on a day, so
   // the meter can be worked out from today's daily things without
@@ -422,6 +446,13 @@ export function defaultProfile(email = '', displayName = ''): ProfileDoc {
     quests: [],
     retests: [],
     bossHp: {},
+    spellLastCastDay: {},
+    combatComboCount: 0,
+    combatComboDay: '',
+    combatComboBest: 0,
+    combatAssistDay: '',
+    combatSound: false,
+    combatHaptics: false,
     proteinMeals: [],
     nutritionJournal: [],
     nutritionPlateau: {},
@@ -726,6 +757,28 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
   syncWeekAnchor(out);
   if (typeof out.bossCastsToday !== 'number') out.bossCastsToday = 0;
   if (typeof out.bossCastsDay !== 'string') out.bossCastsDay = '';
+  // Spell cooldowns: keep only real spell ids with real day keys.
+  {
+    const rawCd: unknown = out.spellLastCastDay;
+    const cd: Record<string, string> = {};
+    if (rawCd && typeof rawCd === 'object' && !Array.isArray(rawCd)) {
+      for (const [id, day] of Object.entries(rawCd as Record<string, unknown>)) {
+        if (SPELLS.some((sp) => sp.id === id) && typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)) cd[id] = day;
+      }
+    }
+    out.spellLastCastDay = cd;
+  }
+  // Combat experience fields: clamp counts, validate day keys,
+  // booleans default off. Corrupt values can never buy damage:
+  // bonuses are recomputed and capped in recordCast either way.
+  out.combatComboCount = typeof out.combatComboCount === 'number' && Number.isFinite(out.combatComboCount)
+    ? Math.max(0, Math.min(365, Math.floor(out.combatComboCount))) : 0;
+  out.combatComboBest = typeof out.combatComboBest === 'number' && Number.isFinite(out.combatComboBest)
+    ? Math.max(out.combatComboCount, Math.min(365, Math.floor(out.combatComboBest))) : out.combatComboCount;
+  if (typeof out.combatComboDay !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(out.combatComboDay)) out.combatComboDay = '';
+  if (typeof out.combatAssistDay !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(out.combatAssistDay)) out.combatAssistDay = '';
+  if (typeof out.combatSound !== 'boolean') out.combatSound = false;
+  if (typeof out.combatHaptics !== 'boolean') out.combatHaptics = false;
   // Earned gear (Dec 18, 2026): recomputed from current rules and
   // unioned with the validated ever-earned set, so gear is never
   // lost when a streak breaks, cardio drops, or the class switches,
@@ -755,8 +808,22 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
       if (byKind[kind] && !earnedSet.has(byKind[kind] as string)) delete byKind[kind];
     }
     out.guardian.equippedArmorByKind = byKind;
+    // Spell loadout: unlocked spells only, slot-capped, starters
+    // filled when empty, so Combat always has a castable spell.
+    out.guardian.equippedSpellIds = sanitizeLoadout(out.guardian.equippedSpellIds, spellContextForDoc(out));
   }
   return out;
+}
+
+/** Unlock context for spells: level, badges, bosses beaten, phase. */
+export function spellContextForDoc(doc: ProfileDoc): SpellContext {
+  return {
+    classId: doc.guardian?.classId,
+    level: levelForXp(doc.xp),
+    badges: Array.isArray(doc.badges) ? doc.badges.filter((b): b is string => typeof b === 'string') : [],
+    bossesBeaten: Object.values(doc.bossHp || {}).filter((hp) => typeof hp === 'number' && hp <= 0).length,
+    phase: phaseForDoc(doc),
+  };
 }
 
 export function levelForXp(xp: number): number {
@@ -1531,8 +1598,8 @@ export function localDayKey(d = new Date()): string {
 }
 
 /** Today, as a day key, on the client's local date. */
-export function todayDayKey(): string {
-  return localDayKey();
+export function todayDayKey(now: Date = new Date()): string {
+  return localDayKey(now);
 }
 
 /** Yesterday, as a day key, on the client's local date. */
@@ -3322,6 +3389,8 @@ export interface BossRoundLike {
   week: number;
   unlockPhase: number;
   maxHp: number;
+  land?: string;
+  name?: string;
 }
 
 /** A boss round opens in its week, in its phase, after approval.
@@ -3345,8 +3414,21 @@ export interface CastVerdict {
   castsLeft: number;
 }
 
-/** Can this spell be cast right now? Checks boss week and phase
- * gate, boss still standing, earned attacks left today, and mana.
+/** Weapon stats that apply to this profile's casts right now. */
+export function weaponStatsForDoc(doc: ProfileDoc): WeaponStats {
+  return activeWeaponStats(doc.guardian, new Set(earnedArmorIds(doc)));
+}
+
+/** Damage range shown on a spell button: spell roll plus weapon
+ * power. Crits land above this range and say so when they happen. */
+export function spellDamageRange(doc: ProfileDoc, spell: Spell): string {
+  const power = weaponStatsForDoc(doc).power;
+  return `${Math.round(spell.damage * 0.8) + power}-${Math.round(spell.damage * 1.2) + power}`;
+}
+
+/** Can this spell be cast right now? Checks the spell is unlocked
+ * and equipped, its cooldown has rested, boss week and phase gate,
+ * boss still standing, earned attacks left today, and mana.
  * A charged Power Strike costs 0 mana: pass costOverride 0. */
 export function canCastSpell(
   doc: ProfileDoc,
@@ -3357,6 +3439,16 @@ export function canCastSpell(
 ): CastVerdict {
   const castsLeft = castsLeftToday(doc);
   const cost = costOverride ?? spell.cost;
+  if (!spellUnlocked(spell, spellContextForDoc(doc))) {
+    return { ok: false, reason: `${spell.rarity === 'Mythical' ? '???' : spell.name} is not unlocked yet. ${spell.unlockLabel}`, castsLeft };
+  }
+  if (!(doc.guardian?.equippedSpellIds || []).includes(spell.id)) {
+    return { ok: false, reason: `${spell.name} is not in your equipped spells. Equip it in Gear, under Customize guardian, then come back.`, castsLeft };
+  }
+  const readyDay = spellReadyDay(spell, doc.spellLastCastDay?.[spell.id], todayDayKey(new Date(nowMs)));
+  if (readyDay) {
+    return { ok: false, reason: `${spell.name} is resting. Big spells rest ${spell.cooldownDays} full day${spell.cooldownDays === 1 ? '' : 's'} between casts. Ready again on ${readyDay}. Your other equipped spells still work.`, castsLeft };
+  }
   if (!assessmentApproved(doc)) {
     return { ok: false, reason: 'Boss rounds unlock once Derek approves your assessment.', castsLeft };
   }
@@ -3384,40 +3476,171 @@ export interface CastResult {
   dealt: number;
   newHp: number;
   beaten: boolean;
+  /** Total XP paid: first-cast XP plus any victory XP. */
   xp: number;
   castsLeft: number;
+  /** True when weapon Speed rolled a crit on this cast. */
+  crit: boolean;
+  /** Flat weapon Power included in dealt. */
+  weaponPower: number;
+  weaponName: string;
+  /** Mana returned: weapon Mana stat and rally telegraph. */
+  manaRefunded: number;
+  // Combat experience layer (Dec 20, 2026).
+  telegraph: Telegraph;
+  braced: boolean;
+  /** True when Brace blocked a heavy telegraph. */
+  blockedHeavy: boolean;
+  /** True when an unblocked heavy restarted the combo. */
+  comboReset: boolean;
+  combo: number;
+  comboBest: number;
+  /** Total capped bonus damage included in dealt (can be -2 guarded). */
+  bonus: number;
+  /** Plain lines naming each bonus, for the result text. */
+  bonusLines: string[];
+  companionName: string | null;
+  victoryXp: number;
+  victoryMana: number;
+}
+
+export interface CombatPreview {
+  telegraph: Telegraph;
+  combo: number;
+  comboBonus: number;
+  companionName: string | null;
+  companionDamage: number;
+  terrainLine: string | null;
+  terrainDamage: number;
+  /** Bonus if the client casts now, braced as given, spell cost as given. */
+  bonusIfCast: number;
+}
+
+/** Preview the combat experience numbers for the next cast, using
+ * the same helpers recordCast applies, so the telegraph card and
+ * the result text can never disagree. */
+export function combatPreviewForDoc(
+  doc: ProfileDoc,
+  boss: BossRoundLike,
+  opts: { braced?: boolean; spellCost?: number; nowMs?: number } = {},
+): CombatPreview {
+  const today = todayDayKey(opts.nowMs ? new Date(opts.nowMs) : undefined);
+  const telegraph = telegraphFor(boss.week, bossCastsUsedToday(doc));
+  const combo = nextComboCount(doc.combatComboCount || 0, doc.combatComboDay || '', today, addDaysKey(today, -1));
+  const firstCastToday = bossCastsUsedToday(doc) === 0;
+  const assistReady = firstCastToday && doc.combatAssistDay !== today;
+  const met = CREATURES.filter((c) => metCompanionIds(doc, opts.nowMs).has(c.id));
+  const companion = assistReady ? companionAssistFor(met, today) : null;
+  const terrain = boss.land ? terrainFor(boss.land) : null;
+  const terrainReady = Boolean(
+    assistReady && terrain && dailyAttacks(doc).items.some((i) => i.id === terrain.dailyId),
+  );
+  const parts = [
+    telegraphDamageMod(telegraph, opts.spellCost ?? 3, Boolean(opts.braced)),
+    // Combo damage pays on the first cast of the day only, so a
+    // long streak can never turn extra taps into a damage farm.
+    firstCastToday ? comboBonus(combo) : 0,
+    companion ? COMPANION_ASSIST_DAMAGE : 0,
+    terrainReady && terrain ? terrain.damage : 0,
+  ];
+  return {
+    telegraph,
+    combo,
+    comboBonus: firstCastToday ? comboBonus(combo) : 0,
+    companionName: companion ? companion.name : null,
+    companionDamage: companion ? COMPANION_ASSIST_DAMAGE : 0,
+    terrainLine: terrainReady && terrain ? `${terrain.land}: ${terrain.line}` : null,
+    terrainDamage: terrainReady && terrain ? terrain.damage : 0,
+    bonusIfCast: cappedBonus(parts),
+  };
 }
 
 /** Apply one cast: spend one earned attack and the mana, roll
- * damage, drop boss HP, pay first-cast XP. Returns null when the
- * cast is not allowed, changing nothing. Components call this
- * instead of hand-rolling mana, HP, and XP. */
+ * damage plus weapon Power, roll crit from weapon Speed, add the
+ * capped combat-experience bonus (telegraph, Brace block, combo,
+ * companion assist, terrain), drop boss HP, pay first-cast XP and
+ * any first-win victory reward, stamp the spell cooldown, and
+ * return weapon/rally mana. Returns null when the cast is not
+ * allowed, changing nothing. Components call this instead of
+ * hand-rolling mana, HP, and XP. Pass rand for tests: first call
+ * rolls damage, second rolls crit. */
 export function recordCast(
   doc: ProfileDoc,
   spell: Spell,
   boss: BossRoundLike,
-  opts: { costOverride?: number; rand?: () => number; nowMs?: number } = {},
+  opts: { costOverride?: number; rand?: () => number; nowMs?: number; braced?: boolean } = {},
 ): CastResult | null {
   const verdict = canCastSpell(doc, spell, boss, opts.costOverride, opts.nowMs);
   if (!verdict.ok) return null;
+  const rand = opts.rand ?? Math.random;
   const cost = opts.costOverride ?? spell.cost;
-  const xp = castXpFor(doc);
-  const dealt = rollDamage(spell.damage, opts.rand);
+  const today = todayDayKey(opts.nowMs ? new Date(opts.nowMs) : undefined);
+  const firstCastToday = bossCastsUsedToday(doc) === 0;
+  const preview = combatPreviewForDoc(doc, boss, { braced: opts.braced, spellCost: cost, nowMs: opts.nowMs });
+  const telegraph = preview.telegraph;
+  const braced = Boolean(opts.braced);
+  const blockedHeavy = telegraph.kind === 'heavy' && braced;
+  const comboReset = telegraph.kind === 'heavy' && !braced;
+  const bonusLines: string[] = [];
+  const teleMod = telegraphDamageMod(telegraph, cost, braced);
+  if (teleMod !== 0) bonusLines.push(`${telegraph.title} ${teleMod > 0 ? '+' : ''}${teleMod}`);
+  if (preview.comboBonus > 0) bonusLines.push(`Combo x${preview.combo} +${preview.comboBonus}`);
+  if (preview.companionName) bonusLines.push(`${preview.companionName} assists +${preview.companionDamage}`);
+  if (preview.terrainLine) bonusLines.push(`${preview.terrainLine} +${preview.terrainDamage}`);
+  const bonus = preview.bonusIfCast;
+  const stats = weaponStatsForDoc(doc);
+  const rolled = rollDamage(spell.damage, rand) + stats.power;
+  const crit = rand() * 100 < stats.speed;
+  const critDealt = crit ? Math.round(rolled * critMultiplier(stats)) : rolled;
+  // Bonus lands after crit so a crit never multiplies the capped
+  // bonus, and a guarded small spell still deals at least 1.
+  const dealt = Math.max(1, critDealt + bonus);
   const hp = (doc.bossHp || {})[boss.id] ?? boss.maxHp;
   const newHp = Math.max(0, hp - dealt);
+  const beaten = newHp === 0;
+  const victory = beaten ? victoryReward(boss.week) : { xp: 0, mana: 0 };
+  const xp = castXpFor(doc) + victory.xp;
   doc.mana = Math.max(0, doc.mana - cost);
+  const rallyMana = telegraph.kind === 'rally' ? 1 : 0;
+  const manaRefunded = Math.min(
+    (firstCastToday ? stats.mana : 0) + rallyMana,
+    10 - doc.mana,
+  );
+  doc.mana = Math.min(10, doc.mana + manaRefunded + victory.mana);
   doc.bossHp = { ...(doc.bossHp || {}), [boss.id]: newHp };
-  const today = todayDayKey();
   doc.bossCastsToday = doc.bossCastsDay === today ? (doc.bossCastsToday || 0) + 1 : 1;
   doc.bossCastsDay = today;
+  doc.spellLastCastDay = { ...(doc.spellLastCastDay || {}), [spell.id]: today };
+  // Combo: an unblocked heavy restarts the counter AFTER this cast
+  // still counted; every other cast extends or holds the streak.
+  const combo = comboReset ? 1 : preview.combo;
+  doc.combatComboCount = combo;
+  doc.combatComboDay = today;
+  doc.combatComboBest = Math.max(doc.combatComboBest || 0, preview.combo, combo);
+  if (firstCastToday) doc.combatAssistDay = today;
   doc.xp += xp;
-  return { dealt, newHp, beaten: newHp === 0, xp, castsLeft: castsLeftToday(doc) };
+  return {
+    dealt, newHp, beaten, xp, castsLeft: castsLeftToday(doc),
+    crit, weaponPower: stats.power, weaponName: stats.name, manaRefunded,
+    telegraph, braced, blockedHeavy, comboReset,
+    combo, comboBest: doc.combatComboBest, bonus, bonusLines,
+    companionName: preview.companionName,
+    victoryXp: victory.xp, victoryMana: victory.mana,
+  };
 }
 
-/** Spells this profile can cast, by class and level. */
+/** Spells this profile has unlocked, by class, level, badge, boss
+ * wins, and phase. */
 export function spellsForDoc(doc: ProfileDoc): Spell[] {
-  const level = levelForXp(doc.xp);
-  return SPELLS.filter((s) => (s.id === 'second-wind' ? level >= 9 : s.classId === 'any' || s.classId === doc.guardian?.classId));
+  return unlockedSpells(spellContextForDoc(doc));
+}
+
+/** Equipped loadout spells, in equip order. Normalize guarantees
+ * this is never empty for a guardian; the fallback covers a doc
+ * built by hand in a test. */
+export function equippedSpellsForDoc(doc: ProfileDoc): Spell[] {
+  const ids = sanitizeLoadout(doc.guardian?.equippedSpellIds, spellContextForDoc(doc));
+  return ids.map((id) => SPELLS.find((s) => s.id === id)).filter((s): s is Spell => !!s);
 }
 
 export function hasFullAccess(doc: ProfileDoc): boolean {

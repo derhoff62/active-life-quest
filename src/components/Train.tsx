@@ -3,6 +3,7 @@ import Assessment from './Assessment';
 import Workouts from './Workouts';
 import AttentionBadge from './AttentionBadge';
 import GuardianAvatar from './GuardianAvatar';
+import AvatarBars from './AvatarBars';
 import { assessmentPending, assessmentApproved, levelForXp, phaseForDoc, titleForLevel } from '../lib/store';
 import { PHASES } from '../lib/data';
 import { autoMood } from '../lib/mood';
@@ -30,6 +31,7 @@ export default function Train({ ctx }: { ctx: Ctx }) {
           collapsed, same small card as on Today. */}
       <div className="card gold-frame">
         <GuardianAvatar guardian={doc.guardian} backItemAllowed={assessmentApproved(doc)} level={level} size="large" face={autoMood(doc)?.face} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
+        <AvatarBars doc={doc} />
       </div>
       <p className="small" style={{ textAlign: 'center' }}>Your goal: <strong>{goalLabel}</strong> · {!doc.assessmentDone ? 'Phase not set yet. Your assessment sets it.' : `Phase ${phase}${phaseName ? ` (${phaseName})` : ''}${assessmentPending(doc) ? ', provisional (not final yet) until Derek approves your assessment' : ''}`}</p>
       {doc.goals.length === 0 && !doc.mainGoal && (

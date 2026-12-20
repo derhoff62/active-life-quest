@@ -10,6 +10,7 @@ import { retestDue, weighInDue, mainGoalType } from '../lib/badges';
 import { autoMood } from '../lib/mood';
 import AttentionBadge from './AttentionBadge';
 import GuardianAvatar from './GuardianAvatar';
+import AvatarBars from './AvatarBars';
 import BackToTop from './BackToTop';
 import { readDraft, writeDraft } from '../lib/drafts';
 
@@ -155,6 +156,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
           collapsed, same small card as on Today. */}
       <div className="card gold-frame">
         <GuardianAvatar guardian={doc.guardian} backItemAllowed={assessmentApproved(doc)} level={level} size="large" face={autoMood(doc)?.face} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
+        <AvatarBars doc={doc} />
       </div>
       {/* Collapse (Derek, Nov 28, 2026): the hero summary starts
           closed, with a badge when the assessment is waiting for

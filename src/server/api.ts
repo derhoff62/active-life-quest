@@ -1010,6 +1010,16 @@ function mergeCoachFields(
     incoming.mana = clampInt(incoming.mana, 0, 10, clampInt(stored.mana, 0, 10, 10));
     incoming.bossCastsToday = clampInt(incoming.bossCastsToday, 0, 15, 0);
     incoming.powerChargeUsed = clampInt(incoming.powerChargeUsed, 0, 1, 0);
+    // Combat experience counters: small clamps, day keys validated,
+    // toggles boolean. Bonuses are recomputed and capped client-side
+    // in recordCast, so these can never buy extra damage.
+    incoming.combatComboCount = clampInt(incoming.combatComboCount, 0, 365, 0);
+    incoming.combatComboBest = clampInt(incoming.combatComboBest, 0, 365, 0);
+    for (const f of ["combatComboDay", "combatAssistDay"]) {
+      if (typeof incoming[f] !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(incoming[f] as string)) incoming[f] = "";
+    }
+    incoming.combatSound = incoming.combatSound === true;
+    incoming.combatHaptics = incoming.combatHaptics === true;
     let level = 1;
     let need = 100;
     let remaining = cleanNum(incoming.xp);
@@ -2138,6 +2148,96 @@ app.put("/api/profile", async (c) => {
       }
       if (Object.keys(clean).length) guardian.badgeCosmetics = clean;
       else delete guardian.badgeCosmetics;
+    }
+  }
+  // Spell loadout + cooldown gate (Dec 20, 2026): equipped spells
+  // must be real, unlocked for the guardian's class (level, badge,
+  // boss wins, phase read from the merged profile, the same accepted
+  // residual gap as XP and badges), deduped, and slot-capped.
+  // Cooldown stamps only move forward: a tampered save cannot clear
+  // a resting spell by deleting its last-cast day. Mirrors
+  // sanitizeLoadout in lib/combat.ts; keep the unlock table in step
+  // with SPELLS in lib/data.ts.
+  {
+    const guardian = profile.guardian as Record<string, unknown> | null;
+    if (guardian) {
+      const classId = typeof guardian.classId === "string" ? guardian.classId : "Guardian";
+      const xp = typeof profile.xp === "number" && Number.isFinite(profile.xp) ? Math.max(0, profile.xp) : 0;
+      let level = 1;
+      let need = 100;
+      let remaining = xp;
+      while (remaining >= need && level < 30) {
+        remaining -= need;
+        level += 1;
+        need = 100 + (level - 1) * 25;
+      }
+      const earnedBadges = new Set(
+        (Array.isArray(profile.badges) ? profile.badges : []).filter(
+          (x): x is string => typeof x === "string" && BADGE_IDS_SERVER.has(x),
+        ),
+      );
+      const bossesBeaten = Object.values(
+        (profile.bossHp && typeof profile.bossHp === "object" ? profile.bossHp : {}) as Record<string, unknown>,
+      ).filter((hp) => typeof hp === "number" && hp <= 0).length;
+      const phase = correctiveBlockForStored(existing)
+        ? 1
+        : Number(profile.phaseOverride || asRecord(profile.assessment).startingPhase || 1);
+      // id -> [classId, unlockKind, unlockValue]
+      const SPELL_UNLOCKS: Record<string, [string, string, string | number]> = {
+        "shield-wall": ["Guardian", "starter", 0], "stone-grip": ["Guardian", "starter", 0],
+        "guardians-oath": ["Guardian", "level", 3], "mountain-slam": ["Guardian", "badge", "first-pr"],
+        "aegis-nova": ["Guardian", "boss", 1], "summit-judgment": ["Guardian", "phase", 4],
+        "dawnbrand-verdict": ["Guardian", "badge", "year-finisher"],
+        "steady-aim": ["Ranger", "starter", 0], "forest-step": ["Ranger", "starter", 0],
+        "quick-shot": ["Ranger", "level", 3], "thorn-volley": ["Ranger", "badge", "150-club"],
+        "gale-piercer": ["Ranger", "boss", 1], "starfall-arrow": ["Ranger", "phase", 4],
+        "moonshot": ["Ranger", "badge", "ten-prs"],
+        "deep-rest": ["Spellweaver", "starter", 0], "clear-mind": ["Spellweaver", "starter", 0],
+        "ember-spark": ["Spellweaver", "level", 3], "dream-current": ["Spellweaver", "badge", "sleep-30"],
+        "astral-bloom": ["Spellweaver", "boss", 1], "eclipse-weave": ["Spellweaver", "phase", 4],
+        "worldroot-awakening": ["Spellweaver", "badge", "year-finisher"],
+        "trail-spark": ["any", "level", 5], "second-wind": ["any", "level", 9],
+        "ember-surge": ["any", "badge", "twenty-five-workouts"], "phoenix-rally": ["any", "boss", 3],
+      };
+      const unlocked = (id: string): boolean => {
+        const u = SPELL_UNLOCKS[id];
+        if (!u) return false;
+        if (u[0] !== "any" && u[0] !== classId) return false;
+        if (u[1] === "starter") return true;
+        if (u[1] === "level") return level >= Number(u[2]);
+        if (u[1] === "badge") return earnedBadges.has(String(u[2]));
+        if (u[1] === "boss") return bossesBeaten >= Number(u[2]);
+        return phase >= Number(u[2]);
+      };
+      const slots = level >= 9 ? 4 : level >= 5 ? 3 : 2;
+      const rawLoadout = Array.isArray(guardian.equippedSpellIds) ? guardian.equippedSpellIds : [];
+      const cleanLoadout: string[] = [];
+      for (const id of rawLoadout) {
+        if (typeof id === "string" && unlocked(id) && !cleanLoadout.includes(id)) cleanLoadout.push(id);
+      }
+      const capped = cleanLoadout.slice(0, slots);
+      if (capped.length === 0) {
+        const starters = Object.keys(SPELL_UNLOCKS).filter(
+          (id) => SPELL_UNLOCKS[id][0] === classId && SPELL_UNLOCKS[id][1] === "starter",
+        );
+        guardian.equippedSpellIds = starters.slice(0, slots);
+      } else {
+        guardian.equippedSpellIds = capped;
+      }
+    }
+    // Cooldowns: real spell ids, real day keys, newest stamp wins
+    // between stored and incoming so rest cannot be tampered away.
+    {
+      const storedCd = asRecord(existing?.spellLastCastDay);
+      const incomingCd = asRecord(profile.spellLastCastDay);
+      const cleanCd: Record<string, string> = {};
+      for (const id of new Set([...Object.keys(storedCd), ...Object.keys(incomingCd)])) {
+        const days = [storedCd[id], incomingCd[id]].filter(
+          (d): d is string => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d),
+        );
+        if (days.length) cleanCd[id] = days.sort()[days.length - 1];
+      }
+      profile.spellLastCastDay = cleanCd;
     }
   }
   const nextVersion = storedVersion + 1;

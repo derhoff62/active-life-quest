@@ -6,7 +6,7 @@
 // section badge of its own. The helper rules below (workout due,
 // retest due, weigh-in due, boss ready, and the rest) stay: the
 // section badges and the remaining notices still use them.
-import { ARMOR, BOSS_ROUNDS, CREATURES, GOAL_TYPES, SPELLS } from './data';
+import { ARMOR, BOSS_ROUNDS, CREATURES, GOAL_TYPES } from './data';
 import { clientUnreadCount } from './thread';
 import { RETEST_WEEKS } from './yearPlan';
 import {
@@ -19,6 +19,7 @@ import {
   assessmentApproved,
   todayDayKey,
   yesterdayDayKey,
+  equippedSpellsForDoc,
   type ProfileDoc,
 } from './store';
 
@@ -261,7 +262,8 @@ export function proteinIsCoreForGoal(doc: ProfileDoc): boolean {
 /** First boss round that is unlocked, unbeaten, and affordable, or null. */
 export function readyBoss(doc: ProfileDoc): { id: string; week: number; name: string; land: string; maxHp: number; hp: number } | null {
   if (!assessmentApproved(doc)) return null;
-  const cheapestSpell = Math.min(...SPELLS.map((s) => s.cost));
+  const equipped = equippedSpellsForDoc(doc);
+  const cheapestSpell = equipped.length ? Math.min(...equipped.map((s) => s.cost)) : Infinity;
   const r = BOSS_ROUNDS.find((x) => {
     const hp = (doc.bossHp || {})[x.id] ?? x.maxHp;
     // Week gate and phase gate, plus an earned attack left today:

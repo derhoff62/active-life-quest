@@ -192,6 +192,10 @@ function clearAssessmentDraft(email: string) {
   try {
     localStorage.removeItem(`active-life-quest-assessment-draft-v1:${encodeURIComponent((email || 'local').toLowerCase())}`);
     localStorage.removeItem(`active-life-quest-onboarding-draft-v1:${encodeURIComponent((email || 'local').toLowerCase())}`);
+    // Unsaved Customize guardian changes persist the same way
+    // (Armor.tsx); sign-out and account delete must clear them too,
+    // or the next person on a shared device inherits the picks.
+    localStorage.removeItem(`active-life-quest-customize-draft-v1:${encodeURIComponent((email || 'local').toLowerCase())}`);
   } catch {
     /* storage unavailable */
   }

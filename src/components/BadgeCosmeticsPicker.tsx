@@ -13,7 +13,12 @@ import {
 import type { BadgeCosmeticPicks, BadgeCosmeticSlot } from '../lib/badgeCosmetics';
 
 function scrubHow(how: string): string {
-  return how.replace(/the Week (?:1[3-9]|[2-4][0-9]|5[0-2]) (retest|boss round)/g, "that stretch's $1");
+  // Hide the future week number, name which stretch it belongs to.
+  return how.replace(/the Week (1[3-9]|[2-4][0-9]|5[0-2]) (retest|boss round)/g, (_m, w, kind) => {
+    const week = Number(w);
+    const stretch = week <= 24 ? 'second' : week <= 36 ? 'third' : week <= 48 ? 'fourth' : 'final';
+    return `the ${stretch} stretch's ${kind}`;
+  });
 }
 
 export default function BadgeCosmeticsPicker({

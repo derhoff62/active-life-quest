@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import type { Ctx } from '../App';
 import { ARMOR, CLASSES, CLASS_GOOD_FOR, CLASS_WORKOUT_FOCUS } from '../lib/data';
 import type { ArmorPiece } from '../lib/types';
-import { assessmentApproved, earnedArmorIds, earnedBackItemSlots, levelForXp, titleForLevel } from '../lib/store';
+import { assessmentApproved, earnedArmorIds, earnedBackItemSlots, levelForXp, phaseForDoc, titleForLevel, weaponStatsForDoc } from '../lib/store';
+import { pickerSpells, rarityOf, sanitizeLoadout, spellDisplayName, spellSlots, spellUnlocked, starterWeaponStats, weaponStats, weaponStatsLine } from '../lib/combat';
+import type { WeaponStats } from '../lib/combat';
+import { SpellIcon } from './SpellIcon';
 import { newGearIds } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
 import { armorKind, equipSlot, equippedArmorPieces, equippedWeaponName, weaponKind } from '../lib/equip';
@@ -10,10 +13,11 @@ import { showToast } from '../lib/toast';
 import type { GuardianState } from '../lib/store';
 import type { ClassId } from '../lib/types';
 import GuardianAvatar, { type PuppetAction } from './GuardianAvatar';
+import AvatarBars from './AvatarBars';
 import GuardianEmote, { EMOTES } from './GuardianEmote';
 import { GearIcon } from './GearIcon';
 import BadgeCosmeticsPicker from './BadgeCosmeticsPicker';
-import { equippedCosmetic } from '../lib/badgeCosmetics';
+import { equippedCosmetic, sanitizeBadgeCosmetics } from '../lib/badgeCosmetics';
 export { GearIcon } from './GearIcon';
 
 // Same color, gem, hair, and build options as onboarding, so a client can
@@ -35,6 +39,8 @@ import {
   BACK_ITEM_SLOTS,
   WING_TO_SLOT,
   hairForLook,
+  isBackItemChoice,
+  isWingChoice,
 } from '../lib/guardianOptions';
 import type { BackItemChoice } from '../lib/guardianOptions';
 const COLORS = [...GUARDIAN_COLORS];
@@ -67,9 +73,26 @@ const CLAMP2 = { display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'v
 const CLAMP1 = { display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' } as const;
 
 // Future stretch week numbers stay hidden in gear how lines: the
-// stretch is named, not the week count.
+// stretch is named, not the week count. Name WHICH stretch, or a
+// hidden helm's "that stretch's boss round" says nothing at all.
 function scrubHow(how: string): string {
-  return how.replace(/the Week (?:1[3-9]|[2-4][0-9]|5[0-2]) (retest|boss round)/g, "that stretch's $1");
+  return how.replace(/the Week (1[3-9]|[2-4][0-9]|5[0-2]) (retest|boss round)/g, (_m, w, kind) => {
+    const week = Number(w);
+    const stretch = week <= 24 ? 'second' : week <= 36 ? 'third' : week <= 48 ? 'fourth' : 'final';
+    return `the ${stretch} stretch's ${kind}`;
+  });
+}
+
+// The spot a piece equips into, in plain words, so the button says
+// what it will replace (a tabard and a chestplate share the chest
+// spot; a circlet and a crown share the crown spot).
+function equipSpotLabel(piece: ArmorPiece): string {
+  const wk = weaponKind(piece);
+  if (wk) return wk === 'shield' ? 'shield (weapon spot)' : 'weapon';
+  return {
+    helm: 'helm', crown: 'crown spot', chest: 'chest spot', boots: 'boots spot',
+    cloak: 'cloak spot', hands: 'hands spot', belt: 'belt', pauldrons: 'shoulders spot', trim: 'armor',
+  }[armorKind(piece)];
 }
 
 // One gear row. Compact by default: name, tier, Earned / Equipped pills,
@@ -77,18 +100,23 @@ function scrubHow(how: string): string {
 // the client taps Details, so the vault no longer reads as a wall of
 // stats. Hidden Legendary / Mythical pieces keep their old shape: name
 // stays "???", only the tier and the way to unlock show.
-function GearCard({ piece, earned, equipped, expanded, onToggleEquip, onToggleDetails }: {
+function GearCard({ piece, earned, equipped, expanded, onToggleEquip, onToggleDetails, compareWeapon }: {
   piece: ArmorPiece;
   earned: boolean;
   equipped?: boolean;
   expanded?: boolean;
   onToggleEquip?: () => void;
   onToggleDetails?: () => void;
+  /** Stats of the weapon in hand now, for compare lines. */
+  compareWeapon?: WeaponStats;
 }) {
+  const rarity = rarityOf(piece);
+  const stats = weaponKind(piece) ? weaponStats(piece) : null;
   if (!earned && (piece.tier === 'Legendary' || piece.tier === 'Mythical')) {
     return (
-      <div className={`gear-item rarity-${piece.tier.toLowerCase()} gear-hidden`}>
+      <div className={`gear-item rarity-${rarity.toLowerCase()} gear-hidden`}>
         <span className="gear-shine" aria-hidden />
+        {rarity === 'Mythical' && <><span className="gear-sparkle" aria-hidden>✦</span><span className="gear-sparkle second" aria-hidden>✦</span></>}
         <svg width="40" height="40" viewBox="0 0 40 40" role="img" aria-label="Hidden gear" style={{ flexShrink: 0 }}>
           <circle cx="20" cy="20" r="16" fill="none" stroke="#7b2fbe" strokeWidth="2" strokeDasharray="4 3" />
           <text x="20" y="27" textAnchor="middle" fontSize="18" fontWeight="700" fill="#7b2fbe">?</text>
@@ -96,7 +124,7 @@ function GearCard({ piece, earned, equipped, expanded, onToggleEquip, onToggleDe
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="row" style={{ gap: 6 }}>
             <strong>???</strong>
-            <span className={`tier-pill tier-${piece.tier.toLowerCase()}`}>{piece.tier}</span>
+            <span className={`tier-pill tier-${rarity.toLowerCase()}`}>{rarity}</span>
             <span className="tier-pill">Hidden until earned</span>
           </div>
           <p className="small" style={{ margin: '2px 0' }}>To unlock: {scrubHow(piece.how)}</p>
@@ -105,16 +133,16 @@ function GearCard({ piece, earned, equipped, expanded, onToggleEquip, onToggleDe
     );
   }
   return (
-    <div className={`gear-item rarity-${piece.tier.toLowerCase()}${earned ? ' earned' : ''}`}>
-      {(piece.tier === 'Legendary' || piece.tier === 'Mythical') && <span className="gear-shine" aria-hidden />}
-      {piece.tier === 'Mythical' && <span className="gear-sparkle" aria-hidden>✦</span>}
-      {piece.tier === 'Mythical' && <span className="gear-sparkle second" aria-hidden>✦</span>}
-      {piece.tier === 'Legendary' && <span className="gear-sparkle" aria-hidden>✦</span>}
+    <div className={`gear-item rarity-${rarity.toLowerCase()}${earned ? ' earned' : ''}`}>
+      {(rarity === 'Epic' || rarity === 'Legendary' || rarity === 'Mythical') && <span className="gear-shine" aria-hidden />}
+      {rarity === 'Mythical' && <span className="gear-sparkle" aria-hidden>✦</span>}
+      {rarity === 'Mythical' && <span className="gear-sparkle second" aria-hidden>✦</span>}
+      {(rarity === 'Epic' || rarity === 'Legendary') && <span className="gear-sparkle" aria-hidden>✦</span>}
       <GearIcon piece={piece} />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div className="row" style={{ gap: 6 }}>
           <strong>{piece.name}</strong>
-          <span className={`tier-pill tier-${piece.tier.toLowerCase()}`}>{piece.tier}</span>
+          <span className={`tier-pill tier-${rarity.toLowerCase()}`}>{rarity}</span>
           {earned ? <span className="tier-pill tier-earned">Earned</span> : <span className="tier-pill">Not earned yet</span>}
           {equipped && <span className="tier-pill">Equipped</span>}
         </div>
@@ -122,6 +150,24 @@ function GearCard({ piece, earned, equipped, expanded, onToggleEquip, onToggleDe
           <>
             <p className="small" style={{ margin: '2px 0' }}>{scrubHow(piece.how)}</p>
             <p className="small muted" style={{ margin: 0 }}>Effect: {piece.effect}</p>
+            {stats && (
+              <div className="weapon-stats" aria-label={`${piece.name} weapon stats`}>
+                <p className="small" style={{ margin: '4px 0 0' }}><strong>Weapon stats:</strong> {weaponStatsLine(stats)}</p>
+                <p className="small muted" style={{ margin: 0 }}>{stats.special} Power adds damage to every cast. Speed is your crit chance. Crit is extra damage when a crit lands.{stats.mana ? ' Mana comes back on your first cast each day.' : ''}</p>
+                {compareWeapon && !equipped && (
+                  <p className="small" style={{ margin: '2px 0 0' }}>
+                    <strong>Vs {compareWeapon.name} in hand:</strong>{' '}
+                    {([
+                      ['Power', stats.power - compareWeapon.power],
+                      ['Speed', stats.speed - compareWeapon.speed],
+                      ['Crit', stats.crit - compareWeapon.crit],
+                      ['Mana', stats.mana - compareWeapon.mana],
+                    ] as const).map(([label, d]) => `${label} ${d > 0 ? `+${d}` : d < 0 ? `${d}` : 'same'}`).join(' · ')}
+                  </p>
+                )}
+                {equipped && <p className="small" style={{ margin: '2px 0 0' }}>This is the weapon in your hand now. Its stats apply to every cast.</p>}
+              </div>
+            )}
             {earned && (
               <p className="small" style={{ margin: '4px 0 0' }}><strong>Coach tip:</strong> {piece.tip}</p>
             )}
@@ -135,7 +181,7 @@ function GearCard({ piece, earned, equipped, expanded, onToggleEquip, onToggleDe
           )}
           {earned && onToggleEquip && (
             <button type="button" onClick={onToggleEquip} aria-label={`${equipped ? 'Unequip' : 'Equip'} ${piece.name}`}>
-              {equipped ? 'Unequip' : `Equip ${equipSlot(piece) === 'weapon' ? 'weapon' : 'armor'}`}
+              {equipped ? 'Unequip' : `Equip ${equipSpotLabel(piece)}`}
             </button>
           )}
         </div>
@@ -162,6 +208,7 @@ const GEAR_GROUPS: { id: string; label: string; test: (a: ArmorPiece) => boolean
 export default function Armor({ ctx }: { ctx: Ctx }) {
   const { doc, update, go } = ctx;
   const [equipAction, setEquipAction] = useState<PuppetAction | null>(null);
+  const [previewCast, setPreviewCast] = useState<{ spellId: string; rarity: string; name: string } | null>(null);
   // The "new gear" badge and the top notice stay while you are on this
   // tab, and clear when you leave it: the seen count is only ever raised
   // on unmount. Refs, not the first render's closure, so leaving never
@@ -239,6 +286,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
     ...equippedArmorPieces(doc.guardian).filter((p) => earned.has(p.id)).map((p) => p.id),
   ]);
   const gearCardProps = (a: ArmorPiece) => ({
+    compareWeapon: weaponStatsForDoc(doc),
     earned: isEarned(a),
     equipped: equippedIds.has(a.id),
     expanded: expandedGearId === a.id,
@@ -276,8 +324,30 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
     if (!gearQuery) return true;
     // Hidden Legendary/Mythical names stay hidden in search too.
     const hidden = !isEarned(a) && (a.tier === 'Legendary' || a.tier === 'Mythical');
-    const hay = [hidden ? '???' : a.name, a.tier, groupLabel, scrubHow(a.how)].join(' ').toLowerCase();
-    return hay.includes(gearQuery);
+    // Plain words a beginner types, not just exact piece names:
+    // the placeholder says "sword", but every sword-kind piece is
+    // named Blade/Greatblade/Shortblade (and the one Sword is a
+    // hidden Mythical), so "sword" used to match nothing at all.
+    // Kind synonyms never leak a hidden name.
+    const wk = weaponKind(a);
+    const kindWords = wk
+      ? `${wk} weapon ${wk === 'sword' ? 'blade' : ''} ${wk === 'bow' ? 'longbow arrow' : ''}`
+      : {
+          helm: 'helm helmet', crown: 'crown circlet', chest: 'chest chestplate tabard armor',
+          boots: 'boots greaves leggings legs', hands: 'hands gloves gauntlets bracers',
+          cloak: 'cloak mantle cape', belt: 'belt', pauldrons: 'pauldrons shoulders', trim: 'trim',
+        }[armorKind(a)];
+    const hay = [
+      hidden ? '???' : a.name, a.tier, groupLabel, kindWords, scrubHow(a.how),
+      // Earned pieces can also be found by set and effect; hidden
+      // pieces keep both back so search cannot reveal them early.
+      hidden ? '' : `${a.set || ''} ${a.effect}`,
+      isEarned(a) ? 'earned' : 'locked not earned',
+      equippedIds.has(a.id) ? 'equipped wearing' : '',
+    ].join(' ').toLowerCase().replace(/['’]/g, '');
+    // Every word must match, so "rare boots" and "travelers boots"
+    // (no apostrophe) both work instead of matching nothing.
+    return gearQuery.replace(/['’]/g, '').split(/\s+/).every((word) => hay.includes(word));
   };
   const gearGroups = GEAR_GROUPS.map((g) => {
     const pieces = ARMOR.filter((a) => GEAR_GROUPS.find((x) => x.test(a))?.id === g.id)
@@ -304,6 +374,13 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
     doc.guardian?.backItem
     ?? (doc.guardian?.wing && doc.guardian.wing !== 'none' ? WING_TO_SLOT[doc.guardian.wing] : undefined)
     ?? (doc.guardian?.wing === 'none' ? 'none' : backApproved && levelForXp(doc.xp) >= 8 ? 'level8' : 'none');
+  const spellCtxFor = (classId: ClassId) => ({
+    classId,
+    level: levelForXp(doc.xp),
+    badges: doc.badges || [],
+    bossesBeaten: Object.values(doc.bossHp || {}).filter((hp) => typeof hp === 'number' && hp <= 0).length,
+    phase: phaseForDoc(doc),
+  });
   const [showCustomize, setShowCustomize] = useState(false);
   const [draft, setDraft] = useState<GuardianState>(DEFAULT_DRAFT);
   const [customizeMsg, setCustomizeMsg] = useState('');
@@ -330,7 +407,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
   // change and must not demand the throw-away confirm. Equipped gear
   // and the legacy color field are not edited here, so they are out.
   const canonicalDraft = (d: GuardianState): string => {
-    const picks = d.badgeCosmetics
+    const picks = d.badgeCosmetics && typeof d.badgeCosmetics === 'object' && !Array.isArray(d.badgeCosmetics)
       ? Object.fromEntries(Object.entries(d.badgeCosmetics).filter(([, v]) => v).sort(([a], [b]) => a.localeCompare(b)))
       : {};
     return JSON.stringify({
@@ -340,6 +417,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
       legColor: d.legColor, capeColor: d.capeColor, mood: d.mood || 'determined',
       backItem: d.backItem ?? shownBackSlot,
       badgeCosmetics: Object.keys(picks).length ? picks : undefined,
+      equippedSpellIds: sanitizeLoadout(d.equippedSpellIds, spellCtxFor(d.classId)),
     });
   };
   const customizeDraftKey = `active-life-quest-customize-draft-v1:${encodeURIComponent((doc.email || 'local').toLowerCase())}`;
@@ -377,25 +455,70 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
       wing: g?.wing,
       backItem: g?.backItem,
       badgeCosmetics: g?.badgeCosmetics ? { ...g.badgeCosmetics } : undefined,
+      equippedSpellIds: sanitizeLoadout(g?.equippedSpellIds, spellCtxFor((CLASSES.some((c) => c.id === g?.classId) ? g?.classId : 'Guardian') as ClassId)),
     };
     // Pick up unsaved customize changes left behind by a tab switch
     // or refresh, but only when they were made against this exact
     // saved guardian. A stale draft against a changed guardian is
     // dropped instead of silently overwriting newer picks.
     let restored: GuardianState | null = null;
+    let restoredHair: Record<'Female' | 'Male', string> | null = null;
+    let restoredPartColors: boolean | null = null;
     try {
       const raw = localStorage.getItem(customizeDraftKey);
       const parsed: unknown = raw ? JSON.parse(raw) : null;
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        const rec = parsed as { start?: unknown; draft?: unknown };
+        const rec = parsed as { start?: unknown; draft?: unknown; hairByLook?: unknown; showPartColors?: unknown };
         if (rec.start === canonicalDraft(startDraft) && rec.draft && typeof rec.draft === 'object' && !Array.isArray(rec.draft)) {
+          // Validate every field against the picker lists. The raw
+          // spread used to let a corrupt draft (bogus classId, look,
+          // backItem, colors) crash Customize on open
+          // (BACK_ITEMS[classId], HAIR_OPTIONS[look]) or leave a
+          // picker with nothing checked. Bad fields fall back to
+          // the saved guardian; good picks are kept exactly.
           const d = rec.draft as Partial<GuardianState>;
+          const pickFrom = <T extends string>(list: readonly T[], v: unknown, fallback: T): T =>
+            (typeof v === 'string' && (list as readonly string[]).includes(v) ? v as T : fallback);
+          const rLook = d.look === 'Male' || d.look === 'Female' ? d.look : startDraft.look;
           restored = {
-            ...startDraft, ...d,
+            ...startDraft,
             name: typeof d.name === 'string' ? d.name.slice(0, 40) : startDraft.name,
+            classId: pickFrom(CLASSES.map((c) => c.id), d.classId, startDraft.classId),
+            color: pickFrom(COLORS, d.color, startDraft.color),
+            gem: pickFrom(GEMS, d.gem, startDraft.gem),
+            cape: typeof d.cape === 'boolean' ? d.cape : startDraft.cape,
+            look: rLook,
+            hair: hairForLook(rLook, typeof d.hair === 'string' ? d.hair : undefined),
+            hairColor: pickFrom(HAIR_COLORS, d.hairColor, startDraft.hairColor || 'Brown'),
+            build: pickFrom(BUILD_OPTIONS, d.build, startDraft.build || 'Athletic'),
+            skinColor: pickFrom(SKIN_TONES, d.skinColor, startDraft.skinColor || 'Light'),
+            bodyColor: pickFrom(COLORS, d.bodyColor, startDraft.bodyColor || startDraft.color),
+            armColor: pickFrom(COLORS, d.armColor, startDraft.armColor || startDraft.color),
+            legColor: pickFrom(COLORS, d.legColor, startDraft.legColor || startDraft.color),
+            capeColor: pickFrom(COLORS, d.capeColor, startDraft.capeColor || startDraft.color),
+            mood: EMOTES.some((e) => e.id === d.mood) ? d.mood : startDraft.mood,
+            // Back item must also be earned (or the one already
+            // showing): a corrupt draft naming a locked slot used
+            // to preview and save it locally as if earned. The
+            // server strips it on save, but the client must not
+            // show a self-granted item in the meantime.
+            wing: isWingChoice(d.wing) && (d.wing === 'none' || (earnedBack as string[]).includes(WING_TO_SLOT[d.wing]) || WING_TO_SLOT[d.wing] === shownBackSlot)
+              ? d.wing : startDraft.wing,
+            backItem: isBackItemChoice(d.backItem) && (d.backItem === 'none' || (earnedBack as string[]).includes(d.backItem) || d.backItem === shownBackSlot)
+              ? d.backItem : startDraft.backItem,
+            badgeCosmetics: sanitizeBadgeCosmetics(d.badgeCosmetics, doc.badges || []),
+            equippedSpellIds: sanitizeLoadout(d.equippedSpellIds, spellCtxFor(pickFrom(CLASSES.map((c) => c.id), d.classId, startDraft.classId))),
             equippedWeaponId: startDraft.equippedWeaponId,
             equippedArmorByKind: startDraft.equippedArmorByKind,
           };
+          if (rec.hairByLook && typeof rec.hairByLook === 'object' && !Array.isArray(rec.hairByLook)) {
+            const h = rec.hairByLook as Record<string, unknown>;
+            restoredHair = {
+              Female: hairForLook('Female', typeof h.Female === 'string' ? h.Female : undefined),
+              Male: hairForLook('Male', typeof h.Male === 'string' ? h.Male : undefined),
+            };
+          }
+          if (typeof rec.showPartColors === 'boolean') restoredPartColors = rec.showPartColors;
           if (canonicalDraft(restored) === canonicalDraft(startDraft)) restored = null;
         } else {
           clearPersistedDraft();
@@ -404,13 +527,13 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
     } catch { /* corrupt draft: start clean */ }
     setDraft(restored ?? startDraft);
     setDraftStart(canonicalDraft(startDraft));
-    setHairByLook({
+    setHairByLook(restoredHair ?? {
       Female: look === 'Female' ? startDraft.hair || DEFAULT_HAIR.Female : DEFAULT_HAIR.Female,
       Male: look === 'Male' ? startDraft.hair || DEFAULT_HAIR.Male : DEFAULT_HAIR.Male,
     });
     // Cape is an accent (Crimson on the default Guardian), so a
     // different cape alone does not open the 44-button part picker.
-    setShowPartColors([startDraft.armColor, startDraft.legColor].some((v) => v !== startDraft.bodyColor));
+    setShowPartColors(restoredPartColors ?? [startDraft.armColor, startDraft.legColor].some((v) => v !== startDraft.bodyColor));
     setConfirmDiscard(false);
     setNameError('');
     setCustomizeMsg(restored ? 'Picked up your unsaved customize changes from last time. Save guardian to keep them, or Cancel to throw them away.' : '');
@@ -424,10 +547,10 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
   useEffect(() => {
     if (!showCustomize) return;
     try {
-      if (draftDirty) localStorage.setItem(customizeDraftKey, JSON.stringify({ start: draftStart, draft }));
+      if (draftDirty) localStorage.setItem(customizeDraftKey, JSON.stringify({ start: draftStart, draft, hairByLook, showPartColors }));
       else localStorage.removeItem(customizeDraftKey);
     } catch { /* storage unavailable: the form still works this visit */ }
-  }, [showCustomize, draftDirty, draft, draftStart, customizeDraftKey]);
+  }, [showCustomize, draftDirty, draft, draftStart, customizeDraftKey, hairByLook, showPartColors]);
   useEffect(() => {
     if (!draftDirty) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
@@ -442,10 +565,22 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
     const bar = previewRef.current;
     const card = bar?.parentElement;
     if (!bar || !card) return;
-    const margin = `${bar.offsetHeight + 12}px`;
-    card.querySelectorAll('button, input, select, textarea, summary').forEach((el) => {
-      (el as HTMLElement).style.scrollMarginTop = margin;
-    });
+    const stamp = () => {
+      // The bar sticks at top: env(safe-area-inset-top), so the
+      // margin must include that inset or a focused picker lands
+      // underneath the bar on a notched iPhone.
+      const margin = `calc(${bar.offsetHeight + 12}px + env(safe-area-inset-top))`;
+      card.querySelectorAll('button, input, select, textarea, summary').forEach((el) => {
+        (el as HTMLElement).style.scrollMarginTop = margin;
+      });
+    };
+    stamp();
+    // Rotation or a system font-size change can grow the bar with
+    // no re-render; re-stamp when its height actually changes.
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(stamp);
+    ro.observe(bar);
+    return () => ro.disconnect();
   });
   useEffect(() => {
     if (confirmDiscard) confirmRef.current?.scrollIntoView({ block: 'center' });
@@ -486,7 +621,8 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
     if (!doc.guardian) return;
     if (!earned.has(piece.id) && !equippedIds.has(piece.id)) return;
     setEquipAction('spin');
-    window.setTimeout(() => setEquipAction(null), 2600);
+    // 2 full spin loops (1.6s each): 2600ms cut the spin mid-squeeze.
+    window.setTimeout(() => setEquipAction(null), 3200);
     const slot = equipSlot(piece);
     if (slot === 'weapon') {
       const isEquipped = doc.guardian.equippedWeaponId === piece.id;
@@ -528,6 +664,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           never does. */}
       <div className="card gold-frame" ref={heroRef}>
         <GuardianAvatar guardian={doc.guardian} level={levelForXp(doc.xp)} size="large" backItemAllowed={backApproved} action={equipAction ?? undefined} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${levelForXp(doc.xp)} ${titleForLevel(levelForXp(doc.xp))} · ${doc.xp} XP`} />
+        <AvatarBars doc={doc} />
         {/* Name, level, title, and XP ride in the avatar label, once,
             same as every other tab (Dec 17, 2026 dedupe). */}
 
@@ -560,7 +697,15 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           <div className="guardian-sticky-preview" ref={previewRef} style={{ marginTop: 0 }}>
             {/* No wave action here: the wave smile overrode the mood
                 face, so 4 of 6 moods looked identical in preview. */}
-            <GuardianAvatar guardian={draft} level={levelForXp(doc.xp)} size="compact" backItemAllowed={backApproved} face={draft.mood} label={`${draft.name.trim() || 'Your guardian'} the ${draft.classId} · Level ${levelForXp(doc.xp)}`} />
+            <div style={{ position: 'relative' }}>
+              <GuardianAvatar guardian={draft} level={levelForXp(doc.xp)} size="compact" backItemAllowed={backApproved} face={draft.mood} action={previewCast ? (draft.classId === 'Ranger' ? 'bow-draw' : draft.classId === 'Spellweaver' ? 'cast' : 'shield-slam') : undefined} label={`${draft.name.trim() || 'Your guardian'} the ${draft.classId} · Level ${levelForXp(doc.xp)}`} />
+              {previewCast && (
+                <span className={`cast-burst rarity-${previewCast.rarity.toLowerCase()}`} aria-hidden>
+                  <span className="cast-burst-ring" />
+                  <span className="cast-burst-name">{previewCast.name}</span>
+                </span>
+              )}
+            </div>
             <div className="guardian-preview-text">
               <strong style={CLAMP2}>{draft.name.trim() || 'Your guardian'} the {draft.classId}</strong>
               <p className="small muted" style={{ margin: '2px 0 0', ...CLAMP1 }}>Level {levelForXp(doc.xp)} · {draft.look} · {hairLabel(draft.look, draft.hair)}</p>
@@ -590,7 +735,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           <select
             id="g-custom-class"
             value={draft.classId}
-            onChange={(e) => setDraft((d) => ({ ...d, classId: e.target.value as ClassId }))}
+            onChange={(e) => { const nextClass = e.target.value as ClassId; setDraft((d) => ({ ...d, classId: nextClass, equippedSpellIds: sanitizeLoadout(d.equippedSpellIds, spellCtxFor(nextClass)) })); }}
           >
             {CLASSES.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
@@ -767,6 +912,91 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
             naturalHairColor={draft.hairColor}
             onChange={(next) => setDraft((d) => ({ ...d, badgeCosmetics: next }))}
           />
+
+          <h4 style={{ margin: '14px 0 4px' }}>Equipped spells</h4>
+          {(() => {
+            const ctx = spellCtxFor(draft.classId);
+            const slots = spellSlots(ctx.level);
+            const loadout = sanitizeLoadout(draft.equippedSpellIds, ctx);
+            const toggleSpell = (id: string) => {
+              setDraft((d) => {
+                const cur = sanitizeLoadout(d.equippedSpellIds, spellCtxFor(d.classId));
+                if (cur.includes(id)) {
+                  if (cur.length <= 1) return d;
+                  return { ...d, equippedSpellIds: cur.filter((x) => x !== id) };
+                }
+                if (cur.length >= slots) return d;
+                return { ...d, equippedSpellIds: [...cur, id] };
+              });
+            };
+            return (
+              <>
+                <p className="small muted">
+                  Pick up to {slots} spells to take into Combat. {loadout.length} of {slots} equipped.
+                  {slots < 4 ? ` A ${slots === 2 ? '3rd slot opens at Level 5' : '4th slot opens at Level 9'}.` : ''}
+                  {' '}New spells unlock by level, badges, boss wins, and phase. Big spells rest full days between casts, so keep a cheap spell equipped too.
+                  Weapon in hand: {(draft.equippedWeaponId && earned.has(draft.equippedWeaponId) ? weaponStatsForDoc(doc) : starterWeaponStats(draft.classId)).name}
+                  {' '}({weaponStatsLine(draft.equippedWeaponId && earned.has(draft.equippedWeaponId) ? weaponStatsForDoc(doc) : starterWeaponStats(draft.classId))}).
+                </p>
+                <div className="spell-picker">
+                  {pickerSpells(draft.classId).map((spell) => {
+                    const unlocked = spellUnlocked(spell, ctx);
+                    const equipped = loadout.includes(spell.id);
+                    const full = !equipped && loadout.length >= slots;
+                    const last = loadout.length <= 1 && equipped;
+                    return (
+                      <div key={spell.id} className={`spell-card rarity-${spell.rarity.toLowerCase()}${equipped ? ' equipped' : ''}${unlocked ? '' : ' locked'}`}>
+                        {(spell.rarity === 'Epic' || spell.rarity === 'Legendary' || spell.rarity === 'Mythical') && <span className="gear-shine" aria-hidden />}
+                        <SpellIcon spell={spell} unlocked={unlocked} size={44} />
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div className="row" style={{ gap: 6 }}>
+                            <strong>{spellDisplayName(spell, unlocked)}</strong>
+                            <span className={`tier-pill tier-${spell.rarity.toLowerCase()}`}>{spell.rarity}</span>
+                            {equipped && <span className="tier-pill tier-earned">Equipped</span>}
+                            {!unlocked && <span className="tier-pill">Locked</span>}
+                          </div>
+                          {unlocked ? (
+                            <>
+                              <p className="small" style={{ margin: '2px 0' }}>{spell.cost} mana · {spell.damage} damage before weapon Power{spell.cooldownDays ? ` · rests ${spell.cooldownDays} full day${spell.cooldownDays === 1 ? '' : 's'}` : ' · no rest'}</p>
+                              <p className="small muted" style={{ margin: 0 }}>{spell.effect} {spell.blurb}</p>
+                            </>
+                          ) : (
+                            <p className="small" style={{ margin: '2px 0' }}>{spell.unlockLabel}</p>
+                          )}
+                          <div className="row" style={{ gap: 6, marginTop: 6 }}>
+                            <button
+                              type="button"
+                              disabled={!unlocked || full || last}
+                              aria-pressed={equipped}
+                              aria-label={`${equipped ? 'Unequip' : 'Equip'} ${spellDisplayName(spell, unlocked)}`}
+                              onClick={() => toggleSpell(spell.id)}
+                            >
+                              {equipped ? '✓ Equipped' : full ? 'Slots full' : 'Equip spell'}
+                            </button>
+                            {unlocked && (
+                              <button
+                                type="button"
+                                aria-label={`Preview cast ${spell.name}`}
+                                onClick={() => {
+                                  setPreviewCast({ spellId: spell.id, rarity: spell.rarity, name: spell.name });
+                                  previewRef.current?.scrollIntoView({ block: 'start' });
+                                  window.setTimeout(() => setPreviewCast((cur) => (cur?.spellId === spell.id ? null : cur)), 2200);
+                                }}
+                              >
+                                Preview cast
+                              </button>
+                            )}
+                          </div>
+                          {last && <p className="small muted" style={{ margin: '2px 0 0' }}>Keep at least one spell equipped, so Combat always has a cast.</p>}
+                          {full && unlocked && <p className="small muted" style={{ margin: '2px 0 0' }}>All {slots} slots are full. Unequip one spell first.</p>}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            );
+          })()}
           <h4 style={{ margin: '14px 0 4px' }}>Default mood</h4>
           <p className="small muted">Your guardian's usual face, not stuck on angry. Pick one; the preview above changes at once. On Today the face can still change for the day based on how you are doing (tired after a short night, celebrating a personal record), and Today will say why.</p>
           <div className="row" style={{ alignItems: 'flex-start' }}>
@@ -814,6 +1044,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
                 update((d) => {
                   d.guardian = {
                     ...draft,
+                    equippedSpellIds: sanitizeLoadout(draft.equippedSpellIds, spellCtxFor(draft.classId)),
                     name,
                     color: draft.bodyColor || draft.color,
                     equippedWeaponId: d.guardian?.equippedWeaponId,
@@ -856,7 +1087,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
         </div>
       </details>
 
-      <p className="small muted note-line">Spells are on Journey, in Combat. <button onClick={() => go('journey', undefined, 'combat')}>See my spells</button></p>
+      <p className="small muted note-line">Equip spells in Customize guardian above. Cast them on Journey, in Combat. <button onClick={() => go('journey', undefined, 'combat')}>Go to Combat</button></p>
 
       {(equippedWeapon || equippedArmors.length > 0) && (
       <details className="card">
@@ -924,7 +1155,10 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
             {gearSearching && gearMatchCount === 0 && (
               <p className="small"><strong>No gear matches that.</strong> Try a shorter word, or tap Clear search to see everything again.</p>
             )}
-            {gearGroups.map((g, index) => (
+            {/* While searching, groups with no matches drop out
+                instead of sitting closed with "nothing matches"
+                inside, burying the groups that did match. */}
+            {gearGroups.filter((g) => !gearSearching || g.shown.length > 0).map((g, index) => (
               <details
                 key={g.id}
                 className="gear-group"

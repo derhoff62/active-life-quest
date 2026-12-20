@@ -59,6 +59,11 @@ interface OnboardingDraft {
   // the "You skipped" notice but lose Undo skip.
   preSkip?: Partial<OnboardingDraft> | null;
   preSkipHair?: Record<'Female' | 'Male', string> | null;
+  // Per-look hair, the live-call frequency while text is picked,
+  // and whether part colors are open: all used to reset on refresh.
+  hairByLook?: Record<'Female' | 'Male', string> | null;
+  liveFrequency?: CheckinFrequency;
+  showPartColors?: boolean;
 }
 
 function draftKey(email: string): string {
@@ -127,8 +132,8 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
   // Remember the hair picked for each look, so toggling Female/Male
   // and back does not throw the first pick away.
   const [hairByLook, setHairByLook] = useState<Record<'Female' | 'Male', string>>({
-    Female: initLook === 'Female' ? hairForLook('Female', draft?.hair) : DEFAULT_HAIR.Female,
-    Male: initLook === 'Male' ? hairForLook('Male', draft?.hair) : DEFAULT_HAIR.Male,
+    Female: hairForLook('Female', draft?.hairByLook?.Female ?? (initLook === 'Female' ? draft?.hair : undefined)),
+    Male: hairForLook('Male', draft?.hairByLook?.Male ?? (initLook === 'Male' ? draft?.hair : undefined)),
   });
   const [build, setBuild] = useState<'Slim' | 'Athletic' | 'Strong'>(pick(BUILD_OPTIONS, draft?.build, 'Athletic'));
   const [skinColor, setSkinColor] = useState<string>(pick(SKIN_TONES, draft?.skinColor, 'Light'));
@@ -138,7 +143,9 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
   const [capeColor, setCapeColor] = useState<string>(initCapeColor);
   // A restored mixed-part draft opens its parts; a different cape
   // alone is just the class accent and stays folded.
-  const [showPartColors, setShowPartColors] = useState(initArm !== initBody || initLeg !== initBody);
+  const [showPartColors, setShowPartColors] = useState(
+    typeof draft?.showPartColors === 'boolean' ? draft.showPartColors : initArm !== initBody || initLeg !== initBody,
+  );
   const [skippedLook, setSkippedLook] = useState(Boolean(draft?.skippedLook));
   const [confirmSkip, setConfirmSkip] = useState(false);
   // The skip button sits at the top and the bottom of Step 1, so a
@@ -188,7 +195,8 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
   );
   // Remember the live-call pick across a toggle to text and back.
   const [liveFrequency, setLiveFrequency] = useState<CheckinFrequency>(
-    normalizeCheckinFrequency('live-call', typeof draft?.checkinFrequency === 'string' ? draft.checkinFrequency : undefined),
+    normalizeCheckinFrequency('live-call', typeof draft?.liveFrequency === 'string' ? draft.liveFrequency
+      : typeof draft?.checkinFrequency === 'string' ? draft.checkinFrequency : undefined),
   );
   const [reminderPhone, setReminderPhone] = useState(typeof draft?.reminderPhone === 'string' ? draft.reminderPhone.slice(0, 30) : '');
   const [reminderEmailOk, setReminderEmailOk] = useState(Boolean(draft?.reminderEmailOk));
@@ -210,10 +218,19 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
     const bar = previewRef.current;
     const card = topRef.current;
     if (!bar || !card) return;
-    const margin = `${bar.offsetHeight + 12}px`;
-    card.querySelectorAll('button, input, select, textarea, summary').forEach((el) => {
-      (el as HTMLElement).style.scrollMarginTop = margin;
-    });
+    const stamp = () => {
+      // Include the safe-area inset the bar sticks below, or a
+      // focused picker lands underneath it on a notched iPhone.
+      const margin = `calc(${bar.offsetHeight + 12}px + env(safe-area-inset-top))`;
+      card.querySelectorAll('button, input, select, textarea, summary').forEach((el) => {
+        (el as HTMLElement).style.scrollMarginTop = margin;
+      });
+    };
+    stamp();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(stamp);
+    ro.observe(bar);
+    return () => ro.disconnect();
   });
 
   useEffect(() => {
@@ -223,13 +240,14 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
       bodyColor, armColor, legColor, capeColor, skippedLook, goal, goalTouched,
       why, equipment, checkinMode, checkinFrequency, reminderPhone,
       reminderEmailOk, reminderTextOk, preSkip, preSkipHair,
+      hairByLook, liveFrequency, showPartColors,
     };
     try {
       localStorage.setItem(draftKey(doc.email), JSON.stringify(next));
     } catch {
       /* storage full or unavailable: the form still works this visit */
     }
-  }, [doc.email, step, name, classId, color, gem, cape, look, hair, hairColor, build, skinColor, bodyColor, armColor, legColor, capeColor, skippedLook, goal, goalTouched, why, equipment, checkinMode, checkinFrequency, reminderPhone, reminderEmailOk, reminderTextOk, preSkip, preSkipHair]);
+  }, [doc.email, step, name, classId, color, gem, cape, look, hair, hairColor, build, skinColor, bodyColor, armColor, legColor, capeColor, skippedLook, goal, goalTouched, why, equipment, checkinMode, checkinFrequency, reminderPhone, reminderEmailOk, reminderTextOk, preSkip, preSkipHair, hairByLook, liveFrequency, showPartColors]);
 
   const pickClass = (id: ClassId) => {
     const cur = CLASS_DEFAULT_COLORS[classId];
@@ -291,11 +309,16 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
     setName(typeof preSkip.name === 'string' ? preSkip.name.slice(0, 40) : '');
     setClassId(pick(CLASSES.map((c) => c.id), preSkip.classId, 'Guardian'));
     setGem(pick(GEMS, preSkip.gem, 'Sapphire'));
-    setCape(preSkip.cape ?? true);
+    setCape(typeof preSkip.cape === 'boolean' ? preSkip.cape : true);
     setLook(preSkip.look === 'Male' ? 'Male' : 'Female');
     setHair(hairForLook(preSkip.look === 'Male' ? 'Male' : 'Female', preSkip.hair));
     setHairColor(pick(HAIR_COLORS, preSkip.hairColor, 'Brown'));
-    if (preSkipHair) setHairByLook(preSkipHair);
+    if (preSkipHair) {
+      setHairByLook({
+        Female: hairForLook('Female', preSkipHair.Female),
+        Male: hairForLook('Male', preSkipHair.Male),
+      });
+    }
     setPreSkipHair(null);
     setBuild(pick(BUILD_OPTIONS, preSkip.build, 'Athletic'));
     setSkinColor(pick(SKIN_TONES, preSkip.skinColor, 'Light'));
@@ -304,7 +327,10 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
     setLegColor(pick(COLORS, preSkip.legColor, 'Navy'));
     setCapeColor(pick(COLORS, preSkip.capeColor, 'Crimson'));
     {
-      const parts = [preSkip.bodyColor || 'Navy', preSkip.armColor || 'Navy', preSkip.legColor || 'Navy'];
+      // Overall from the validated parts, never the raw snapshot:
+      // three equal bogus strings used to set a bogus overall color
+      // with no checkmark anywhere.
+      const parts = [pick(COLORS, preSkip.bodyColor, 'Navy'), pick(COLORS, preSkip.armColor, 'Navy'), pick(COLORS, preSkip.legColor, 'Navy')];
       setColor(parts.every((v) => v === parts[0]) ? parts[0] : '');
     }
     setSkippedLook(false);
