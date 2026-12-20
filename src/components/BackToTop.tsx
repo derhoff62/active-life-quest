@@ -24,7 +24,7 @@ export default function BackToTop() {
     <button
       className="primary"
       aria-label="Back to top"
-      style={{ position: 'fixed', right: 16, bottom: 76, zIndex: 50, borderRadius: 999, padding: '10px 16px' }}
+      style={{ position: 'fixed', right: 'calc(16px + env(safe-area-inset-right))', bottom: 'calc(76px + env(safe-area-inset-bottom))', zIndex: 50, borderRadius: 999, padding: '10px 16px' }}
       onClick={() => {
         const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });

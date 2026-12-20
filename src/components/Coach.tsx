@@ -4,7 +4,7 @@ import * as api from '../lib/api';
 import { CES_TEMPLATES, CONTRAINDICATIONS, contraindicationRulesFor } from '../lib/data';
 import Metrics, { latestMetric, TrendChart, metricSeries } from './Metrics';
 import type { ProfileDoc } from '../lib/store';
-import { checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, normalizeProfile, phaseForDoc, recoveryScoreForDoc, cardioCreditedSum, pendingRetests, applyRetestReview, hasCleanApprovedRetest, retestNextPhase, applyAssessmentReview, assessmentPending, assessmentStatus, volumeTierForDoc, proteinToday, severeImbalanceForDoc, correctivePlanForDoc, correctiveBlockActive, painFlagForDoc, hiitGateForDoc } from '../lib/store';
+import { checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, normalizeProfile, phaseForDoc, recoveryScoreForDoc, cardioCreditedSum, pendingRetests, hasCleanApprovedRetest, retestNextPhase, applyAssessmentReview, assessmentPending, assessmentStatus, volumeTierForDoc, proteinToday, severeImbalanceForDoc, correctivePlanForDoc, correctiveBlockActive, painFlagForDoc, hiitGateForDoc } from '../lib/store';
 import { weekLabel } from '../lib/yearPlan';
 import { coachReminders, coachRemindersForClient, retestWeeksDue } from '../lib/coachReminders';
 import { checkinHistory, clientOverview, volumeAdjustments, volumeByWeek, workoutExerciseRows, shortDate } from '../lib/coachStats';
@@ -122,6 +122,12 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
   const [actionMsg, setActionMsg] = useState('');
   const [confirmLock, setConfirmLock] = useState(false);
   const [confirmUnflagId, setConfirmUnflagId] = useState('');
+  // Two-step review (dummy-proof round 2): the first tap on Approve /
+  // Not yet only opens an inline panel naming the client, the verdict,
+  // and what it does. Keep reviewing is the primary button; Yes is
+  // plain. The panel is tied to one client, clears when the client
+  // changes, and stays open after a failed save so Yes retries.
+  const [reviewConfirm, setReviewConfirm] = useState<{ clientId: string; kind: 'assessment' | 'retest'; week: number; approved: boolean } | null>(null);
   async function withBusy(key: string, fn: () => Promise<void>) {
     if (busy) return;
     setBusy(key);
@@ -184,23 +190,6 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
       setError('Enter a PIN of 4 to 8 digits, numbers only.');
       return;
     }
-    if (api.getMode() === 'local') {
-      // Local mode: PIN is stored on this device only.
-      const stored = localStorage.getItem('alq-coach-pin');
-      if (!stored) {
-        if (!/^\d{4,8}$/.test(pin)) {
-          setError('Pick a PIN of 4 to 8 digits.');
-          return;
-        }
-        localStorage.setItem('alq-coach-pin', pin);
-        setFirstSet(true);
-        setUnlocked(true);
-        return;
-      }
-      if (pin === stored) setUnlocked(true);
-      else setError('That PIN did not work. Try again.');
-      return;
-    }
     try {
       const r = await api.coachUnlock(pin, needsBootstrap && bootstrapCode.trim() ? bootstrapCode.trim() : undefined);
       setFirstSet(!!r.firstSet);
@@ -222,6 +211,63 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
         setError(e instanceof Error ? e.message : 'That PIN did not work.');
       }
     }
+  }
+
+  // Server-only reviews. Local mode never reaches these: the gate
+  // below returns first, so nobody can create a PIN on this device
+  // and approve their own assessment or retest.
+  async function doAssessmentReview(approved: boolean) {
+    if (!selected || busy) return;
+    if (!reviewConfirm || reviewConfirm.clientId !== selected.id || reviewConfirm.kind !== 'assessment' || reviewConfirm.approved !== approved) return;
+    const id = selected.id;
+    const phase = selected.data.assessment?.startingPhase;
+    await withBusy('assessment-review', async () => {
+      try {
+        await api.coachReviewAssessment(id, approved);
+        const patch = (d: ProfileDoc) => { const next = JSON.parse(JSON.stringify(d)) as ProfileDoc; applyAssessmentReview(next, approved); return next; };
+        setClients((prev) => prev.map((cl) => (cl.id === id ? { ...cl, data: patch(cl.data) } : cl)));
+        setSelected((prev) => (prev && prev.id === id ? { ...prev, data: patch(prev.data) } : prev));
+        setReviewConfirm(null);
+        setAssessmentMsg(approved ? `First assessment approved. Phase ${phase} confirms and Week 1 unlocks.` : 'First assessment marked not yet. The client can re-submit it.');
+        toast(approved ? 'Assessment approved.' : 'Assessment marked not yet.');
+      } catch {
+        // Panel stays open: Yes is the retry, Keep reviewing backs out.
+        setAssessmentMsg('That could not be saved. Nothing changed. Tap Yes to try again, or Keep reviewing.');
+      }
+    });
+  }
+
+  async function doRetestReview(week: number, approved: boolean, clean: boolean) {
+    if (!selected || busy) return;
+    if (!reviewConfirm || reviewConfirm.clientId !== selected.id || reviewConfirm.kind !== 'retest' || reviewConfirm.week !== week || reviewConfirm.approved !== approved) return;
+    const id = selected.id;
+    const nextPhase = retestNextPhase(selected.data, week);
+    await withBusy(`retest-${week}`, async () => {
+      try {
+        await api.coachReviewRetest(id, week, approved);
+        await reloadClients(id);
+        setReviewConfirm(null);
+        setRetestMsg(!approved
+          ? `${weekLabel(week)} retest marked not yet. Client stays in their phase until the next retest.`
+          : clean
+            ? `${weekLabel(week)} retest approved. Client moves to Phase ${nextPhase}. +20 XP.`
+            : `${weekLabel(week)} retest approved. Client did not say clean, so the phase stays put.`);
+        toast(approved ? 'Retest approved.' : 'Retest marked not yet.');
+      } catch {
+        setRetestMsg('That could not be saved. Nothing changed. Tap Yes to try again, or Keep reviewing.');
+      }
+    });
+  }
+
+  if (api.getMode() === 'local') {
+    return (
+      <div className="card">
+        <h2>Coach needs a connection</h2>
+        <p>Coach only works connected to the server, where Derek signs in with his Coach PIN and reviews clients. This device is in local mode, so there is no Coach sign-in here and no PIN to create.</p>
+        <p className="muted">That also means nobody can approve their own assessment or retest from this screen. Your training, logs, and progress on this device are not affected.</p>
+        <p className="muted">Check your connection, sign in to your account, then open Coach again. If you are a client waiting on a review, Derek does it from his connected Coach screen.</p>
+      </div>
+    );
   }
 
   if (!unlocked) {
@@ -346,11 +392,11 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
           <p className="small muted">Local mode: only this device's client is visible here. Connect the Neon database to see all clients.</p>
         )}
         {!confirmLock ? (
-          <button onClick={() => { if (reply.trim() || nudge.trim() || callTime.trim() || cesNotes.trim()) { setConfirmLock(true); } else { api.coachLogout(); setUnlocked(false); setPin(''); setSelected(null); setClients([]); setResetToken(''); setBootstrapCode(''); } }}>Lock Coach</button>
+          <button onClick={() => { if (reply.trim() || nudge.trim() || callTime.trim() || cesNotes.trim()) { setConfirmLock(true); } else { api.coachLogout(); setUnlocked(false); setPin(''); setSelected(null); setReviewConfirm(null); setClients([]); setResetToken(''); setBootstrapCode(''); } }}>Lock Coach</button>
         ) : (
           <span>
             Lock Coach? Unsaved reply, nudge, call time, or check sheet notes will be thrown away.{' '}
-            <button className="primary" onClick={() => { api.coachLogout(); setUnlocked(false); setPin(''); setSelected(null); setClients([]); setResetToken(''); setReply(''); setNudge(''); setCallTime(''); setCesNotes(''); setBootstrapCode(''); setConfirmLock(false); }}>Yes, lock Coach</button>{' '}
+            <button className="primary" onClick={() => { api.coachLogout(); setUnlocked(false); setPin(''); setSelected(null); setReviewConfirm(null); setClients([]); setResetToken(''); setReply(''); setNudge(''); setCallTime(''); setCesNotes(''); setBootstrapCode(''); setConfirmLock(false); }}>Yes, lock Coach</button>{' '}
             <button onClick={() => setConfirmLock(false)}>Keep working</button>
           </span>
         )}
@@ -377,7 +423,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
               return n > 0 ? <p className="small"><strong>Needs you: {n} {n === 1 ? 'item' : 'items'}</strong></p> : null;
             })()}
             <div className="row">
-              <button onClick={() => { setSelected(c); setCesMarks(c.data.cesSheet?.marks || []); setCesSides(c.data.cesSheet?.sides || {}); setDaviesR(c.data.cesSheet?.davies?.right != null ? String(c.data.cesSheet.davies.right) : ''); setDaviesL(c.data.cesSheet?.davies?.left != null ? String(c.data.cesSheet.davies.left) : ''); setCesNotes(c.data.cesSheet?.notes || ''); setCesSaved(''); setPhase5Msg(''); setCalorieMsg(''); setCorrectiveMsg(''); setSafetyMsg(''); setRetestMsg(''); setAssessmentMsg(''); setVideoMsg(''); setNudgeMsg(''); setUnflagMsg(''); setPrefMsg(''); setActionMsg(''); setReply(''); setReplyFor(''); setNudge(''); setCallTime(''); setCallFor(''); setResetToken(''); setResetMsg(''); setDeleteVideoKey(''); setConfirmUnflagId(''); setStrengthEx(''); window.setTimeout(() => document.getElementById('coach-selected-client')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }}>{selected?.id === c.id ? 'Client open below' : 'Open client'}</button>
+              <button onClick={() => { setSelected(c); setCesMarks(c.data.cesSheet?.marks || []); setCesSides(c.data.cesSheet?.sides || {}); setDaviesR(c.data.cesSheet?.davies?.right != null ? String(c.data.cesSheet.davies.right) : ''); setDaviesL(c.data.cesSheet?.davies?.left != null ? String(c.data.cesSheet.davies.left) : ''); setCesNotes(c.data.cesSheet?.notes || ''); setCesSaved(''); setPhase5Msg(''); setCalorieMsg(''); setCorrectiveMsg(''); setSafetyMsg(''); setRetestMsg(''); setAssessmentMsg(''); setVideoMsg(''); setNudgeMsg(''); setUnflagMsg(''); setPrefMsg(''); setActionMsg(''); setReply(''); setReplyFor(''); setNudge(''); setCallTime(''); setCallFor(''); setResetToken(''); setResetMsg(''); setDeleteVideoKey(''); setConfirmUnflagId(''); setStrengthEx(''); setReviewConfirm(null); window.setTimeout(() => document.getElementById('coach-selected-client')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }}>{selected?.id === c.id ? 'Client open below' : 'Open client'}</button>
             </div>
           </div>
         ))}
@@ -387,7 +433,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
         <div className="card gold-frame" id="coach-selected-client">
           <h3 style={{ overflowWrap: 'anywhere' }}>{selected.displayName || selected.email}</h3>
           <p className="small muted">Everything below is for this client only. Check the name before you approve, reply, or delete anything.</p>
-          <button onClick={() => { setSelected(null); setResetToken(''); setReply(''); setNudge(''); setCallTime(''); }}>Close this client</button>
+          <button onClick={() => { setSelected(null); setReviewConfirm(null); setResetToken(''); setReply(''); setNudge(''); setCallTime(''); }}>Close this client</button>
           <p>Phase {phaseForDoc(selected.data)} · Findings: {selected.data.assessment?.findings.join(', ') || 'none'} · Workouts: {selected.data.workouts.length} · Check-ins: {selected.data.checkins.length} · Cardio: {cardioCreditedSum(selected.data.cardio)} min · Protein today: {proteinToday(selected.data).length} of 4 meals</p>
           {(() => {
             const parts = [(selected.data.reminderEmail || '').trim(), (selected.data.reminderPhone || '').trim()].filter(Boolean);
@@ -449,7 +495,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                   <p className="small" style={{ margin: '2px 0' }}>
                     {o.latestBody.length === 0
                       ? 'Body measurements: none logged yet.'
-                      : `Body measurements: ${o.latestBody.map((b) => `${b.label} ${b.value} in`).join(', ')}.`}
+                      : `Body measurements: ${o.latestBody.map((b) => `${b.label} ${b.value} inches`).join(', ')}.`}
                   </p>
                   <h5 style={{ margin: '10px 0 2px' }}>Personal records</h5>
                   {o.prs.length === 0 ? (
@@ -670,7 +716,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                   {rows.map(([label, val, target]) => (
                     <div key={label} style={{ margin: '6px 0' }}>
                       <p className="small" style={{ margin: '2px 0' }}>{label}: {val} of {target}</p>
-                      <div className="progress-bar"><div style={{ width: `${Math.min(100, (val / target) * 100)}%` }} /></div>
+                      <div className="progress-bar" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={target} aria-valuenow={Math.min(val, target)} aria-valuetext={`${val} of ${target}`}><div style={{ width: `${Math.min(100, (val / target) * 100)}%` }} /></div>
                     </div>
                   ))}
                 </div>
@@ -769,7 +815,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                     <>
                       <h5 style={{ margin: '10px 0 2px' }}>Check-ins, newest first</h5>
                       <div style={{ overflowX: 'auto' }}>
-                      <table style={{ width: '100%', minWidth: 340, fontSize: 13 }}>
+                      <table style={{ width: '100%', minWidth: 340, fontSize: '0.8125rem' }}>
                         <thead>
                           <tr><th style={{ textAlign: 'left' }}>Date</th><th style={{ textAlign: 'left' }}>Recovery</th><th style={{ textAlign: 'left' }}>Sleep</th><th style={{ textAlign: 'left' }}>Energy</th><th style={{ textAlign: 'left' }}>Soreness</th></tr>
                         </thead>
@@ -934,41 +980,39 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                 <div className="row">
                   <button
                     className="primary"
-                    disabled={busy === 'assessment-review'}
-                    onClick={() => withBusy('assessment-review', async () => {
-                      try {
-                        if (api.getMode() === 'server') await api.coachReviewAssessment(selected.id, true);
-                        if (api.getMode() === 'local') update((d) => { applyAssessmentReview(d, true); });
-                        const patch = (d: ProfileDoc) => { const next = JSON.parse(JSON.stringify(d)) as ProfileDoc; applyAssessmentReview(next, true); return next; };
-                        setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
-                        setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
-                        setAssessmentMsg(`First assessment approved. Phase ${selected.data.assessment?.startingPhase} confirms and Week 1 unlocks.`);
-                        toast('Assessment approved.');
-                      } catch { setAssessmentMsg('That could not be saved. Try again.'); }
-                    })}
+                    disabled={!!busy}
+                    aria-expanded={reviewConfirm?.kind === 'assessment' && reviewConfirm.clientId === selected.id && reviewConfirm.approved}
+                    onClick={() => { setAssessmentMsg(''); setReviewConfirm({ clientId: selected.id, kind: 'assessment', week: 0, approved: true }); }}
                   >
-                    {busy === 'assessment-review' ? 'Saving…' : 'Approve'}
+                    Approve
                   </button>
                   <button
-                    disabled={busy === 'assessment-review'}
-                    onClick={() => withBusy('assessment-review', async () => {
-                      try {
-                        if (api.getMode() === 'server') await api.coachReviewAssessment(selected.id, false);
-                        if (api.getMode() === 'local') update((d) => { applyAssessmentReview(d, false); });
-                        const patch = (d: ProfileDoc) => { const next = JSON.parse(JSON.stringify(d)) as ProfileDoc; applyAssessmentReview(next, false); return next; };
-                        setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
-                        setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
-                        setAssessmentMsg('First assessment marked not yet. The client can re-submit it.');
-                        toast('Assessment marked not yet.');
-                      } catch { setAssessmentMsg('That could not be saved. Try again.'); }
-                    })}
+                    disabled={!!busy}
+                    aria-expanded={reviewConfirm?.kind === 'assessment' && reviewConfirm.clientId === selected.id && !reviewConfirm.approved}
+                    onClick={() => { setAssessmentMsg(''); setReviewConfirm({ clientId: selected.id, kind: 'assessment', week: 0, approved: false }); }}
                   >
-                    {busy === 'assessment-review' ? 'Saving…' : 'Not yet'}
+                    Not yet
                   </button>
                 </div>
+                {reviewConfirm?.kind === 'assessment' && reviewConfirm.clientId === selected.id && (
+                  <div className="notice" role="group" aria-label="Confirm first assessment review">
+                    <p style={{ margin: '0 0 8px' }}>
+                      <strong>{reviewConfirm.approved ? 'Approve' : 'Mark not yet'} {selected.displayName || selected.email}&apos;s first assessment?</strong>{' '}
+                      {reviewConfirm.approved
+                        ? `Their starting phase (Phase ${selected.data.assessment.startingPhase}) confirms, their workouts unlock, and their training clock starts today.`
+                        : 'Their phase stays provisional, their workouts stay locked, and they can re-submit the assessment.'}
+                    </p>
+                    <div className="row">
+                      <button type="button" className="primary" disabled={!!busy} onClick={() => setReviewConfirm(null)}>Keep reviewing</button>
+                      <button type="button" disabled={!!busy} onClick={() => void doAssessmentReview(reviewConfirm.approved)}>
+                        {busy === 'assessment-review' ? 'Saving…' : reviewConfirm.approved ? 'Yes, approve' : 'Yes, mark not yet'}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
-            {assessmentMsg && <p className="ok">{assessmentMsg}</p>}
+            {assessmentMsg && <p className={assessmentMsg.includes('could not') ? 'error' : 'ok'} role={assessmentMsg.includes('could not') ? 'alert' : 'status'}>{assessmentMsg}</p>}
           </div>
 
           <div className="card">
@@ -1000,53 +1044,42 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                   <div className="row">
                     <button
                       className="primary"
-                      disabled={busy === `retest-${w}`}
-                      onClick={() => withBusy(`retest-${w}`, async () => {
-                        try {
-                          const clean = (r as { clean?: boolean }).clean === true;
-                          const id = selected.id;
-                          if (api.getMode() === 'server') {
-                            await api.coachReviewRetest(id, w, true);
-                            await reloadClients(id);
-                          } else {
-                            update((d) => { applyRetestReview(d, w, true); });
-                            const patch = (d: ProfileDoc) => { const next = JSON.parse(JSON.stringify(d)) as ProfileDoc; applyRetestReview(next, w, true); return next; };
-                            setClients((prev) => prev.map((cl) => (cl.id === id ? { ...cl, data: patch(cl.data) } : cl)));
-                            setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
-                          }
-                          setRetestMsg(clean ? `${weekLabel(w)} retest approved. Client moves to Phase ${retestNextPhase(selected.data, w)}. +20 XP.` : `${weekLabel(w)} retest approved. Client did not say clean, so the phase stays put.`);
-                          toast('Retest approved.');
-                        } catch { setRetestMsg('That could not be saved. Try again.'); }
-                      })}
+                      disabled={!!busy}
+                      aria-expanded={reviewConfirm?.kind === 'retest' && reviewConfirm.clientId === selected.id && reviewConfirm.week === w && reviewConfirm.approved}
+                      onClick={() => { setRetestMsg(''); setReviewConfirm({ clientId: selected.id, kind: 'retest', week: w, approved: true }); }}
                     >
-                      {busy === `retest-${w}` ? 'Saving…' : 'Approve'}
+                      Approve
                     </button>
                     <button
-                      disabled={busy === `retest-${w}`}
-                      onClick={() => withBusy(`retest-${w}`, async () => {
-                        try {
-                          const id = selected.id;
-                          if (api.getMode() === 'server') {
-                            await api.coachReviewRetest(id, w, false);
-                            await reloadClients(id);
-                          } else {
-                            update((d) => { applyRetestReview(d, w, false); });
-                            const patch = (d: ProfileDoc) => { const next = JSON.parse(JSON.stringify(d)) as ProfileDoc; applyRetestReview(next, w, false); return next; };
-                            setClients((prev) => prev.map((cl) => (cl.id === id ? { ...cl, data: patch(cl.data) } : cl)));
-                            setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
-                          }
-                          setRetestMsg(`${weekLabel(w)} retest marked not yet. Client stays in their phase until the next retest.`);
-                          toast('Retest marked not yet.');
-                        } catch { setRetestMsg('That could not be saved. Try again.'); }
-                      })}
+                      disabled={!!busy}
+                      aria-expanded={reviewConfirm?.kind === 'retest' && reviewConfirm.clientId === selected.id && reviewConfirm.week === w && !reviewConfirm.approved}
+                      onClick={() => { setRetestMsg(''); setReviewConfirm({ clientId: selected.id, kind: 'retest', week: w, approved: false }); }}
                     >
-                      {busy === `retest-${w}` ? 'Saving…' : 'Not yet'}
+                      Not yet
                     </button>
                   </div>
+                  {reviewConfirm?.kind === 'retest' && reviewConfirm.clientId === selected.id && reviewConfirm.week === w && (
+                    <div className="notice" role="group" aria-label={`Confirm ${weekLabel(w)} retest review`}>
+                      <p style={{ margin: '0 0 8px' }}>
+                        <strong>{reviewConfirm.approved ? 'Approve' : 'Mark not yet'} {selected.displayName || selected.email}&apos;s {weekLabel(w)} retest?</strong>{' '}
+                        {!reviewConfirm.approved
+                          ? 'Their phase stays put until the next retest, and no XP is added.'
+                          : (r as { clean?: boolean }).clean
+                            ? `They move to Phase ${retestNextPhase(selected.data, w)}, get +20 XP, and their corrective steps update.`
+                            : 'They did not say their movement looks clean, so their phase stays put and no XP is added. The findings on file update.'}
+                      </p>
+                      <div className="row">
+                        <button type="button" className="primary" disabled={!!busy} onClick={() => setReviewConfirm(null)}>Keep reviewing</button>
+                        <button type="button" disabled={!!busy} onClick={() => void doRetestReview(w, reviewConfirm.approved, (r as { clean?: boolean }).clean === true)}>
+                          {busy === `retest-${w}` ? 'Saving…' : reviewConfirm.approved ? 'Yes, approve' : 'Yes, mark not yet'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}
-            {retestMsg && <p className="ok">{retestMsg}</p>}
+            {retestMsg && <p className={retestMsg.includes('could not') ? 'error' : 'ok'} role={retestMsg.includes('could not') ? 'alert' : 'status'}>{retestMsg}</p>}
           </div>
 
           <div className="card">

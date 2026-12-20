@@ -92,6 +92,36 @@ export interface LogEntry {
   [key: string]: unknown;
 }
 
+/** Reward receipt stamped on a finished workout entry (Dec 19, 2026
+ * dummy-proof round 2): exactly what finishing that workout paid, so
+ * deleting a mistapped workout from history can take back exactly
+ * that much and nothing else. prKeys are `exercise|weight|reps|date`
+ * (the same key shape rewards.ts diffs PRs by). badgesEarned and
+ * gearEarned are the diffs across the finish: badges awardBadges
+ * added, and gear earnedArmorIds gained. Entries finished before
+ * receipts existed have no receipt; deleting one removes the entry
+ * only and leaves XP, badges, and gear alone. */
+export interface WorkoutRewardReceipt {
+  xpEarned: number;
+  manaAwarded: number;
+  prKeys: string[];
+  badgesEarned: string[];
+  gearEarned: string[];
+}
+
+/** Tombstone left by deleting a finished workout. The server merge
+ * normally never lets XP, badges, or gear go backwards; a tombstone
+ * that matches the stored workout's receipt, with that workout gone
+ * from the incoming doc, is the one verified exception. The server
+ * drops the tombstone once it is consumed. Capped at 50. */
+export interface DeletedWorkoutTombstone {
+  id: string;
+  xpEarned: number;
+  badgesEarned: string[];
+  gearEarned: string[];
+  deletedAt: string;
+}
+
 export interface AssessmentVideo {
   id: string;
   key: string;
@@ -184,6 +214,9 @@ export interface ProfileDoc {
   rarityEarned: string[];
   prs: { exercise: string; weight: number; reps: number; date: string }[];
   workouts: LogEntry[];
+  // Deleted-workout tombstones (see DeletedWorkoutTombstone above).
+  // Optional on old profiles; normalize fills in [] and caps at 50.
+  deletedWorkouts?: DeletedWorkoutTombstone[];
   sessions: { workoutId: string; step: number; log: Record<string, unknown>; startedAt: string; rest?: { endsAt: number | null; left: number; running: boolean; label: string } | null } | null;
   cardio: LogEntry[];
   checkins: LogEntry[];
@@ -321,6 +354,7 @@ export function defaultProfile(email = '', displayName = ''): ProfileDoc {
     rarityEarned: [],
     prs: [],
     workouts: [],
+    deletedWorkouts: [],
     sessions: null,
     cardio: [],
     checkins: [],
@@ -392,7 +426,7 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
   const out: ProfileDoc = { ...base, ...r };
   const arrFields = [
     'healthFlags', 'contraindications', 'equipment', 'goals', 'badges',
-    'armorEarned', 'armorEarnedEver', 'rarityEarned', 'prs', 'workouts', 'cardio', 'checkins',
+    'armorEarned', 'armorEarnedEver', 'rarityEarned', 'prs', 'workouts', 'deletedWorkouts', 'cardio', 'checkins',
     'sleep', 'measurements', 'photos', 'quests', 'retests', 'proteinMeals',
     'assessmentVideos', 'progressPhotos', 'messages', 'nudges',
     'dislikedExercises', 'hurtExercises', 'steps', 'exerciseFeedback', 'balanceTests', 'painReports', 'volumeChoices',
@@ -402,11 +436,23 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
   }
   // Drop null/non-object entries from object arrays: one bad entry
   // (partial save, old shape) must never crash a tab reading .date.
-  for (const f of ['checkins', 'sleep', 'workouts', 'quests', 'retests', 'painReports', 'volumeChoices', 'balanceTests', 'cardio', 'measurements', 'messages', 'nudges', 'exerciseFeedback', 'goals', 'goalMetrics', 'prs', 'photos', 'progressPhotos', 'assessmentVideos', 'proteinMeals', 'steps'] as const) {
+  for (const f of ['checkins', 'sleep', 'workouts', 'deletedWorkouts', 'quests', 'retests', 'painReports', 'volumeChoices', 'balanceTests', 'cardio', 'measurements', 'messages', 'nudges', 'exerciseFeedback', 'goals', 'goalMetrics', 'prs', 'photos', 'progressPhotos', 'assessmentVideos', 'proteinMeals', 'steps'] as const) {
     const v = (out as unknown as Record<string, unknown>)[f];
     if (Array.isArray(v)) (out as unknown as Record<string, unknown>)[f] = v.filter((x) => x && typeof x === 'object');
   }
   if (!Array.isArray((r as Record<string, unknown>).goalMetrics)) out.goalMetrics = [];
+  // Deleted-workout tombstones: keep only well-formed ones, newest
+  // 50, so a corrupt entry can never wedge the server merge.
+  out.deletedWorkouts = (out.deletedWorkouts || [])
+    .filter((t) => t && typeof t === 'object' && typeof t.id === 'string' && !!t.id)
+    .map((t) => ({
+      id: t.id,
+      xpEarned: typeof t.xpEarned === 'number' && Number.isFinite(t.xpEarned) && t.xpEarned > 0 ? Math.floor(t.xpEarned) : 0,
+      badgesEarned: Array.isArray(t.badgesEarned) ? t.badgesEarned.filter((x): x is string => typeof x === 'string') : [],
+      gearEarned: Array.isArray(t.gearEarned) ? t.gearEarned.filter((x): x is string => typeof x === 'string') : [],
+      deletedAt: typeof t.deletedAt === 'string' ? t.deletedAt : '',
+    }))
+    .slice(-50);
   // Migrate stored goal types (Derek, Nov 28, 2026): an older account
   // can hold a goal type that is not a current goal id, so every
   // goal-gated read (Metrics, badges, notices) fell through to the
@@ -1619,6 +1665,134 @@ export function latestWorkout(doc: ProfileDoc): LogEntry | null {
 export function latestWorkoutDate(doc: ProfileDoc): string | null {
   const latest = latestWorkout(doc);
   return latest ? dayKeyOf(String(latest.date || '')) : null;
+}
+
+/** Friendly day label, like "Fri Dec 18", from a day key or a stored
+ * workout date. The YYYY-MM-DD prefix is read as a local calendar
+ * day, never through a UTC instant, so the weekday never shifts
+ * with timezone. Anything unparseable comes back as-is. */
+export function friendlyDayLabel(dayOrDate: string | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dayOrDate || ''));
+  if (!m) return String(dayOrDate || '');
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (Number.isNaN(d.getTime())) return String(dayOrDate || '');
+  const weekday = d.toLocaleDateString(undefined, { weekday: 'short' });
+  const month = d.toLocaleDateString(undefined, { month: 'short' });
+  return `${weekday} ${month} ${d.getDate()}`;
+}
+
+/** Key for one stored PR, matching the shape rewards.ts diffs by. */
+export function prKeyFor(pr: { exercise: string; weight: number; reps: number; date: string }): string {
+  return `${pr.exercise}|${pr.weight}|${pr.reps}|${pr.date}`;
+}
+
+function cleanReceiptStrings(v: unknown): string[] {
+  return Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && !!x))] : [];
+}
+
+function cleanReceiptNumber(v: unknown): number {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+
+/** The reward receipt on a finished workout entry, cleaned, or null
+ * for a legacy entry finished before receipts existed. */
+export function workoutReceiptOf(entry: LogEntry | null | undefined): WorkoutRewardReceipt | null {
+  const r = (entry as { receipt?: unknown } | null | undefined)?.receipt;
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
+  const o = r as Record<string, unknown>;
+  return {
+    xpEarned: cleanReceiptNumber(o.xpEarned),
+    manaAwarded: cleanReceiptNumber(o.manaAwarded),
+    prKeys: cleanReceiptStrings(o.prKeys),
+    badgesEarned: cleanReceiptStrings(o.badgesEarned),
+    gearEarned: cleanReceiptStrings(o.gearEarned),
+  };
+}
+
+export interface DeletedWorkoutResult {
+  entry: LogEntry;
+  receipt: WorkoutRewardReceipt | null;
+  /** Mana actually taken back: the receipt amount only when the
+   * workout was today, else 0 (mana refills daily, so taking it
+   * back on a later day would steal today's mana). */
+  manaSubtracted: number;
+}
+
+/** Delete one finished workout from history and reverse exactly
+ * what its receipt says it paid: XP off, mana off only when the
+ * workout was today, its PR entries removed (one match per stamped
+ * key), its badges and gear removed from every earned list (and
+ * unequipped), lastWorkoutDate recomputed from what remains, and a
+ * tombstone left so the server merge permits the decrease. A legacy
+ * entry with no receipt is removed entry-only: XP, mana, PRs,
+ * badges, and gear stay, and no tombstone is left, because there is
+ * no verified decrease for the server to permit. Returns null when
+ * no workout has that id. Mutates doc; the caller saves. */
+export function deleteWorkoutFromDoc(
+  doc: ProfileDoc,
+  id: string,
+  opts: { today?: string; nowIso?: string } = {},
+): DeletedWorkoutResult | null {
+  const workouts = doc.workouts || [];
+  const idx = workouts.findIndex((w) => String(w.id) === String(id));
+  if (idx < 0) return null;
+  const [entry] = workouts.splice(idx, 1);
+  doc.workouts = workouts;
+  const receipt = workoutReceiptOf(entry);
+  let manaSubtracted = 0;
+  if (receipt) {
+    doc.xp = Math.max(0, (doc.xp || 0) - receipt.xpEarned);
+    doc.level = levelForXp(doc.xp);
+    const today = opts.today || todayDayKey();
+    if (dayKeyOf(String(entry.date || '')) === today && receipt.manaAwarded > 0) {
+      manaSubtracted = Math.min(doc.mana || 0, receipt.manaAwarded);
+      doc.mana = Math.max(0, (doc.mana || 0) - receipt.manaAwarded);
+    }
+    for (const key of receipt.prKeys) {
+      const prIdx = (doc.prs || []).findIndex((pr) => prKeyFor(pr) === key);
+      if (prIdx >= 0) doc.prs.splice(prIdx, 1);
+    }
+    if (receipt.badgesEarned.length) {
+      const gone = new Set(receipt.badgesEarned);
+      doc.badges = (doc.badges || []).filter((b) => !gone.has(b));
+    }
+    if (receipt.gearEarned.length) {
+      const gone = new Set(receipt.gearEarned);
+      doc.armorEarned = (doc.armorEarned || []).filter((g) => !gone.has(g));
+      doc.armorEarnedEver = (doc.armorEarnedEver || []).filter((g) => !gone.has(g));
+      doc.rarityEarned = (doc.rarityEarned || []).filter((g) => !gone.has(g));
+      if (doc.guardian) {
+        if (doc.guardian.equippedWeaponId && gone.has(doc.guardian.equippedWeaponId)) {
+          doc.guardian.equippedWeaponId = undefined;
+        }
+        if (doc.guardian.equippedArmorId && gone.has(doc.guardian.equippedArmorId)) {
+          doc.guardian.equippedArmorId = undefined;
+        }
+        const byKind = doc.guardian.equippedArmorByKind || {};
+        for (const kind of Object.keys(byKind)) {
+          if (byKind[kind] && gone.has(byKind[kind] as string)) delete byKind[kind];
+        }
+        doc.guardian.equippedArmorByKind = byKind;
+      }
+      if ((doc.armorSeenCount || 0) > doc.armorEarned.length) {
+        doc.armorSeenCount = doc.armorEarned.length;
+      }
+    }
+    const tombstone: DeletedWorkoutTombstone = {
+      id: String(entry.id),
+      xpEarned: receipt.xpEarned,
+      badgesEarned: [...receipt.badgesEarned],
+      gearEarned: [...receipt.gearEarned],
+      deletedAt: opts.nowIso || new Date().toISOString(),
+    };
+    doc.deletedWorkouts = [
+      ...(doc.deletedWorkouts || []).filter((t) => t && String(t.id) !== tombstone.id),
+      tombstone,
+    ].slice(-50);
+  }
+  doc.lastWorkoutDate = latestWorkoutDate(doc);
+  return { entry, receipt, manaSubtracted };
 }
 
 /** Split groups the latest workout hit, mapped for the client's

@@ -226,7 +226,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
       <details className="card" id="log-cardio">
         <summary>Log cardio {cardioIsCoreForGoal(doc) && !loggedToday(doc.cardio) && <AttentionBadge />}</summary>
         <p><strong>{weekTotal} of {zone2Target.minutes} minutes this week.</strong> {weekTotal >= zone2Target.minutes ? 'Current target done. Keep it steady, the target steps up a little at a time toward 150 to 300.' : zone2Target.line}</p>
-        <div className="progress-bar"><div style={{ width: `${Math.min(100, (weekTotal / Math.max(1, zone2Target.minutes)) * 100)}%` }} /></div>
+        <div className="progress-bar" role="progressbar" aria-label="Cardio minutes this week" aria-valuemin={0} aria-valuemax={zone2Target.minutes} aria-valuenow={Math.min(weekTotal, zone2Target.minutes)} aria-valuetext={`${weekTotal} of ${zone2Target.minutes} minutes`}><div style={{ width: `${Math.min(100, (weekTotal / Math.max(1, zone2Target.minutes)) * 100)}%` }} /></div>
         <p className="small muted">Long-term milestones at 150, then 200, then 300 minutes. {cardioMilestone}. Your current target is {zone2Target.minutes} minutes. Zone 2 means easy enough to talk in full sentences.</p>
         <p className="small muted">{hiitGate.line}</p>
         {lastLogged && <p className="small muted">{lastLogged}.</p>}

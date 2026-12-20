@@ -89,7 +89,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
     `Cardio: ${cardioThisWk} min this week, ${cardioLastWk} last week`,
   ];
   if (lastWeigh !== null && prevWeigh !== null && lastWeigh > 0 && prevWeigh > 0) changedParts.push(`Weight: ${fmtDelta(Math.round((lastWeigh - prevWeigh) * 10) / 10, 'lb')} since your last weigh-in`);
-  if (lastWaist !== null && prevWaist !== null) changedParts.push(`Waist: ${fmtDelta(Math.round((lastWaist - prevWaist) * 10) / 10, 'in')} since your last measurement`);
+  if (lastWaist !== null && prevWaist !== null) changedParts.push(`Waist: ${fmtDelta(Math.round((lastWaist - prevWaist) * 10) / 10, 'inches')} since your last measurement`);
   changedParts.push(`Streak: ${streak} ${streak === 1 ? 'day' : 'days'}`);
   const lastSleep = sleepArr[sleepArr.length - 1] as { date?: string; hours?: number } | undefined;
   // Latest PR by DATE, not insertion order: a backdated PR logged
@@ -156,27 +156,44 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
         <p className="small">{nextRetestLabel(yearNextRetest)} {nextBossLabel(yearNextBoss)}</p>
         <p>Workouts this week: {workoutsThisWeek} · Cardio logged: {cardioTotal} min · Check-ins: {checkins.length}</p>
         <p className="small"><strong>What changed since last week:</strong> {changedParts.join(' · ')}.</p>
-        <p className="small muted">Results so far: {prs.length} personal record{prs.length === 1 ? '' : 's'} · {cardioTotal.toLocaleString()} cardio minutes total{yearWaistChange !== null ? ` · Waist ${yearWaistChange > 0 ? '+' : ''}${yearWaistChange} in since your first measurement` : ''} · {badges.length} {badges.length === 1 ? 'badge' : 'badges'} · {workouts.length} {workouts.length === 1 ? 'workout' : 'workouts'} total</p>
+        <p className="small muted">Results so far: {prs.length} personal record{prs.length === 1 ? '' : 's'} · {cardioTotal.toLocaleString()} cardio minutes total{yearWaistChange !== null ? ` · Waist ${yearWaistChange > 0 ? '+' : ''}${yearWaistChange} inches since your first measurement` : ''} · {badges.length} {badges.length === 1 ? 'badge' : 'badges'} · {workouts.length} {workouts.length === 1 ? 'workout' : 'workouts'} total</p>
         {last && <p className="muted small">Last workout: {last.title} on {new Date(String(last.date)).toLocaleDateString()}.</p>}
       </details>
 
       <details className="card">
-        <summary>This month</summary>
-        <div className="row" style={{ gap: 4 }}>
-          {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => (
+        <summary>This month: {now.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</summary>
+        <div className="row" style={{ gap: 4 }} role="group" aria-label={`${now.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })} calendar. Navy days are days you trained, green days are active rest days.`}>
+          {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
+            const monthName = now.toLocaleDateString(undefined, { month: 'long' });
+            const state = trained.has(day) && restDays.has(day)
+              ? 'trained and active rest'
+              : trained.has(day)
+                ? 'trained'
+                : restDays.has(day)
+                  ? 'active rest day'
+                  : day > now.getDate()
+                    ? 'still to come'
+                    : 'no workout logged';
+            return (
             <span
               key={day}
+              role="img"
+              aria-label={`${monthName} ${day}: ${state}${day === now.getDate() ? ' (today)' : ''}`}
+              aria-current={day === now.getDate() ? 'date' : undefined}
               style={{
                 width: 28, height: 28, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                 borderRadius: 8,
                 background: trained.has(day) ? '#124571' : restDays.has(day) ? '#1e7a46' : '#eef5fb',
                 color: trained.has(day) || restDays.has(day) ? '#fff' : '#124571',
-                fontSize: 12,
+                fontSize: '0.75rem',
+                outline: day === now.getDate() ? '2px solid #c9a227' : undefined,
+                outlineOffset: day === now.getDate() ? 1 : undefined,
               }}
             >
-              {day}
+              <span aria-hidden="true">{day}</span>
             </span>
-          ))}
+            );
+          })}
         </div>
         <p className="small muted">Navy days are days you trained, green days are active rest days. {activeDays.size} active {activeDays.size === 1 ? 'day' : 'days'} in total logged.</p>
       </details>
@@ -225,7 +242,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
                 <p>Your numbers: {lastSleepLabel(lastSleep)}. Sleep logs: {sleepArr.length}. Recovery is part of training for every class.</p>
               )}
               {g.type === 'weight-loss' && (
-                <p>Your numbers: {measurements.length} {measurements.length === 1 ? 'measurement' : 'measurements'} logged. {latestMeasure ? `Latest: ${latestMeasure.waist ? `waist ${latestMeasure.waist} in` : ''}${latestMeasure.waist && latestMeasure.weight ? ', ' : ''}${latestMeasure.weight ? `weight ${latestMeasure.weight} lb` : ''}.` : 'Log a measurement or weigh-in in Metrics to start the trend.'}</p>
+                <p>Your numbers: {measurements.length} {measurements.length === 1 ? 'measurement' : 'measurements'} logged. {latestMeasure ? `Latest: ${latestMeasure.waist ? `waist ${latestMeasure.waist} inches` : ''}${latestMeasure.waist && latestMeasure.weight ? ', ' : ''}${latestMeasure.weight ? `weight ${latestMeasure.weight} lb` : ''}.` : 'Log a measurement or weigh-in in Metrics to start the trend.'}</p>
               )}
               {g.type === 'own-words' && (
                 <p>Your numbers: {workouts.length} {workouts.length === 1 ? 'workout' : 'workouts'} finished, {checkins.length} {checkins.length === 1 ? 'check-in' : 'check-ins'}.</p>
@@ -372,6 +389,9 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
       <details className="card">
         <summary>Badges</summary>
         <p><strong>{badges.length} of {BADGES.length} earned.</strong> The full list, and what to do to earn the rest, is on the Gear tab.</p>
+        <div className="progress-bar" role="progressbar" aria-label="Badges earned" aria-valuemin={0} aria-valuemax={BADGES.length} aria-valuenow={Math.min(badges.length, BADGES.length)} aria-valuetext={`${badges.length} of ${BADGES.length} badges earned`} style={{ margin: '8px 0' }}>
+          <div style={{ width: `${BADGES.length ? Math.min(100, (badges.length / BADGES.length) * 100) : 0}%` }} />
+        </div>
         <div className="row">
           <button className="primary" onClick={() => go('gear', undefined, 'badges')}>See badges</button>
           <button onClick={() => go('journey', undefined, 'companions')}>See companions</button>

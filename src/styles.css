@@ -23,7 +23,10 @@ body {
   font-size: 1rem;
 }
 /* Text size setting (Dec 17, 2026): Large scales the root font size
-   to 18px (112.5%), so every rem-based size in the app grows with it.
+   to 112.5% of the system size (18px at the usual 16px default), so
+   every rem-based size in the app grows with it. The root itself is a
+   percentage, never a fixed px, so a client who already set a bigger
+   system font keeps it instead of being reset to 16px.
    The old rule was body.large-text, but the class was put on a div,
    so the Bigger text toggle never did anything. App.tsx now puts the
    class on <html>.
@@ -36,8 +39,8 @@ body {
    the label letter-spacing, and the button grows taller, not wider.
    The longest label is "Progress". Do not drop the nav font below
    0.67rem in Large, that is the 12px floor. */
-html { font-size: 16px; }
-html.large-text { font-size: 18px; }
+html { font-size: 100%; }
+html.large-text { font-size: 112.5%; }
 html.large-text .nav { gap: 2px; padding-left: 2px; padding-right: 2px; }
 html.large-text .nav button { font-size: 0.72rem; min-height: 56px; }
 html.large-text .nav button .nav-label { letter-spacing: -0.4px; }
@@ -122,6 +125,10 @@ label:has(> input[type='file']:active) .button-like {
   box-shadow: 0 6px 24px rgba(18, 69, 113, 0.35);
   padding: 10px 18px; text-align: center;
   animation: toast-in 0.18s ease-out;
+  /* A plain toast is read-only: taps pass straight through it to the
+     button underneath. The reward popup opts back in below, because
+     its Got it button has to be tappable. */
+  pointer-events: none;
 }
 .toast span { color: var(--green); }
 .toast-leaving { opacity: 0; transition: opacity 0.4s ease; }
@@ -169,7 +176,10 @@ label { display: block; font-weight: 600; margin: 12px 0 4px; }
    buttons (Nov 25, 2026: 12 tabs in two rows was too much to scan) plus
    the safe area. */
 .app { max-width: 720px; margin: 0 auto; padding: 0 12px calc(92px + env(safe-area-inset-bottom)); }
-html { scroll-padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
+html {
+  scroll-padding-top: calc(16px + env(safe-area-inset-top));
+  scroll-padding-bottom: calc(92px + env(safe-area-inset-bottom));
+}
 @media (min-width: 900px) { .app { max-width: 860px; } }
 .banner {
   background: linear-gradient(135deg, var(--navy), var(--blue));
@@ -212,14 +222,13 @@ html { scroll-padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
    in two rows was cut to 6), every button the same width and 52px tall.
    The gold dot is absolutely positioned on the top edge, so it never
    adds height to the row.
-   Labels never wrap mid-word (Nov 22 fix): the old `overflow-wrap:
-   anywhere` split "Assessment" into "Assessm/ent" and "Workouts" into
-   "Workout/s" on Derek's phone. Labels are `nowrap` now, and the gap and
-   padding were tightened so the longest label ("Progress", at 0.68rem in
-   the app's own Quest Sans Bold, with -0.2px letter-spacing) fits its
-   ~52px tab even on a 360px phone. The ellipsis is only a backstop. Do
-   not add a 7th tab: 7 tabs would wrap to a second row and break this
-   layout. */
+   Labels wrap instead of ellipsizing (dummy-proof round 2): the gap
+   and padding were tightened so the longest label ("Progress", at
+   0.65rem in the app's own Quest Sans Bold, with -0.2px
+   letter-spacing) fits its ~52px tab on a 360px phone, and on a
+   narrower phone or in Large text it wraps to a second line and the
+   button grows taller rather than cutting the word off. Do not add a
+   7th tab: 7 tabs would wrap to a second row and break this layout. */
 .nav {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
   background: #fff; border-top: 3px solid var(--navy);
@@ -248,7 +257,15 @@ html { scroll-padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
   .nav button:active:not(:disabled), .nav button.pressed { transform: none; }
 }
 .nav button .nav-icon { font-size: 1rem; line-height: 1; color: var(--blue); }
-.nav button .nav-label { line-height: 1.05; letter-spacing: -0.2px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.nav button .nav-label {
+  line-height: 1.1; letter-spacing: -0.2px; text-align: center;
+  /* Wrap, never ellipsis: on a narrow phone or in Large text a label
+     that does not fit goes to a second line (the button grows taller)
+     instead of being cut to "Progr…". overflow-wrap only breaks a
+     single long word when there is no other way to fit it. */
+  white-space: normal; overflow: visible; text-overflow: clip;
+  overflow-wrap: anywhere; max-width: 100%;
+}
 .nav button.active {
   background: linear-gradient(135deg, var(--navy), var(--blue));
   color: #fff; font-weight: 800; border: 2px solid var(--gold);
@@ -776,7 +793,16 @@ footer.appfoot .appfoot-line { margin: 14px 0 0; }
 .guided-undo { min-height: 40px; }
 
 /* Reward popup (Dec 19, 2026): picture plus exactly what was earned. */
-.reward-popup { border-radius: 18px; width: min(92vw, 420px); text-align: left; padding: 16px; }
+.reward-popup {
+  border-radius: 18px; width: min(92vw, 420px); text-align: left; padding: 16px;
+  /* Many reward lines on a short screen (or Large text, or landscape)
+     scroll inside the popup instead of running off the bottom with
+     the Got it button unreachable. */
+  max-height: calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow-y: auto; overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  pointer-events: auto;
+}
 .reward-title { margin: 0 0 10px; font-size: 1.25rem; font-weight: 800; color: var(--navy); text-align: center; }
 .reward-lines { list-style: none; margin: 0; padding: 0; }
 .reward-lines li { display: flex; align-items: center; gap: 14px; padding: 8px 0; border-top: 1px solid #d7e3ee; font-size: 1.1rem; line-height: 1.35; }
@@ -800,3 +826,24 @@ input[type='checkbox'], input[type='radio'] { width: 26px; height: 26px; min-hei
 label:has(> input[type='checkbox']), label:has(> input[type='radio']) { min-height: 48px; display: flex; align-items: center; gap: 10px; cursor: pointer; }
 a { overflow-wrap: anywhere; }
 img, svg { max-width: 100%; }
+
+/* Keyboard up, nav out of the way (dummy-proof round 2): with
+   interactive-widget=resizes-content the fixed bottom nav rides up
+   above the on-screen keyboard and eats the little space left for
+   the form. On touch devices (coarse pointer) it slides away while a
+   text field has focus and comes back on blur. Checkboxes, radios,
+   sliders, and file pickers do not raise a keyboard, so they do not
+   hide it. Pure CSS via :has(), no body class needed. Visibility
+   flips after the slide so off-screen tabs cannot be tapped or
+   tabbed to while hidden. */
+.nav { transition: transform 0.2s ease, visibility 0s linear 0s; }
+@media (pointer: coarse) {
+  body:has(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):focus, textarea:focus, select:focus) .nav {
+    transform: translateY(calc(100% + env(safe-area-inset-bottom)));
+    visibility: hidden;
+    transition: transform 0.2s ease, visibility 0s linear 0.2s;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav { transition: none; }
+}

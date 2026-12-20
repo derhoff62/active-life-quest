@@ -33,13 +33,19 @@ function plainError(mode: Mode, raw: string): string {
   return `${msg} Check what you typed and try again.`;
 }
 
-export default function Auth({ onAuth, largeText, onTextSize }: {
+export default function Auth({ onAuth, largeText, onTextSize, initialEmail, initialMode }: {
   onAuth: (a: { email: string; displayName: string }) => void;
   largeText: boolean;
   onTextSize: (large: boolean) => void;
+  // Session expiry routes back here in login mode with the email
+  // already filled in, so the client only types their password.
+  // App passes these; a brand-new visitor gets neither and lands
+  // on sign-up as before.
+  initialEmail?: string;
+  initialMode?: 'signup' | 'login';
 }) {
-  const [mode, setMode] = useState<Mode>('signup');
-  const [email, setEmail] = useState('');
+  const [mode, setMode] = useState<Mode>(initialMode || 'signup');
+  const [email, setEmail] = useState(initialEmail || '');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [token, setToken] = useState('');
@@ -324,7 +330,7 @@ export default function Auth({ onAuth, largeText, onTextSize }: {
         <h2>Free plan</h2>
         <p>The assessment and Week 1 are free. After that, you can start a {TRIAL_DAYS}-day trial. No card is taken for the trial, and nothing auto-charges when it ends.</p>
         <p className="small muted">
-          Have a code from Derek? After you sign up, look on the Today screen and tap "Have a code from Derek? Enter it here".
+          Have a code from Derek? Create your account first. Right after you sign up, the top of the first screen has a button that says "Have a code from Derek? Enter it here". Tap it and type your code there. You do not need to finish picking your guardian first. The same code box is also in Settings, under Your account.
         </p>
         {/* A list, not a 3-column table: at Large text the table notes
             squeezed into a narrow column on a phone. */}

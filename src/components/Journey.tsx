@@ -113,8 +113,8 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
           >
             {selectedBoss === r.id ? 'Attacking: ' : 'Tap to attack: '}{r.name} · {r.land}
           </button>
-          <div className="progress-bar boss-bar" style={{ marginTop: 8 }}>
-            <div style={{ width: `${(hp / r.maxHp) * 100}%` }} />
+          <div className="progress-bar boss-bar" style={{ marginTop: 8 }} role="progressbar" aria-label={`${r.name} health`} aria-valuemin={0} aria-valuemax={r.maxHp} aria-valuenow={Math.max(0, Math.min(hp, r.maxHp))} aria-valuetext={locked ? `${r.maxHp} HP, locked` : hp <= 0 ? 'Beaten' : `${hp} of ${r.maxHp} HP left`}>
+            <div style={{ width: `${Math.max(0, Math.min(100, (hp / r.maxHp) * 100))}%` }} />
           </div>
           <p className="small" style={{ margin: '4px 0 0' }}>
             {locked

@@ -124,17 +124,17 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
       // Badges fire when the sleep is logged, not on the next workout.
       awardBadges(d);
     });
-    setSleepMsg(manaGain ? 'Sleep logged.' : 'Sleep logged. Your mana is already full, so no mana added.');
+    setSleepMsg(manaGain ? 'Sleep logged for the night ending today.' : 'Sleep logged for the night ending today. Your mana is already full, so no mana added.');
     // Reset the slider so tomorrow does not start preset to tonight's
     // hours, ready to be logged by one accidental tap.
     setSleepH(7);
-    toast(`Sleep logged. ${fb.short}`);
+    toast(`Sleep logged for the night ending today. ${fb.short}`);
   }
 
   return (
     <div>
       <div className="card">
-        <p style={{ margin: 0 }}><strong>Just woke up?</strong> Log last night below. It takes one slider and one tap. The reading cards are optional.</p>
+        <p style={{ margin: 0 }}><strong>Just woke up?</strong> Log last night below, the night ending this morning. It takes one slider and one tap. The reading cards are optional.</p>
         <button className="primary" style={{ marginTop: 10 }} onClick={() => go('health', 'sleep', 'log-sleep')}>Log last night</button>
       </div>
       {/* Collapse (Derek, Nov 28, 2026): the intro starts closed,
@@ -162,7 +162,7 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
         <summary>Log sleep {sleepIsCoreForGoal(doc) && !loggedToday(doc.sleep) && <AttentionBadge />}</summary>
         {loggedToday(doc.sleep) ? (
           <div>
-            <p className="small ok">Sleep logged today. Log again tomorrow morning.</p>
+            <p className="small ok">Sleep logged for the night ending today. Log again tomorrow morning, for the night ending tomorrow.</p>
             <p className="small muted">Wrong hours? Undo it, set the slider again, and log the right number. The XP and mana move with the log, so undoing and re-logging does not earn them twice.</p>
             <div className="row">
               <button
@@ -207,7 +207,7 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
           </div>
         ) : (
           <div>
-            <label htmlFor="sleep-hours">Hours you slept last night: {fmtHours(sleepH)}</label>
+            <label htmlFor="sleep-hours">Hours you slept last night, the night ending this morning: {fmtHours(sleepH)}</label>
             <p className="small muted" style={{ margin: '2px 0' }}>Move the slider, or use the minus and plus buttons. Half hours count. XP means experience points, earned for showing up. Mana is the fuel for your spells in a boss round.</p>
             <div className="row" style={{ alignItems: 'center' }}>
               <button type="button" aria-label="Half an hour less" disabled={sleepH <= 0} onClick={() => setSleepH((v) => Math.max(0, v - 0.5))}>Minus half hour</button>
@@ -237,7 +237,7 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
           <div style={{ marginTop: 10 }}>
             {recent.map((s) => (
               <p key={s.id} className="small" style={{ margin: '2px 0' }}>
-                {new Date(String(s.date)).toLocaleDateString()}: {Number((s as { hours?: number }).hours ?? 0)} {Number((s as { hours?: number }).hours ?? 0) === 1 ? 'hour' : 'hours'}
+                Night ending {new Date(String(s.date)).toLocaleDateString()}: {Number((s as { hours?: number }).hours ?? 0)} {Number((s as { hours?: number }).hours ?? 0) === 1 ? 'hour' : 'hours'}
               </p>
             ))}
           </div>

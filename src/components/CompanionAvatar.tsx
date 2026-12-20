@@ -24,6 +24,7 @@ import { GENERATED_COMPANIONS } from '../lib/generatedCompanions';
 function GeneratedPortrait({ src, pal, enemy, onError }: { src: string; pal: Pal; enemy?: boolean; onError?: () => void }) {
   return (
     <div
+      aria-hidden="true"
       style={{
         width: 56,
         height: 56,
@@ -117,7 +118,7 @@ function Portrait({
   const gid = (n: string) => `${n}-${uid}`;
   const dark = pal.clothDark;
   return (
-    <svg width="56" height="56" viewBox="0 0 64 64" role="img" style={{ display: 'block' }}>
+    <svg width="56" height="56" viewBox="0 0 64 64" aria-hidden="true" focusable="false" style={{ display: 'block' }}>
       <defs>
         <radialGradient id={gid('aura')} cx="50%" cy="50%" r="50%">
           <stop offset="0%" stopColor={pal.glow} stopOpacity="0.85" />

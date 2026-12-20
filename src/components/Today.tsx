@@ -13,7 +13,6 @@ import { guidedTodaySteps } from '../lib/guidedToday';
 import AttentionBadge from './AttentionBadge';
 import { retestDue, unreadCount, mainGoalType } from '../lib/badges';
 import GuardianEmote, { EMOTES } from './GuardianEmote';
-import Faq from './Faq';
 import { autoMood } from '../lib/mood';
 
 
@@ -78,6 +77,14 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   const [confirmGoal, setConfirmGoal] = useState(false);
   const [editingCheckin, setEditingCheckin] = useState(false);
   const [emoteBusy, setEmoteBusy] = useState(false);
+  // First-run hint (dummy-proof round 2), keyed on tutorialDone:
+  // dismissing sets tutorialDone and it never shows again. Picking a
+  // guardian in onboarding also sets tutorialDone, so a brand-new
+  // account with no workouts yet also sees it once, until dismissed
+  // here (the dismissal is remembered on this device too).
+  const [hintDismissedLocal, setHintDismissedLocal] = useState(() => {
+    try { return window.localStorage.getItem('active-life-quest-today-hint-v1') === 'done'; } catch { return false; }
+  });
   const sendBusyRef = useRef(false);
 
   // Keep typed drafts if the client leaves Today and comes back in
@@ -461,6 +468,44 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       </div>
 
       <GuidedToday ctx={ctx} steps={guidedSteps} />
+
+      {(!doc.tutorialDone || (!hintDismissedLocal && doc.workouts.length === 0)) && (
+        <div className="card gold-frame">
+          <h3 style={{ marginTop: 0 }}>New here? Start with Today</h3>
+          <p className="small">Today shows your next step each day. The tabs at the bottom are: <strong>Train</strong> for workouts and your assessment, <strong>Health</strong> for cardio, sleep, and food, <strong>Journey</strong> for your map and companions, <strong>Gear</strong> for your guardian look and badges, and <strong>Progress</strong> for your results.</p>
+          <p className="small">Stuck on anything? Tap <strong>Need help? Message Derek</strong> at the bottom of any screen. Text size, reminders, privacy, pricing, and common questions are under <strong>Settings</strong>, also at the bottom of any screen.</p>
+          <div className="row">
+            <button
+              className="primary"
+              onClick={() => {
+                try { window.localStorage.setItem('active-life-quest-today-hint-v1', 'done'); } catch { /* dismissal still saves on the account below */ }
+                setHintDismissedLocal(true);
+                if (!doc.tutorialDone) update((d) => { d.tutorialDone = true; });
+              }}
+            >
+              Got it, hide this
+            </button>
+            <button onClick={() => go('settings')}>Open Settings</button>
+          </div>
+        </div>
+      )}
+
+      {/* Reminder cards for the times picked in Settings. These used
+          to sit inside the closed Questions and settings section,
+          where a reminder nobody could see did no reminding. */}
+      {(() => {
+        const now = new Date();
+        const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        // Local day, not UTC: a workout or check-in logged late
+        // evening Pacific counts as today.
+        const workedToday = doc.workouts.some((w) => isTodayLocal(w.date));
+        const checkedToday = loggedToday(doc.checkins);
+        const cards: string[] = [];
+        if (hhmm >= doc.reminderTimes.workout && !workedToday) cards.push('Reminder: time for your workout today.');
+        if (hhmm >= doc.reminderTimes.checkin && !checkedToday) cards.push('Reminder: your daily check-in is waiting.');
+        if (hhmm >= doc.reminderTimes.streak && doc.workouts.length > 0 && !workedToday) cards.push('Reminder: keep your streak going with one small step today.');
+        return cards.map((c) => <p key={c} className="notice">{c}</p>);
+      })()}
 
       {/* Collapse (Derek, Nov 28, 2026): every section starts closed,
           except the hero, which stays open (Dec 5, 2026): it holds the
@@ -1082,45 +1127,14 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         {goalMsg && <p className="ok" role="status">{goalMsg}</p>}
       </details>
 
-      {/* Questions and settings used to be their own tab. They live here
-          now, at the bottom of Today, closed behind one tap. */}
-      <details className="card">
-        <summary>
-          <strong>Questions and settings</strong>
-        </summary>
-        <div className="card">
-          <h3>Reminder times</h3>
-          <p className="small muted">Pick when you want a reminder card on Today. Times save as you pick them. In-app reminders only, no phone notifications yet, so the card shows when you open the app after that time.</p>
-          <div className="grid2">
-            <div>
-              <label htmlFor="rt-workout">Workout reminder</label>
-              <input id="rt-workout" type="time" value={doc.reminderTimes.workout} onChange={(e) => { const v = e.target.value; if (/^\d{2}:\d{2}$/.test(v)) update((d) => { d.reminderTimes.workout = v; }); }} />
-            </div>
-            <div>
-              <label htmlFor="rt-checkin">Check-in reminder</label>
-              <input id="rt-checkin" type="time" value={doc.reminderTimes.checkin} onChange={(e) => { const v = e.target.value; if (/^\d{2}:\d{2}$/.test(v)) update((d) => { d.reminderTimes.checkin = v; }); }} />
-            </div>
-            <div>
-              <label htmlFor="rt-streak">Streak reminder</label>
-              <input id="rt-streak" type="time" value={doc.reminderTimes.streak} onChange={(e) => { const v = e.target.value; if (/^\d{2}:\d{2}$/.test(v)) update((d) => { d.reminderTimes.streak = v; }); }} />
-            </div>
-          </div>
-          {(() => {
-            const now = new Date();
-            const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-            // Local day, not UTC: a workout or check-in logged late
-            // evening Pacific counts as today.
-            const workedToday = doc.workouts.some((w) => isTodayLocal(w.date));
-            const checkedToday = loggedToday(doc.checkins);
-            const cards: string[] = [];
-            if (hhmm >= doc.reminderTimes.workout && !workedToday) cards.push('Reminder: time for your workout today.');
-            if (hhmm >= doc.reminderTimes.checkin && !checkedToday) cards.push('Reminder: your daily check-in is waiting.');
-            if (hhmm >= doc.reminderTimes.streak && doc.workouts.length > 0 && !workedToday) cards.push('Reminder: keep your streak going with one small step today.');
-            return cards.map((c) => <p key={c} className="notice">{c}</p>);
-          })()}
-        </div>
-        <Faq ctx={ctx} />
-      </details>
+      {/* Questions and settings have their own screen now (Settings,
+          a hidden tab). This card is the signpost from Today; the
+          footer Settings button reaches it from every tab. */}
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>Questions and settings</h3>
+        <p className="small muted">Text size, reduced motion, reminder times and contact, privacy, pricing, common questions, sign out, and delete account all live in Settings.</p>
+        <button className="primary" onClick={() => go('settings')}>Open Settings</button>
+      </div>
     </div>
   );
 }

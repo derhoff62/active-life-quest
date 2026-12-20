@@ -2,10 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Ctx } from '../App';
 import * as dataLib from '../lib/data';
 import * as storeLib from '../lib/store';
-import { WORKOUTS, PPL_WORKOUTS, UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, filterGroupForExercise, exerciseNeeds, TRAINING_STYLES, CES_TEMPLATES, CES_TEMPLATE_VIDEOS, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, resolveSwapName, findExerciseByName, CLASS_WORKOUT_FOCUS, planForPick, fitExercisesToMinutes, applyClassFocusToSession, applyWeekStepToSession, supersetLinesFor, repsForSwap, estimatedWorkoutMinutes, workoutTierMinutes, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, trackRepRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, JARGON_GLOSSES, MOVEMENT_WARMUP_LINE, CES_STEP_GLOSSES, workoutSplitLine, resolveWorkoutId, resolveSessionExercises, EXERCISE_MUSCLE, LEG_SUBGROUP, CONTRAINDICATIONS } from '../lib/data';
+import { WORKOUTS, PPL_WORKOUTS, UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, filterGroupForExercise, exerciseNeeds, TRAINING_STYLES, CES_TEMPLATES, CES_TEMPLATE_VIDEOS, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, resolveSwapName, findExerciseByName, CLASS_WORKOUT_FOCUS, planForPick, fitExercisesToMinutes, applyClassFocusToSession, applyWeekStepToSession, supersetLinesFor, repsForSwap, estimatedWorkoutMinutes, workoutTierMinutes, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, trackRepRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, JARGON_GLOSSES, MOVEMENT_WARMUP_LINE, CES_STEP_GLOSSES, workoutSplitLine, resolveWorkoutId, resolveSessionExercises, EXERCISE_MUSCLE, LEG_SUBGROUP, CONTRAINDICATIONS, ARMOR, BADGES } from '../lib/data';
 import type { TrainingStyle, FilterGroup } from '../lib/data';
 import type { ExerciseFeedback } from '../lib/store';
-import { phaseForDoc, hasFullAccess, metCompanionIds, lastTimeFor, awardBadges, currentWeekForDoc, hasCleanApprovedRetest, hasCleanApprovedRetestWeek, assessmentApproved, assessmentPending, volumeTierForDoc, volumeChoiceForDoc, prSuppressedForRecovery, makeVolumeChoiceEntry, applyRecoveryToExercises, latestWorkout, latestWorkoutDate, lastSplitIndex, latestWorkoutSplitGroups, clampWorkoutDate, workoutDateIso, workoutDateRange, todayDayKey, yesterdayDayKey, localDayKeyOf, evaluatePr, sanityCheck, isDeloadForDoc, weekLabelForDoc, correctivePlanForDoc, correctiveBlockActive, CORRECTIVE_BLOCK_LINE } from '../lib/store';
+import { phaseForDoc, hasFullAccess, metCompanionIds, lastTimeFor, awardBadges, currentWeekForDoc, hasCleanApprovedRetest, hasCleanApprovedRetestWeek, assessmentApproved, assessmentPending, volumeTierForDoc, volumeChoiceForDoc, prSuppressedForRecovery, makeVolumeChoiceEntry, applyRecoveryToExercises, latestWorkout, latestWorkoutDate, lastSplitIndex, latestWorkoutSplitGroups, clampWorkoutDate, workoutDateIso, workoutDateRange, todayDayKey, yesterdayDayKey, localDayKeyOf, evaluatePr, sanityCheck, isDeloadForDoc, weekLabelForDoc, correctivePlanForDoc, correctiveBlockActive, CORRECTIVE_BLOCK_LINE, earnedArmorIds, prKeyFor, workoutReceiptOf, deleteWorkoutFromDoc, friendlyDayLabel } from '../lib/store';
 import { cardioThisWeek, retestDue } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
 import BackToTop from './BackToTop';
@@ -289,6 +289,44 @@ function entryFromSets(sets: SetEntry[], restSec: number): LogEntry {
   return { w: best?.w || '', s: String(sets.length), r: best?.r || '', rest: String(restSec), sets };
 }
 
+// Set logging helper (Dec 19, 2026 dummy-proof round 2): the two
+// numbers people most often log wrong. Two dumbbells get logged as
+// the weight of one, not both added together, and an each-side move
+// gets the reps done on one side, not both sides added together.
+// Shown only when the move calls for it.
+function setLoggingHelper(name: string, reps: string): string | null {
+  const parts: string[] = [];
+  if (/dumbbell/i.test(name)) {
+    parts.push('Using two dumbbells? Log the weight of one dumbbell, not both added together.');
+  }
+  const each = /each (side|leg|arm)/i.exec(reps || '');
+  if (each) {
+    const side = each[1].toLowerCase();
+    parts.push(`Reps are per ${side}: log the reps you did on one ${side}, not both ${side}s added together.`);
+  }
+  return parts.length ? parts.join(' ') : null;
+}
+
+// Quick date chips for the backdating window: Today, Yesterday, then
+// weekday-named days back to 7 days ago, so the common picks are one
+// tap and never a date-picker hunt. The date input stays below for
+// anyone who prefers it.
+function dateChipOptions(): { day: string; label: string }[] {
+  const { min, max } = workoutDateRange();
+  const [y, m, d] = max.split('-').map(Number);
+  const out: { day: string; label: string }[] = [];
+  for (let back = 0; back <= 7; back += 1) {
+    const date = new Date(y, m - 1, d - back);
+    const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    if (day < min) break;
+    out.push({
+      day,
+      label: back === 0 ? 'Today' : back === 1 ? 'Yesterday' : friendlyDayLabel(day),
+    });
+  }
+  return out;
+}
+
 function readSessionDraft<T>(key: string): T | null {
   try {
     const raw = window.sessionStorage.getItem(key);
@@ -388,6 +426,8 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const [confirmUnflagId, setConfirmUnflagId] = useState<string | null>(null);
   const [confirmUndoDay, setConfirmUndoDay] = useState<string | null>(null);
   const [historyMsg, setHistoryMsg] = useState('');
+  const [historyLimit, setHistoryLimit] = useState(10);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const saveBusyRef = useRef(false);
   const logSetBusyRef = useRef(0);
   const [muscleFilter, setMuscleFilter] = useState<'all' | FilterGroup>('all');
@@ -833,7 +873,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       if ((d.quests || []).some((q) => (q as { kind?: string }).kind === 'rest-day' && String(q.date || '').slice(0, 10) === todayDayKey())) return;
       // Stamped at midday UTC on the local day, like a workout date,
       // so "rest logged today" reads the local day, not the UTC date.
-      d.quests.push({ id: `q${Date.now()}`, date: workoutDateIso(todayDayKey()), kind: 'rest-day' });
+      // xpEarned stamps what this log paid (companion bonuses
+      // included) so undoing it can take exactly that back off,
+      // on the client and in the server merge.
+      d.quests.push({ id: `q${Date.now()}`, date: workoutDateIso(todayDayKey()), kind: 'rest-day', xpEarned: xp });
       d.xp += xp;
       // Rest day adds +1 mana, like cardio, balance, and quest,
       // capped at 10. Its attack is counted in dailyAttacks.
@@ -979,7 +1022,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     if (correctiveLoggedToday) { setNotice('Fix-up day already logged today.'); return; }
     update((d) => {
       if ((d.quests || []).some((q) => (q as { kind?: string }).kind === 'corrective-day' && String(q.date || '').slice(0, 10) === todayDayKey())) return;
-      d.quests.push({ id: `q${Date.now()}`, date: workoutDateIso(todayDayKey()), kind: 'corrective-day', minutes: correctivePlan.separateDayMinutes || correctivePlan.fullMinutes });
+      d.quests.push({ id: `q${Date.now()}`, date: workoutDateIso(todayDayKey()), kind: 'corrective-day', minutes: correctivePlan.separateDayMinutes || correctivePlan.fullMinutes, xpEarned: 10 });
       d.xp += 10;
       d.mana = Math.min(10, d.mana + 1);
     });
@@ -993,8 +1036,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         .filter(({ q }) => (q as { kind?: string }).kind === kind && String(q.date || '').slice(0, 10) === todayDayKey())
         .pop()?.i;
       if (idx === undefined) return;
+      // Take back what the entry itself stamped it paid; the xp
+      // argument is the fallback for entries logged before stamps.
+      const stamped = Number((d.quests[idx] as { xpEarned?: unknown }).xpEarned);
       d.quests.splice(idx, 1);
-      d.xp = Math.max(0, d.xp - xp);
+      d.xp = Math.max(0, d.xp - (Number.isFinite(stamped) && stamped > 0 ? stamped : xp));
       d.mana = Math.max(0, d.mana - 1);
     });
     setConfirmUndoDay(null);
@@ -1013,6 +1059,71 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <button onClick={() => setConfirmUndoDay(kind)}>Tapped by mistake? Undo {label}</button>
       </div>
     )
+  );
+  // Delete a mistapped finished workout from history. The confirm
+  // names the workout and its day and spells out exactly what comes
+  // back off, from the receipt stamped at finish. A legacy entry
+  // with no receipt deletes entry-only, and the copy says so.
+  const deleteConsequences = (w: (typeof doc.workouts)[number]): string => {
+    const receipt = workoutReceiptOf(w);
+    if (!receipt) {
+      return 'Only this history entry is deleted. Its XP, mana, personal records, badges, and gear stay, because this older entry has no reward receipt, so the app cannot tell exactly what it paid.';
+    }
+    const prLabel = (key: string) => {
+      const [exercise, weight, reps] = key.split('|');
+      return exercise && weight ? `${exercise} ${weight} lb x ${reps}` : key;
+    };
+    const badgeName = (id: string) => BADGES.find((b) => b.id === id)?.name || id;
+    const gearName = (id: string) => ARMOR.find((a) => a.id === id)?.name || id;
+    const sameDay = String(w.date || '').slice(0, 10) === todayDayKey();
+    const parts = [
+      receipt.xpEarned > 0
+        ? `${receipt.xpEarned} XP comes off`
+        : 'No XP comes off, because this workout earned 0 XP',
+      receipt.manaAwarded > 0 && sameDay
+        ? `${receipt.manaAwarded} mana comes off`
+        : receipt.manaAwarded > 0
+          ? 'mana does not change, because mana refills each day and this workout was not today'
+          : 'no mana changes',
+      receipt.prKeys.length
+        ? `personal record${receipt.prKeys.length === 1 ? '' : 's'} removed: ${receipt.prKeys.map(prLabel).join(', ')}`
+        : 'no personal records are removed',
+      receipt.badgesEarned.length
+        ? `badge${receipt.badgesEarned.length === 1 ? '' : 's'} removed: ${receipt.badgesEarned.map(badgeName).join(', ')}`
+        : 'no badges are removed',
+      receipt.gearEarned.length
+        ? `gear removed: ${receipt.gearEarned.map(gearName).join(', ')}`
+        : 'no gear is removed',
+    ];
+    return `${parts.join('; ')}.`;
+  };
+  function deleteHistoryWorkout(w: (typeof doc.workouts)[number]) {
+    const title = String(w.title || w.workoutId || 'Workout');
+    const receipt = workoutReceiptOf(w);
+    update((d) => { deleteWorkoutFromDoc(d, String(w.id)); });
+    setConfirmDeleteId(null);
+    if (editId === w.id) setEditId(null);
+    setHistoryMsg(receipt
+      ? `${title} on ${friendlyDayLabel(String(w.date || ''))} deleted. The XP and rewards it paid came back off.`
+      : `${title} on ${friendlyDayLabel(String(w.date || ''))} deleted from history. Its XP, badges, and gear stayed, because that older entry had no reward receipt.`);
+    toast('Workout deleted.');
+  }
+  // Quick date chips (Today / Yesterday / weekday names) above each
+  // backdating date input; the picked chip reads as picked.
+  const dateChips = (value: string, pick: (day: string) => void) => (
+    <div className="row" style={{ margin: '4px 0' }}>
+      {dateChipOptions().map((chip) => (
+        <button
+          key={chip.day}
+          type="button"
+          aria-pressed={value === chip.day}
+          onClick={() => pick(chip.day)}
+          style={value === chip.day ? { background: '#124571', color: '#fff' } : {}}
+        >
+          {chip.label}{value === chip.day ? ' (picked)' : ''}
+        </button>
+      ))}
+    </div>
   );
   const startedAt = useRef(Date.now());
 
@@ -1385,17 +1496,26 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       minutesAdjusted: finishDose.est,
     } : undefined;
     saveBusyRef.current = true;
+    const xpEarned = earnsXp ? 50 + bonus + prCount * 10 + finisherXp : 0;
+    const entry: Record<string, unknown> & { id: string; date: string } = {
+      id: `w${Date.now()}`,
+      date: chosenIso,
+      workoutId: active.id,
+      title: active.title,
+      minutes,
+      duration_minutes: minutes,
+      log,
+      ...(recoveryAdjustment ? { recoveryAdjustment } : {}),
+    };
     update((d) => {
-      d.workouts.push({
-        id: `w${Date.now()}`,
-        date: chosenIso,
-        workoutId: active.id,
-        title: active.title,
-        minutes,
-        duration_minutes: minutes,
-        log,
-        ...(recoveryAdjustment ? { recoveryAdjustment } : {}),
-      });
+      // Reward receipt: diff badges and gear across this finish, so
+      // deleting a mistapped workout from history can take back
+      // exactly what it paid. Gear diffs through earnedArmorIds,
+      // the same set the save unions into the ever-earned record.
+      const badgesBefore = new Set(d.badges || []);
+      const gearBefore = new Set(earnedArmorIds(d));
+      const manaBefore = d.mana || 0;
+      d.workouts.push(entry);
       d.sessions = null;
       // lastWorkoutDate is the LATEST workout date, not blindly today:
       // a backdated workout must not mark today as trained, and must
@@ -1405,8 +1525,15 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       // Only true PRs are stored. A baseline lives in the workout log
       // itself, which is the number to beat next time.
       for (const pr of prEntries) d.prs.push(pr);
-      if (earnsXp) d.xp += 50 + bonus + prCount * 10 + finisherXp;
+      if (earnsXp) d.xp += xpEarned;
       awardBadges(d);
+      entry.receipt = {
+        xpEarned,
+        manaAwarded: earnsXp ? Math.max(0, Math.min(10, manaBefore + 2) - manaBefore) : 0,
+        prKeys: prEntries.map(prKeyFor),
+        badgesEarned: (d.badges || []).filter((b) => !badgesBefore.has(b)),
+        gearEarned: earnedArmorIds(d).filter((g) => !gearBefore.has(g)),
+      };
     });
     setActiveId(null);
     setActiveShortened(false);
@@ -1421,7 +1548,6 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     setRestDone(false);
     setRestLabel('');
     setWorkoutDate(todayDayKey());
-    const xpEarned = earnsXp ? 50 + bonus + prCount * 10 + finisherXp : 0;
     const minuteWord = minutes === 1 ? 'minute' : 'minutes';
     const xpParts: string[] = [];
     if (bonusNames.length) xpParts.push(`+5 XP from ${bonusNames.join(' and ')}`);
@@ -1442,7 +1568,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         : recoveryAdjustment && recoveryAdjustment.choice === 'full-plan'
           ? ' Full plan done on a low sleep, energy, or recovery day. Derek sees the choice.'
           : '';
-    const savedText = `Workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} ${minuteWord}${minutesEstimated ? ' (estimated from the plan, edit it in Workout history below if it was different)' : ''}, +${xpEarned} XP.${adjustedText}${earnsXp ? `${xpParts.length ? ` Includes ${xpParts.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''}${manaAwarded ? ` Mana +${manaAwarded}.` : ''}` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}${baselineText}`;
+    const savedText = `Workout saved${backdated ? ` for ${friendlyDayLabel(chosenDay)}` : ''}. ${minutes} ${minuteWord}${minutesEstimated ? ' (estimated from the plan, edit it in Workout history below if it was different)' : ''}, +${xpEarned} XP.${adjustedText}${earnsXp ? `${xpParts.length ? ` Includes ${xpParts.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''}${manaAwarded ? ` Mana +${manaAwarded}.` : ''}` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}${baselineText} Saved by mistake? Delete it in Workout history below and its rewards come back off.`;
     setNotice(savedText);
     toast(`Workout saved. ${minutes} ${minuteWord}.`);
   }
@@ -1454,7 +1580,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const customOptions = useMemo(() => {
     const flagged = new Set([...(doc.dislikedExercises || []), ...(doc.hurtExercises || [])]);
     const seen = new Set<string>();
-    const out: { id: string; name: string; restSec: number; swappedFrom: string | null }[] = [];
+    const out: { id: string; name: string; reps: string; restSec: number; swappedFrom: string | null }[] = [];
     for (const ex of ALL_EXERCISES) {
       const resolved = resolveExercise(ex, doc.equipment);
       if (resolved.unavailable) continue;
@@ -1463,7 +1589,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       if (contraReason(done.name, doc)) continue;
       if (seen.has(done.id)) continue;
       seen.add(done.id);
-      out.push({ id: done.id, name: done.name, restSec: done.restSec, swappedFrom: resolved.swappedFrom });
+      out.push({ id: done.id, name: done.name, reps: done.reps, restSec: done.restSec, swappedFrom: resolved.swappedFrom });
     }
     return out.sort((a, b) => a.name.localeCompare(b.name));
   }, [doc.equipment, doc.dislikedExercises, doc.hurtExercises, doc.healthFlags, doc.contraindications]);
@@ -1668,34 +1794,47 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     if (met.has('ansel') && prCount > 0) { bonus += 5; bonusNames.push('Ansel'); }
     saveBusyRef.current = true;
     const hadUnfinished = !!doc.sessions;
+    const xpEarned = earnsXp ? 50 + bonus + prCount * 10 : 0;
+    const entry: Record<string, unknown> & { id: string; date: string } = {
+      id: `w${Date.now()}`,
+      date: chosenIso,
+      workoutId: CUSTOM_WORKOUT_ID,
+      title: CUSTOM_WORKOUT_TITLE,
+      minutes,
+      duration_minutes: minutes,
+      log,
+      custom: true,
+      // Groups hit, most sets first: drives the split rotation and
+      // tells Derek at a glance what the workout was.
+      customGroups: customGroupsForLog(log),
+    };
     update((d) => {
-      d.workouts.push({
-        id: `w${Date.now()}`,
-        date: chosenIso,
-        workoutId: CUSTOM_WORKOUT_ID,
-        title: CUSTOM_WORKOUT_TITLE,
-        minutes,
-        duration_minutes: minutes,
-        log,
-        custom: true,
-        // Groups hit, most sets first: drives the split rotation and
-        // tells Derek at a glance what the workout was.
-        customGroups: customGroupsForLog(log),
-      });
+      // Reward receipt, same diff as a planned workout finish, so a
+      // mistapped custom workout deletes cleanly from history.
+      const badgesBefore = new Set(d.badges || []);
+      const gearBefore = new Set(earnedArmorIds(d));
+      const manaBefore = d.mana || 0;
+      d.workouts.push(entry);
       // An unfinished planned workout keeps its spot. Logging a
       // custom workout must not throw it away.
       d.lastWorkoutDate = latestWorkoutDate(d);
       if (earnsXp) d.mana = Math.min(10, d.mana + 2);
       for (const pr of prEntries) d.prs.push(pr);
-      if (earnsXp) d.xp += 50 + bonus + prCount * 10;
+      if (earnsXp) d.xp += xpEarned;
       awardBadges(d);
+      entry.receipt = {
+        xpEarned,
+        manaAwarded: earnsXp ? Math.max(0, Math.min(10, manaBefore + 2) - manaBefore) : 0,
+        prKeys: prEntries.map(prKeyFor),
+        badgesEarned: (d.badges || []).filter((b) => !badgesBefore.has(b)),
+        gearEarned: earnedArmorIds(d).filter((g) => !gearBefore.has(g)),
+      };
     });
     setCustomRows([]);
     setCustomSearch({});
     setCustomMinutes('');
     setCustomDate(todayDayKey());
     setShowCustom(false);
-    const xpEarned = earnsXp ? 50 + bonus + prCount * 10 : 0;
     const minuteWord = minutes === 1 ? 'minute' : 'minutes';
     const noXpWhy = backdated
       ? ' Workouts logged for a past day earn no XP or mana.'
@@ -1711,7 +1850,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         ? ` Light day picked, strength done anyway${earnsXp ? ', full XP, no penalty' : ''}. No PR counted today. Derek sees the choice.`
         : ` Adjusted for sleep, energy, and recovery${earnsXp ? ', full XP, no penalty' : ''}. No PR counted today.`
       : '';
-    const savedText = `My workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} ${minuteWord}${customMinutes ? '' : ' (blank counted as 30 minutes, edit it in Workout history below if it was different)'}, +${xpEarned} XP.${hadUnfinished ? ' Your unfinished planned workout is still saved where you left it.' : ''}${adjustedText}${earnsXp ? `${bonusNames.length ? ` Includes +5 XP from ${bonusNames.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''}${manaAwarded ? ` Mana +${manaAwarded}.` : ''}` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}${baselineText}`;
+    const savedText = `My workout saved${backdated ? ` for ${friendlyDayLabel(chosenDay)}` : ''}. ${minutes} ${minuteWord}${customMinutes ? '' : ' (blank counted as 30 minutes, edit it in Workout history below if it was different)'}, +${xpEarned} XP.${hadUnfinished ? ' Your unfinished planned workout is still saved where you left it.' : ''}${adjustedText}${earnsXp ? `${bonusNames.length ? ` Includes +5 XP from ${bonusNames.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''}${manaAwarded ? ` Mana +${manaAwarded}.` : ''}` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}${baselineText} Saved by mistake? Delete it in Workout history below and its rewards come back off.`;
     setNotice(savedText);
     toast(`My workout saved. ${minutes} ${minuteWord}.`);
   }
@@ -2244,14 +2383,17 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                 <div className="grid2" style={{ marginTop: 10 }}>
                   <div>
                     <label htmlFor={`w-${logKey}`}>Weight (lb)</label>
-                    <input id={`w-${logKey}`} inputMode="decimal" autoComplete="off" maxLength={7} value={cur.w} onChange={(e) => setCur({ w: e.target.value })} placeholder={last?.w ? `Last: ${last.w} lb` : 'lb, blank if bodyweight'} />
+                    <input id={`w-${logKey}`} inputMode="decimal" enterKeyHint="done" autoComplete="off" maxLength={7} value={cur.w} onChange={(e) => setCur({ w: e.target.value })} placeholder={last?.w ? `Last: ${last.w} lb` : 'lb, blank if bodyweight'} />
                   </div>
                   <div>
                     <label htmlFor={`r-${logKey}`}>Reps done</label>
-                    <input id={`r-${logKey}`} inputMode="numeric" autoComplete="off" maxLength={4} value={cur.r} onChange={(e) => setCur({ r: e.target.value })} placeholder={ex.reps} />
+                    <input id={`r-${logKey}`} inputMode="numeric" enterKeyHint="done" autoComplete="off" maxLength={4} value={cur.r} onChange={(e) => setCur({ r: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (!painFlag.active) logSet(); } }} placeholder={ex.reps} />
                   </div>
                 </div>
                 <p className="small muted" style={{ margin: '8px 0 0' }}>Weight in pounds, blank for bodyweight. Reps done is how many you just did. Typed numbers are kept if you leave and come back.</p>
+                {setLoggingHelper(ex.name, ex.reps) && (
+                  <p className="small" style={{ margin: '4px 0 0' }}>{setLoggingHelper(ex.name, ex.reps)}</p>
+                )}
                 <button className="primary log-set-btn" disabled={painFlag.active} onClick={logSet}>
                   {painFlag.active
                     ? 'Logging blocked by pain, leave and message Derek'
@@ -2389,9 +2531,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                   );
                 })()}
                 <label htmlFor="fin-min" style={{ margin: 0 }}>How long did this workout take? (whole minutes)</label>
-                <input id="fin-min" inputMode="numeric" autoComplete="off" maxLength={4} value={finishMinutes} onChange={(e) => { setFinishMinutes(e.target.value); setConfirmFinish(false); }} placeholder={String(estFor(active))} style={{ maxWidth: 160 }} />
+                <input id="fin-min" inputMode="numeric" enterKeyHint="done" autoComplete="off" maxLength={4} value={finishMinutes} onChange={(e) => { setFinishMinutes(e.target.value); setConfirmFinish(false); }} placeholder={String(estFor(active))} style={{ maxWidth: 160 }} />
                 <p className="small muted" style={{ margin: 0 }}>Leave it blank and the app uses the time since you started, or about {estFor(active)} minutes if that does not make sense. You can fix the time later in Workout history.</p>
                 <label htmlFor="fin-date" style={{ margin: 0 }}>When did you do this workout?</label>
+                {dateChips(workoutDate, (day) => { setWorkoutDate(day); setConfirmFinish(false); })}
                 <input
                   id="fin-date"
                   type="date"
@@ -2411,9 +2554,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                     <p style={{ margin: '0 0 8px' }}>
                       <strong>{totalLoggedSets < totalPlannedSets ? 'Finish early?' : 'Finish this workout?'}</strong>{' '}
                       You logged {totalLoggedSets} of {totalPlannedSets} planned sets
-                      {finishMinutes ? `, ${finishMinutes} minutes` : ''}, for {workoutDate === todayDayKey() ? 'today' : workoutDate || 'a day you still need to pick above'}.
+                      {finishMinutes ? `, ${finishMinutes} minutes` : ''}, for {workoutDate === todayDayKey() ? 'today' : workoutDate ? friendlyDayLabel(workoutDate) : 'a day you still need to pick above'}.
                       {totalLoggedSets === 0 ? ' No sets are logged, so this saves an empty workout.' : ''}
-                      {' '}Saving cannot be undone here, but the time can be fixed later in Workout history.
+                      {' '}Tapped Finish by mistake? You can delete this workout later in Workout history, and its XP and rewards come back off. The time can be fixed there too.
                     </p>
                     <div className="row">
                       <button className="primary" style={{ minHeight: 56 }} onClick={() => setConfirmFinish(false)}>
@@ -2869,21 +3012,24 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                   <div className="grid2" style={{ marginTop: 6 }}>
                     <div>
                       <label htmlFor={`cu-w-${row.key}`}>Weight (lb)</label>
-                      <input id={`cu-w-${row.key}`} autoComplete="off" maxLength={7} inputMode="decimal" value={row.w} onChange={(e) => setCustomRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, w: e.target.value } : r)))} placeholder={last?.w ? `Last: ${last.w} lb` : 'lb'} />
+                      <input id={`cu-w-${row.key}`} autoComplete="off" maxLength={7} inputMode="decimal" enterKeyHint="done" value={row.w} onChange={(e) => setCustomRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, w: e.target.value } : r)))} placeholder={last?.w ? `Last: ${last.w} lb` : 'lb'} />
                     </div>
                     <div>
                       <label htmlFor={`cu-s-${row.key}`}>Sets done</label>
-                      <input id={`cu-s-${row.key}`} autoComplete="off" maxLength={3} inputMode="numeric" value={row.s} onChange={(e) => setCustomRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, s: e.target.value } : r)))} placeholder="Sets" />
+                      <input id={`cu-s-${row.key}`} autoComplete="off" maxLength={3} inputMode="numeric" enterKeyHint="done" value={row.s} onChange={(e) => setCustomRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, s: e.target.value } : r)))} placeholder="Sets" />
                     </div>
                     <div>
                       <label htmlFor={`cu-r-${row.key}`}>Reps done</label>
-                      <input id={`cu-r-${row.key}`} autoComplete="off" maxLength={4} inputMode="numeric" value={row.r} onChange={(e) => setCustomRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, r: e.target.value } : r)))} placeholder="Reps" />
+                      <input id={`cu-r-${row.key}`} autoComplete="off" maxLength={4} inputMode="numeric" enterKeyHint="done" value={row.r} onChange={(e) => setCustomRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, r: e.target.value } : r)))} placeholder="Reps" />
                     </div>
                     <div>
                       <label htmlFor={`cu-rest-${row.key}`}>Rest between sets (seconds)</label>
-                      <input id={`cu-rest-${row.key}`} autoComplete="off" maxLength={4} inputMode="numeric" value={row.rest} onChange={(e) => setCustomRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, rest: e.target.value } : r)))} placeholder="Seconds" />
+                      <input id={`cu-rest-${row.key}`} autoComplete="off" maxLength={4} inputMode="numeric" enterKeyHint="done" value={row.rest} onChange={(e) => setCustomRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, rest: e.target.value } : r)))} placeholder="Seconds" />
                     </div>
                   </div>
+                  {opt && setLoggingHelper(opt.name, opt.reps) && (
+                    <p className="small" style={{ margin: '4px 0 0' }}>{setLoggingHelper(opt.name, opt.reps)}</p>
+                  )}
                 </div>
               );
             })}
@@ -2896,11 +3042,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             <div className="row" style={{ marginTop: 8 }}>
               <div>
                 <label htmlFor="cu-min" style={{ margin: 0 }}>How long did it take? (whole minutes)</label>
-                <input id="cu-min" inputMode="numeric" autoComplete="off" maxLength={4} value={customMinutes} onChange={(e) => setCustomMinutes(e.target.value)} placeholder="30" style={{ maxWidth: 160 }} />
+                <input id="cu-min" inputMode="numeric" enterKeyHint="done" autoComplete="off" maxLength={4} value={customMinutes} onChange={(e) => setCustomMinutes(e.target.value)} placeholder="30" style={{ maxWidth: 160 }} />
                 <p className="small muted" style={{ margin: 0 }}>Blank counts as 30 minutes.</p>
               </div>
               <div>
                 <label htmlFor="cu-date" style={{ margin: 0 }}>When did you do this workout?</label>
+                {dateChips(customDate, (day) => setCustomDate(day))}
                 <input
                   id="cu-date"
                   type="date"
@@ -2914,6 +3061,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               </div>
             </div>
             {notice && <div className="notice" role="alert" style={{ marginTop: 10 }}>{notice}</div>}
+            <p className="small muted" style={{ margin: '8px 0 0' }}>Saved by mistake? You can delete this workout later in Workout history below, and its XP and rewards come back off.</p>
             {!confirmCustomCancel ? (
               <div className="row" style={{ marginTop: 8 }}>
                 <button className="primary" style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} onClick={saveCustomWorkout}>Save my workout</button>
@@ -3246,16 +3394,34 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           </div>
         )}
         {historyMsg && <p className="notice" role="alert">{historyMsg}</p>}
-        {[...doc.workouts].reverse().slice(0, 10).map((w) => (
+        {doc.workouts.length > 0 && (
+          <p className="small muted">Finished a workout by mistake? Delete it here and the XP and rewards it paid come back off.</p>
+        )}
+        {[...doc.workouts].reverse().slice(0, historyLimit).map((w) => (
           <div key={w.id as string} style={{ borderTop: '1px solid #d7e3ee', padding: '8px 0' }}>
             <div className="row space">
-              <span><strong>{String(w.title || w.workoutId)}</strong> · {new Date(String(w.date)).toLocaleDateString()} · {Number(w.minutes || w.duration_minutes || 0)} min</span>
-              <button onClick={() => { setHistoryMsg(''); setEditId(w.id as string); setEditMinutes(String(w.minutes || w.duration_minutes || '')); }}>Edit time</button>
+              <span><strong>{String(w.title || w.workoutId)}</strong> · {friendlyDayLabel(String(w.date || ''))} · {Number(w.minutes || w.duration_minutes || 0)} min</span>
+              <span className="row">
+                <button onClick={() => { setHistoryMsg(''); setConfirmDeleteId(null); setEditId(w.id as string); setEditMinutes(String(w.minutes || w.duration_minutes || '')); }}>Edit time</button>
+                <button onClick={() => { setHistoryMsg(''); setEditId(null); setConfirmDeleteId(String(w.id)); }}>Delete</button>
+              </span>
             </div>
+            {confirmDeleteId === String(w.id) && (
+              <div className="card gold-frame" style={{ marginTop: 6 }}>
+                <p style={{ margin: '0 0 8px' }}>
+                  Delete <strong>{String(w.title || w.workoutId)}</strong> from {friendlyDayLabel(String(w.date || ''))}?{' '}
+                  {deleteConsequences(w)} This cannot be undone.
+                </p>
+                <div className="row">
+                  <button className="primary" style={{ minHeight: 56 }} onClick={() => setConfirmDeleteId(null)}>Keep it</button>
+                  <button style={{ minHeight: 56 }} onClick={() => deleteHistoryWorkout(w)}>Yes, delete it</button>
+                </div>
+              </div>
+            )}
             {editId === w.id && (
               <div className="row" style={{ marginTop: 6 }}>
                 <label htmlFor={`edit-min-${String(w.id)}`} style={{ margin: 0 }}>Minutes</label>
-                <input id={`edit-min-${String(w.id)}`} inputMode="numeric" autoComplete="off" maxLength={4} value={editMinutes} onChange={(e) => setEditMinutes(e.target.value)} style={{ maxWidth: 160 }} />
+                <input id={`edit-min-${String(w.id)}`} inputMode="numeric" enterKeyHint="done" autoComplete="off" maxLength={4} value={editMinutes} onChange={(e) => setEditMinutes(e.target.value)} style={{ maxWidth: 160 }} />
                 <button
                   className="primary"
                   onClick={() => {
@@ -3284,6 +3450,16 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             )}
           </div>
         ))}
+        {doc.workouts.length > historyLimit && (
+          <button style={{ marginTop: 8 }} onClick={() => setHistoryLimit((n) => n + 10)}>
+            Show more workouts ({doc.workouts.length - historyLimit} more)
+          </button>
+        )}
+        {historyLimit > 10 && doc.workouts.length > 10 && (
+          <button style={{ marginTop: 8, marginLeft: 8 }} onClick={() => setHistoryLimit(10)}>
+            Show fewer
+          </button>
+        )}
       </details>
       <BackToTop />
     </div>

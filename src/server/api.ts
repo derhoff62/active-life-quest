@@ -672,21 +672,142 @@ function mergeCoachFields(
     }
   }
   if (Object.keys(incomingCes).length > 0) incoming.cesStep = incomingCes;
-  // XP and badges never go backwards (a Coach retest approval adds
-  // both; a stale client save must not erase them).
-  if (typeof stored.xp === "number" && (typeof incoming.xp !== "number" || incoming.xp < stored.xp)) {
-    incoming.xp = stored.xp;
-  }
-  const unionStrings = (field: string) => {
-    const a = Array.isArray(incoming[field]) ? (incoming[field] as unknown[]) : [];
-    const b = Array.isArray(stored[field]) ? (stored[field] as unknown[]) : [];
-    if (b.length === 0) return;
-    const seen = new Set(a.map(String));
-    incoming[field] = [...a, ...b.filter((x) => !seen.has(String(x)))];
+  // XP, badges, and gear never go backwards (a Coach retest approval
+  // adds XP and badges; a stale client save must not erase them),
+  // with one verified exception (Dec 19, 2026 dummy-proof round 2):
+  // deleting a mistapped finished workout. The client leaves a
+  // tombstone in deletedWorkouts; the decrease is permitted only
+  // when the tombstone exactly matches the receipt stamped on the
+  // STORED workout and that workout is gone from the incoming doc.
+  // A consumed tombstone is dropped, so it can never pay out twice:
+  // on a replay the stored workout is already gone and nothing
+  // verifies. An unverified tombstone is kept only while it still
+  // matches a stored workout that is still present (the deletion
+  // has not landed yet); anything else is dropped. Kept tombstones
+  // cap at 50.
+  const cleanNum = (v: unknown): number => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
   };
-  unionStrings("badges");
-  unionStrings("armorEarned");
-  unionStrings("rarityEarned");
+  const cleanStrs = (v: unknown): string[] =>
+    Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && !!x))] : [];
+  const sameStrSet = (a: string[], b: string[]): boolean =>
+    a.length === b.length && a.every((x) => b.includes(x));
+  const storedWorkoutsById = new Map<string, Record<string, unknown>>();
+  for (const w of asList(stored.workouts)) {
+    if (w && typeof w === "object" && w.id != null) storedWorkoutsById.set(String(w.id), w);
+  }
+  const incomingWorkoutIds = new Set(
+    asList(incoming.workouts)
+      .filter((w) => w && typeof w === "object" && w.id != null)
+      .map((w) => String(w.id)),
+  );
+  type Tombstone = { id: string; xpEarned: number; badgesEarned: string[]; gearEarned: string[]; deletedAt: string };
+  const cleanTombstone = (t: Record<string, unknown>): Tombstone | null => {
+    if (!t || typeof t !== "object" || typeof t.id !== "string" || !t.id) return null;
+    return {
+      id: t.id,
+      xpEarned: cleanNum(t.xpEarned),
+      badgesEarned: cleanStrs(t.badgesEarned),
+      gearEarned: cleanStrs(t.gearEarned),
+      deletedAt: typeof t.deletedAt === "string" ? t.deletedAt : "",
+    };
+  };
+  const tombstonesById = new Map<string, Tombstone>();
+  for (const t of [...asList(stored.deletedWorkouts), ...asList(incoming.deletedWorkouts)]) {
+    const clean = cleanTombstone(t);
+    if (clean) tombstonesById.set(clean.id, clean);
+  }
+  let xpAllowance = 0;
+  const badgeRemovals = new Set<string>();
+  const gearRemovals = new Set<string>();
+  const keptTombstones: Tombstone[] = [];
+  for (const t of tombstonesById.values()) {
+    const storedWorkout = storedWorkoutsById.get(t.id);
+    const receipt =
+      storedWorkout && storedWorkout.receipt && typeof storedWorkout.receipt === "object" && !Array.isArray(storedWorkout.receipt)
+        ? (storedWorkout.receipt as Record<string, unknown>)
+        : null;
+    const matchesReceipt =
+      !!receipt &&
+      t.xpEarned === cleanNum(receipt.xpEarned) &&
+      sameStrSet(t.badgesEarned, cleanStrs(receipt.badgesEarned)) &&
+      sameStrSet(t.gearEarned, cleanStrs(receipt.gearEarned));
+    if (matchesReceipt && !incomingWorkoutIds.has(t.id)) {
+      // Verified deletion: permit exactly the receipt decrease and
+      // consume the tombstone.
+      xpAllowance += t.xpEarned;
+      for (const b of t.badgesEarned) badgeRemovals.add(b);
+      for (const g of t.gearEarned) gearRemovals.add(g);
+    } else if (matchesReceipt) {
+      // Deletion has not landed in this save yet; keep the
+      // tombstone so the save that removes the workout consumes it.
+      keptTombstones.push(t);
+    }
+    // Anything else (no stored workout, no receipt, or a mismatch)
+    // verifies nothing and is dropped.
+  }
+  incoming.deletedWorkouts = keptTombstones.slice(-50);
+  // Quest undo (same resurrection bug, smaller stakes): undoing
+  // today's balance / food / rest / corrective quest takes its XP
+  // back off on the client, and the never-backwards rule used to
+  // resurrect it on save. A stored quest entry that is gone from
+  // the incoming doc, dated within the last 48 hours (undo only
+  // ever targets today's entry; the window covers timezones),
+  // permits a decrease of exactly what that quest paid: the
+  // xpEarned stamp when the entry carries one (rest and corrective
+  // days stamp it), else the fixed amount for the kind. Once the
+  // entry is gone from the stored doc it can never pay out again.
+  {
+    const QUEST_XP: Record<string, number> = {
+      "balance-quest": 15,
+      "food-quest": 5,
+      "rest-day": 5,
+      "corrective-day": 10,
+    };
+    const incomingQuestIds = new Set(
+      asList(incoming.quests)
+        .filter((q) => q && typeof q === "object" && q.id != null)
+        .map((q) => String(q.id)),
+    );
+    const cutoff = Date.now() - 48 * 60 * 60 * 1000;
+    for (const q of asList(stored.quests)) {
+      if (!q || typeof q !== "object" || q.id == null || incomingQuestIds.has(String(q.id))) continue;
+      const kind = typeof q.kind === "string" ? q.kind : "";
+      if (!(kind in QUEST_XP)) continue;
+      const when = new Date(String(q.date || "")).getTime();
+      if (!Number.isFinite(when) || when < cutoff) continue;
+      const stamped = cleanNum(q.xpEarned);
+      xpAllowance += stamped > 0 ? Math.min(stamped, 20) : QUEST_XP[kind];
+    }
+  }
+  if (typeof stored.xp === "number" && (typeof incoming.xp !== "number" || incoming.xp < stored.xp)) {
+    // Floor, not a forced value: a save that deleted a workout and
+    // also earned XP keeps the earnings, and a decrease larger than
+    // the verified allowance is raised back to the floor.
+    const floor = Math.max(0, stored.xp - xpAllowance);
+    incoming.xp = typeof incoming.xp === "number" ? Math.max(incoming.xp, floor) : stored.xp;
+  }
+  const unionStrings = (field: string, removals?: Set<string>) => {
+    const a = (Array.isArray(incoming[field]) ? (incoming[field] as unknown[]) : []).filter(
+      (x) => !removals || !removals.has(String(x)),
+    );
+    const b = Array.isArray(stored[field]) ? (stored[field] as unknown[]) : [];
+    const seen = new Set(a.map(String));
+    incoming[field] = [
+      ...a,
+      ...b.filter((x) => !seen.has(String(x)) && (!removals || !removals.has(String(x)))),
+    ];
+  };
+  // Verified removals are stripped from the incoming lists too, not
+  // just permitted to be absent: a stale-save merge on the client
+  // unions earned sets, which would otherwise resurrect a badge or
+  // gear piece the deletion just took back. A piece still earned by
+  // the remaining history recomputes back on the client.
+  unionStrings("badges", badgeRemovals);
+  unionStrings("armorEarned", gearRemovals);
+  unionStrings("armorEarnedEver", gearRemovals);
+  unionStrings("rarityEarned", gearRemovals);
   // Messages: Coach reply / call confirmation pinned by message id;
   // a stored message missing from the incoming doc is restored.
   const mergeById = (

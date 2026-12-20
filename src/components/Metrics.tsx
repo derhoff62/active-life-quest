@@ -19,11 +19,11 @@ type MetricKey =
 
 const METRICS: { key: MetricKey; label: string; unit: string }[] = [
   { key: 'weight', label: 'Weight', unit: 'lb' },
-  { key: 'waist', label: 'Waist', unit: 'in' },
-  { key: 'chest', label: 'Chest', unit: 'in' },
-  { key: 'hips', label: 'Hips', unit: 'in' },
-  { key: 'arms', label: 'Arms', unit: 'in' },
-  { key: 'thighs', label: 'Thighs', unit: 'in' },
+  { key: 'waist', label: 'Waist', unit: 'inches' },
+  { key: 'chest', label: 'Chest', unit: 'inches' },
+  { key: 'hips', label: 'Hips', unit: 'inches' },
+  { key: 'arms', label: 'Arms', unit: 'inches' },
+  { key: 'thighs', label: 'Thighs', unit: 'inches' },
   { key: 'strength', label: 'Strength', unit: 'lb' },
   { key: 'sleep', label: 'Sleep', unit: 'hours' },
   { key: 'steps', label: 'Steps', unit: 'steps' },
@@ -69,7 +69,7 @@ export function metricSeries(doc: ProfileDoc, key: MetricKey, exercise?: string)
     return measurements
       .map((m) => ({ date: String(m.date), value: num((m as Record<string, unknown>)[key]), label: '' }))
       .filter((p): p is Point => p.value !== null)
-      .map((p) => ({ ...p, label: `${p.value} in` }))
+      .map((p) => ({ ...p, label: `${p.value} inches` }))
       .sort(byDate);
   }
   if (key === 'strength') {
@@ -196,6 +196,10 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
   const [stepsToday, setStepsToday] = useState(draft.steps || '');
   const [stepsBusy, setStepsBusy] = useState(false);
   const [weighBusy, setWeighBusy] = useState(false);
+  // Soft unit check: a number that looks like kilograms typed into a
+  // pounds box pauses for one plain question instead of logging a
+  // weigh-in that blocks the real one for a week.
+  const [weighConfirm, setWeighConfirm] = useState<{ typed: number; asKgLb: number } | null>(null);
   const [undoArm, setUndoArm] = useState<string | null>(null);
   useEffect(() => {
     try { window.sessionStorage.setItem('al-quest-metrics-draft', JSON.stringify({ measure, clothes, weigh, steps: stepsToday })); } catch { /* draft only */ }
@@ -304,10 +308,11 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
     setClothes('');
   }
 
-  function logWeighIn() {
+  function logWeighIn(confirmedValue?: number) {
     if (!update || !toast || weighBusy) return;
-    const weighCheck = validateWeightLb(weigh);
-    if (!weigh.trim() || !weighCheck.ok || weighCheck.value < 50) {
+    const typed = confirmedValue ?? Number(weigh);
+    const weighCheck = validateWeightLb(String(typed));
+    if ((confirmedValue === undefined && !weigh.trim()) || !weighCheck.ok || weighCheck.value < 50) {
       setWeighMsg(weigh.trim() && !weighCheck.ok ? weighCheck.reason : 'Enter your weight in pounds, from 50 to 700. For example, 188. A smaller number looks like a typo, and a wrong weigh-in blocks the next one for a week, so nothing was saved.');
       return;
     }
@@ -323,8 +328,26 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
       setWeighMsg('You already weighed in this week. Same day and time next week, and only the trend over weeks matters. If that weigh-in was a typo, undo it below, then log the right number.');
       return;
     }
+    if (confirmedValue === undefined) {
+      const weighIns = (doc.measurements || []).filter((m) => (m as { kind?: string }).kind === 'weigh-in');
+      const lastLb = weighIns.length ? Number((weighIns[weighIns.length - 1] as { weight?: number }).weight || 0) : 0;
+      const asKgLb = Math.round(typed * 2.20462 * 10) / 10;
+      // Looks like kilograms: a small number with no (or a much
+      // heavier) last weigh-in, or a sharp drop that lands right
+      // back near the last weigh-in once converted from kilograms.
+      const looksKg = asKgLb <= 700 && (
+        (typed <= 130 && (lastLb === 0 || lastLb >= typed * 1.5))
+        || (lastLb > 0 && typed < lastLb * 0.75 && Math.abs(asKgLb - lastLb) <= lastLb * 0.25)
+      );
+      if (looksKg) {
+        setWeighBusy(false);
+        setWeighConfirm({ typed, asKgLb });
+        return;
+      }
+    }
+    setWeighConfirm(null);
     update((d) => {
-      d.measurements.push({ id: `m${Date.now()}`, date: new Date().toISOString(), weight: Math.round(Number(weigh) * 10) / 10, kind: 'weigh-in', xpGain: metCompanionIds(doc).has('fern') ? 5 : 0 });
+      d.measurements.push({ id: `m${Date.now()}`, date: new Date().toISOString(), weight: Math.round(typed * 10) / 10, kind: 'weigh-in', xpGain: metCompanionIds(doc).has('fern') ? 5 : 0 });
       if (metCompanionIds(doc).has('fern')) d.xp += 5;
       // Badges fire when the weigh-in is logged, not on the next workout.
       awardBadges(d);
@@ -479,7 +502,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
           <div className="grid2">
             {visibleBodyFields.map((f) => (
               <div key={f.key}>
-                <label htmlFor={`metric-${f.key}`}>{f.label} (in)</label>
+                <label htmlFor={`metric-${f.key}`}>{f.label} (inches)</label>
                 <input
                   id={`metric-${f.key}`}
                   inputMode="decimal"
@@ -528,13 +551,23 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
 
       {!readOnly && effectiveMetric === 'weight' && (
         <div id="weigh-in" style={{ marginTop: 12 }}>
-          <label htmlFor="metric-weigh">Once-a-week weigh-in (lb, same day and time)</label>
+          <label htmlFor="metric-weigh">Once-a-week weigh-in (pounds, same day and time)</label>
           {(() => {
             const weighIns = (doc.measurements || []).filter((m) => (m as { kind?: string }).kind === 'weigh-in');
             return weighIns.length > 0 ? <p className="small muted">Last logged {new Date(String(weighIns[weighIns.length - 1].date)).toLocaleDateString()}.</p> : <p className="small muted">No weigh-in logged yet.</p>;
           })()}
-          <input id="metric-weigh" inputMode="decimal" min={50} max={700} maxLength={6} value={weigh} onChange={(e) => { setWeigh(e.target.value); setWeighMsg(''); }} placeholder="e.g. 188" />
-          <button className="primary" style={{ marginTop: 8 }} disabled={weighBusy} onClick={logWeighIn}>{weighBusy ? 'Saving…' : 'Log weigh-in'}</button>
+          <input id="metric-weigh" inputMode="decimal" min={50} max={700} maxLength={6} value={weigh} onChange={(e) => { setWeigh(e.target.value); setWeighMsg(''); setWeighConfirm(null); }} placeholder="e.g. 188" />
+          <button className="primary" style={{ marginTop: 8 }} disabled={weighBusy} onClick={() => logWeighIn()}>{weighBusy ? 'Saving…' : 'Log weigh-in'}</button>
+          {weighConfirm && (
+            <div className="notice" role="group" aria-label="Check the weight unit">
+              <p style={{ margin: '0 0 8px' }}><strong>Check the unit.</strong> You typed {weighConfirm.typed}. This box is pounds, so that logs as {weighConfirm.typed} pounds. If your scale showed {weighConfirm.typed} kilograms, that is about {weighConfirm.asKgLb} pounds.</p>
+              <div className="row">
+                <button type="button" className="primary" disabled={weighBusy} onClick={() => setWeighConfirm(null)}>Keep editing</button>
+                <button type="button" disabled={weighBusy} onClick={() => logWeighIn(weighConfirm.typed)}>Log {weighConfirm.typed} pounds</button>
+                <button type="button" disabled={weighBusy} onClick={() => logWeighIn(weighConfirm.asKgLb)}>Log {weighConfirm.asKgLb} pounds instead</button>
+              </div>
+            </div>
+          )}
           {weighMsg && <p className={weighMsg.startsWith('Weigh-in logged') || weighMsg.startsWith('Weigh-in removed') ? 'ok' : 'error'} role={weighMsg.startsWith('Weigh-in logged') ? 'status' : 'alert'}>{weighMsg}</p>}
           {(() => {
             const weighIns = (doc.measurements || []).filter((m) => (m as { kind?: string }).kind === 'weigh-in');

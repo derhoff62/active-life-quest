@@ -48,15 +48,48 @@ function toApiError(status: number, body: unknown): ApiError {
   );
 }
 
+// A request that never answers used to hang the app forever: a
+// loading screen with no way out, or a save that never said saved
+// or not saved. Every JSON request and the health check now give
+// up after 15 seconds and fail as NETWORK, which the save queue
+// already treats as retryable and the load screen already shows
+// with a Try again button. Uploads (postForm below) are not timed
+// out here: a video on a slow connection can honestly take longer.
+const FETCH_TIMEOUT_MS = 15_000;
+
+async function fetchWithTimeout(path: string, init?: RequestInit): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = window.setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
+  const outer = init?.signal;
+  const onOuterAbort = () => ctrl.abort();
+  if (outer) {
+    if (outer.aborted) ctrl.abort();
+    else outer.addEventListener('abort', onOuterAbort, { once: true });
+  }
+  try {
+    return await fetch(path, { ...init, signal: ctrl.signal });
+  } finally {
+    window.clearTimeout(timer);
+    if (outer) outer.removeEventListener('abort', onOuterAbort);
+  }
+}
+
+function isTimeoutAbort(e: unknown): boolean {
+  return e instanceof DOMException && e.name === 'AbortError';
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(path, {
+    res = await fetchWithTimeout(path, {
       ...init,
       headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
       credentials: 'same-origin',
     });
-  } catch {
+  } catch (e) {
+    if (isTimeoutAbort(e)) {
+      throw new ApiError('The server took too long to answer, so nothing was saved yet. Check your connection and try again.', 0, 'NETWORK');
+    }
     throw new ApiError('Could not reach the server. Check your connection and try again.', 0, 'NETWORK');
   }
   const body = await res.json().catch(() => ({}));
@@ -72,7 +105,7 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
 export async function detectMode(force = false): Promise<ApiMode> {
   if (!force && mode && Date.now() - modeCheckedAt < MODE_CACHE_MS) return mode;
   try {
-    const r = await fetch('/api/health', { credentials: 'same-origin' });
+    const r = await fetchWithTimeout('/api/health', { credentials: 'same-origin' });
     if (!r.ok) return mode ?? 'local';
     const b = await r.json().catch(() => ({}));
     mode = (b as { db?: boolean }).db === false ? 'local' : 'server';

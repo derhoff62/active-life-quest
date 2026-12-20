@@ -2,7 +2,6 @@ import { useState } from 'react';
 import type { Ctx } from '../App';
 import { FAQS } from '../lib/data';
 import { trialEndsAt } from '../lib/store';
-import Switch from './Switch';
 
 // Identity, pricing, trial, beta terms, and privacy live here in plain
 // words (Dec 18, 2026 audit items 14, 15, 19). Prices match Derek's
@@ -36,37 +35,14 @@ const LOCAL_FAQS = [
   },
 ];
 
+// About, pricing, beta terms, privacy, and questions only. The
+// settings that used to sit in a card at the bottom of this file
+// (text size, reduced motion, reminder contact and opt-ins) moved
+// to the dedicated Settings screen (Settings.tsx), which renders
+// this file below its settings. Nothing is duplicated.
 export default function Faq({ ctx }: { ctx: Ctx }) {
-  const { doc, update, toast } = ctx;
+  const { doc } = ctx;
   const [open, setOpen] = useState<string | null>(null);
-  // Reminder contact is typed locally and saved when the field is
-  // left, not on every keystroke with a toast each time.
-  const [reminderEmail, setReminderEmail] = useState(doc.reminderEmail || '');
-  const [reminderPhone, setReminderPhone] = useState(doc.reminderPhone || '');
-  const [reminderMsg, setReminderMsg] = useState('');
-  const emailLooksValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reminderEmail.trim());
-  const saveReminderEmail = () => {
-    const value = reminderEmail.trim();
-    if (value && !emailLooksValid) {
-      setReminderMsg('That email does not look complete. Check it, like name@example.com. It was not saved.');
-      return;
-    }
-    if (value === (doc.reminderEmail || '')) return;
-    update((d) => { d.reminderEmail = value; if (!value) d.reminderEmailOk = false; });
-    setReminderMsg(value ? 'Reminder email saved.' : 'Reminder email cleared. Email reminders are off.');
-    toast('Reminder contact saved.');
-  };
-  const saveReminderPhone = () => {
-    const value = reminderPhone.trim();
-    if (value && value.replace(/\D/g, '').length < 7) {
-      setReminderMsg('That phone number looks too short. Check it. It was not saved.');
-      return;
-    }
-    if (value === (doc.reminderPhone || '')) return;
-    update((d) => { d.reminderPhone = value; if (!value) d.reminderTextOk = false; });
-    setReminderMsg(value ? 'Reminder phone saved.' : 'Reminder phone cleared. Text reminders are off.');
-    toast('Reminder contact saved.');
-  };
   const trialEnd = trialEndsAt(doc);
   const trialEndDate = trialEnd ? new Date(trialEnd) : null;
   const trialActive = trialEndDate !== null && trialEndDate.getTime() > Date.now();
@@ -99,7 +75,7 @@ export default function Faq({ ctx }: { ctx: Ctx }) {
         <p><strong>Photos and videos stay private.</strong> Only you and Derek see a photo or video you send him. Posting one anywhere else takes your separate permission first. To have one deleted, ask Derek. Filming is always optional.</p>
         <p><strong>The board is the one public place.</strong> It is off unless you turn it on. Your guardian name is public there, so do not use your real name as your guardian name if you want to stay anonymous. Your real name, email, weight, measurements, and photos are never on the board.</p>
         <p><strong>Scope.</strong> Derek cannot fix, treat, diagnose, or cure pain. This is general coaching education, not medical care. For pain or a health condition, see your doctor or physical therapist, and tell Derek so he can adjust your plan.</p>
-        <p><strong>Deleting your information.</strong> Ask Derek at <a href="mailto:activelifepersonal@gmail.com">activelifepersonal@gmail.com</a> and he will delete your account information, plus any photo or video you emailed him. Deleting your whole account yourself is at the bottom of the app, under Delete my account. It asks you to confirm first, because it cannot be undone.</p>
+        <p><strong>Deleting your information.</strong> Ask Derek at <a href="mailto:activelifepersonal@gmail.com">activelifepersonal@gmail.com</a> and he will delete your account information, plus any photo or video you emailed him. Deleting your whole account yourself is on this Settings screen, under Delete my account at the bottom. It asks you to confirm first, because it cannot be undone.</p>
       </div>
       <div className="card">
         <h2>Frequently asked questions</h2>
@@ -116,57 +92,6 @@ export default function Faq({ ctx }: { ctx: Ctx }) {
             {open === f.q && <p style={{ marginTop: 6 }}>{f.a}</p>}
           </div>
         ))}
-      </div>
-      <div className="card">
-        <h3>Settings</h3>
-        <p style={{ margin: '0 0 6px' }}><strong>Text size</strong></p>
-        <div className="row" style={{ marginBottom: 12 }}>
-          <button
-            onClick={() => { if (doc.largeText) { update((d) => { d.largeText = false; }); toast('Text size set to Standard.'); } }}
-            style={!doc.largeText ? { background: '#124571', color: '#fff' } : {}}
-            aria-pressed={!doc.largeText}
-          >
-            Standard{!doc.largeText ? ' (current)' : ''}
-          </button>
-          <button
-            onClick={() => { if (!doc.largeText) { update((d) => { d.largeText = true; }); toast('Text size set to Large.'); } }}
-            style={doc.largeText ? { background: '#124571', color: '#fff', fontSize: '1.15rem' } : { fontSize: '1.15rem' }}
-            aria-pressed={doc.largeText}
-          >
-            Large{doc.largeText ? ' (current)' : ''}
-          </button>
-        </div>
-        <div className="switch-row">
-          <span>
-            <strong>Reduced motion</strong>
-            <span className="switch-helper">Turns off the bobbing, glowing, and shimmer animations.</span>
-          </span>
-          <Switch
-            checked={doc.reducedMotion}
-            onChange={() => { update((d) => { d.reducedMotion = !d.reducedMotion; }); toast(doc.reducedMotion ? 'Reduced motion turned off.' : 'Reduced motion turned on.'); }}
-            label="Reduced motion on or off"
-            hint="Tap to turn reduced motion on or off"
-          />
-        </div>
-        <h4>Reminders</h4>
-        <p>Email and phone for reminders if you forget to log in. We only use them to remind you, never to share them.</p>
-        <label htmlFor="reminder-email">Email for reminders</label>
-        <input id="reminder-email" type="email" autoComplete="email" placeholder="e.g. name@example.com" value={reminderEmail} onChange={(e) => setReminderEmail(e.target.value)} onBlur={saveReminderEmail} />
-        <label htmlFor="reminder-phone">Phone for reminders</label>
-        <input id="reminder-phone" type="tel" autoComplete="tel" placeholder="e.g. 360-555-0123" value={reminderPhone} onChange={(e) => setReminderPhone(e.target.value)} onBlur={saveReminderPhone} />
-        <p className="small muted">Tap outside the box to save. Nothing is saved while you are still typing.</p>
-        {reminderMsg && <p className={reminderMsg.includes('not saved') ? 'error' : 'ok'}>{reminderMsg}</p>}
-        <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: 0 }}>
-          <input type="checkbox" checked={doc.reminderEmailOk === true} disabled={!emailLooksValid} onChange={(e) => { saveReminderEmail(); update((d) => { d.reminderEmailOk = e.target.checked; }); toast(e.target.checked ? 'Email reminders on.' : 'Email reminders off.'); }} style={{ width: 'auto', minHeight: 0 }} />
-          <span>Email me a reminder if I forget to log in or check in.</span>
-        </label>
-        <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: 0 }}>
-          <input type="checkbox" checked={doc.reminderTextOk === true} disabled={!reminderPhone.trim()} onChange={(e) => { saveReminderPhone(); update((d) => { d.reminderTextOk = e.target.checked; }); toast(e.target.checked ? 'Text reminders on.' : 'Text reminders off.'); }} style={{ width: 'auto', minHeight: 0 }} />
-          <span>Text me a reminder if I forget to log in or check in.</span>
-        </label>
-        {!emailLooksValid && <p className="small muted">Add a complete email above to turn email reminders on.</p>}
-        {!reminderPhone.trim() && <p className="small muted">Add a phone number above to turn text reminders on.</p>}
-        <p className="small muted">No reminders are sent yet, so nothing will arrive by email or text for now. Derek will turn them on later. Your email and phone here are only for reminders, never shared.</p>
       </div>
     </div>
   );

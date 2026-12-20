@@ -17,6 +17,7 @@ import TabNoticeCard from './components/TabNotice';
 import { showToast, showReward } from './lib/toast';
 import { diffRewards } from './lib/rewards';
 import Coach from './components/Coach';
+import Settings from './components/Settings';
 import { RUNNER_MARK } from './lib/logo';
 
 /* Six tabs, one row (Nov 25, 2026): 12 tabs in two rows was too much to
@@ -28,12 +29,83 @@ import { RUNNER_MARK } from './lib/logo';
    - Journey = the map, companions, and Combat, as before.
    - Gear = Armor + Badges (badges below the gear, full list behind
      Show all badges).
-   - Today also holds Questions and settings (the old FAQ tab) at the
-     bottom, behind one tap.
+   - Questions and settings used to sit at the bottom of Today,
+     behind one tap. Dummy-proof round 2 gave them a dedicated
+     Settings screen (Settings.tsx): text size, reduced motion,
+     reminders, privacy, account, and About/pricing/FAQ below.
    - Coach is not a bottom tab any more: it is Derek-only and PIN-gated,
      so it lives on a Coach sign-in button in the footer, on every tab.
-   'coach' stays in the Tab type as a hidden tab so that button works. */
-export type Tab = 'today' | 'train' | 'health' | 'journey' | 'gear' | 'progress' | 'coach';
+   'coach' and 'settings' stay in the Tab type as hidden tabs so the
+   footer Help / Coach / Settings buttons work. The nav keeps its
+   six tabs. Every tab also has a hash route (#/train and so on) so
+   the phone back button and refresh land on the right tab. */
+export type Tab = 'today' | 'train' | 'health' | 'journey' | 'gear' | 'progress' | 'coach' | 'settings';
+
+const DEREK_EMAIL = 'activelifepersonal@gmail.com';
+
+/** A mailto link to Derek that always works, even when the app
+ * itself cannot save or load. Help must never be a dead end. */
+function derekMailto(subject: string, body?: string): string {
+  const q = body
+    ? `?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+    : `?subject=${encodeURIComponent(subject)}`;
+  return `mailto:${DEREK_EMAIL}${q}`;
+}
+
+const TAB_TITLES: Record<Tab, string> = {
+  today: 'Today',
+  train: 'Train',
+  health: 'Health',
+  journey: 'Journey',
+  gear: 'Gear',
+  progress: 'Progress',
+  coach: 'Coach',
+  settings: 'Settings',
+};
+
+const HASH_TABS: Tab[] = ['today', 'train', 'health', 'journey', 'gear', 'progress', 'coach', 'settings'];
+
+/** The tab named in the URL hash (#/train), or null when the hash
+ * names no tab. Refresh and the back button read this. */
+function tabFromHash(): Tab | null {
+  try {
+    const raw = window.location.hash.replace(/^#\/?/, '').split('/')[0].toLowerCase();
+    return (HASH_TABS as string[]).includes(raw) ? (raw as Tab) : null;
+  } catch {
+    return null;
+  }
+}
+
+/* Dirty flag: changes that exist on this device but have not been
+   confirmed saved to the account. It is stored beside the local
+   profile doc, with the account email, so closing the app offline
+   and reopening it later still knows the local copy is ahead of
+   the server and must merge back in instead of being overwritten
+   by the server copy. Cleared only when a server save says ok,
+   on sign-out, or when the local copy turns out to belong to a
+   different account. */
+const DIRTY_KEY = 'active-life-quest-dirty-v1';
+
+function readDirty(): { email: string; at: string } | null {
+  try {
+    const raw = localStorage.getItem(DIRTY_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { email?: unknown; at?: unknown };
+    if (!parsed || typeof parsed.email !== 'string' || !parsed.email) return null;
+    return { email: parsed.email, at: typeof parsed.at === 'string' ? parsed.at : '' };
+  } catch {
+    return null;
+  }
+}
+
+function writeDirty(email: string | null) {
+  try {
+    if (email) localStorage.setItem(DIRTY_KEY, JSON.stringify({ email, at: new Date().toISOString() }));
+    else localStorage.removeItem(DIRTY_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
 
 /** If one tab throws while rendering, show a small card for that tab
  * instead of blanking the whole app. The header and nav stay up, so the
@@ -50,7 +122,12 @@ class TabErrorBoundary extends Component<{ tab: Tab; children: ReactNode }, { fa
         <div className="card">
           <h3>This tab had a problem</h3>
           <p>It did not load. Your progress is saved. Try another tab, or reload the page.</p>
-          <button className="primary" onClick={() => window.location.reload()}>Reload the page</button>
+          <div className="row">
+            <button className="primary" onClick={() => window.location.reload()}>Reload the page</button>
+            <button onClick={() => { window.location.href = derekMailto('Active Life Quest tab problem', `Hi Derek, the ${TAB_TITLES[this.props.tab]} tab in Active Life Quest did not load. Reloading did not fix it.`); }}>
+              Message Derek
+            </button>
+          </div>
         </div>
       );
     }
@@ -130,6 +207,76 @@ function mergePendingOntoServer(serverData: ProfileDoc, pending: ProfileDoc, bas
   return normalizeProfile(merged);
 }
 
+/* Fields Derek or the server writes (Coach review, beta, nudges).
+   When a dirty local doc merges back onto the server copy after an
+   offline stretch or a closed app, the local change wins for the
+   client's own fields, but these stay with the server so an old
+   local copy cannot un-approve an assessment or drop a beta grant. */
+const SERVER_KEPT_KEYS = [
+  'serverVersion', 'assessmentStatus', 'assessmentReviewedAt',
+  'phase5Approved', 'correctiveOverrideApproved', 'correctiveOverrideReviewedAt',
+  'calorieCalcEnabled', 'cesSheet', 'balanceBaseline',
+  'betaRedeemed', 'betaExpiresAt', 'betaRedeemedAt', 'betaExpired',
+  'phaseOverride', 'cesStep',
+];
+
+function unionById(serverList: unknown, localList: unknown): unknown[] {
+  const byId = new Map<string, Record<string, unknown>>();
+  const keyOf = (item: Record<string, unknown>, i: number) =>
+    String(item.id || item.key || `${item.date || ''}-${i}`);
+  (Array.isArray(localList) ? localList : []).forEach((item, i) => {
+    if (item && typeof item === 'object') byId.set(keyOf(item as Record<string, unknown>, i), item as Record<string, unknown>);
+  });
+  // Server copy wins for the same id: it carries Derek's replies.
+  (Array.isArray(serverList) ? serverList : []).forEach((item, i) => {
+    if (item && typeof item === 'object') byId.set(keyOf(item as Record<string, unknown>, i), item as Record<string, unknown>);
+  });
+  return [...byId.values()];
+}
+
+/** Merge a dirty local doc (unsaved changes found on this device at
+ * load) onto the current server doc. Unlike the stale-save merge
+ * there is no base copy after a fresh load, so the local doc wins
+ * for client fields, earned sets union, messages and nudges union
+ * by id, XP never goes down, and server-written fields stay. */
+function mergeDirtyLocalOntoServer(serverData: ProfileDoc, localData: ProfileDoc): ProfileDoc {
+  const server = normalizeProfile(serverData) as unknown as Record<string, unknown>;
+  const local = normalizeProfile(localData) as unknown as Record<string, unknown>;
+  const merged: Record<string, unknown> = { ...server };
+  for (const key of Object.keys(local)) {
+    if (UNION_KEYS.includes(key)) {
+      const a = Array.isArray(server[key]) ? (server[key] as string[]) : [];
+      const b = Array.isArray(local[key]) ? (local[key] as string[]) : [];
+      merged[key] = [...new Set([...a, ...b])];
+    } else if (key === 'messages' || key === 'nudges' || key === 'assessmentVideos' || key === 'progressPhotos') {
+      merged[key] = unionById(server[key], local[key]);
+    } else if (!SERVER_KEPT_KEYS.includes(key)) {
+      merged[key] = local[key];
+    }
+  }
+  // A nudge read on this device stays read even though the server
+  // copy of the nudge wins above.
+  const localNudges = Array.isArray(local.nudges) ? (local.nudges as { id?: string; read?: boolean }[]) : [];
+  if (Array.isArray(merged.nudges)) {
+    merged.nudges = (merged.nudges as { id?: string; read?: boolean }[]).map((n) => {
+      const seen = localNudges.find((x) => x.id && x.id === n.id);
+      return seen?.read ? { ...n, read: true } : n;
+    });
+  }
+  merged.xp = Math.max(Number(server.xp) || 0, Number(local.xp) || 0);
+  if (server.trialStartedAt) merged.trialStartedAt = server.trialStartedAt;
+  merged.email = server.email || local.email;
+  merged.displayName = server.displayName || local.displayName;
+  return normalizeProfile(merged);
+}
+
+/** Whether a local doc holds real progress worth merging. Guards
+ * the dirty merge against a near-empty local copy (for example a
+ * text-size pick on the sign-in screen) wiping a real account. */
+function localHasProgress(doc: ProfileDoc | null): boolean {
+  return !!doc && (doc.guardianPicked || doc.xp > 0 || doc.assessmentDone || doc.workouts.length > 0);
+}
+
 export interface Ctx {
   doc: ProfileDoc;
   save: (next: ProfileDoc) => void;
@@ -148,7 +295,8 @@ export interface Ctx {
 export default function App() {
   const [doc, setDoc] = useState<ProfileDoc | null>(null);
   const [auth, setAuth] = useState<{ email: string; displayName: string } | null>(null);
-  const [tab, setTab] = useState<Tab>('today');
+  // Refresh restores the tab from the hash route (#/train and so on).
+  const [tab, setTab] = useState<Tab>(() => tabFromHash() ?? 'today');
   const [pressedTab, setPressedTab] = useState<string | null>(null);
   const [serverMode, setServerMode] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -177,6 +325,9 @@ export default function App() {
   // Shown above the sign-in form: session expiry and unconfirmed
   // sign-out both land here so the warning survives the route change.
   const [authNotice, setAuthNotice] = useState('');
+  // Session expiry routes to the sign-in form in login mode with
+  // this email already filled in.
+  const [authPrefillEmail, setAuthPrefillEmail] = useState('');
   const [uploadsAvailable, setUploadsAvailable] = useState<boolean | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [authLoadedFor, setAuthLoadedFor] = useState('');
@@ -195,6 +346,12 @@ export default function App() {
   // merge and save them instead of clobbering them with the server copy.
   const preservedRef = useRef<{ email: string; doc: ProfileDoc } | null>(null);
   const docRef = useRef<ProfileDoc | null>(null);
+  const tabRef = useRef<Tab>(tab);
+  tabRef.current = tab;
+  // The tab content region. Navigation moves focus here and the
+  // document title names the tab, so keyboard and screen reader
+  // users land on the new screen instead of wherever they were.
+  const mainRef = useRef<HTMLDivElement | null>(null);
   const authRef = useRef<{ email: string; displayName: string } | null>(null);
   const serverModeRef = useRef(false);
   const remoteReadyRef = useRef(false);
@@ -247,6 +404,10 @@ export default function App() {
       if (result.ok) {
         baseRef.current = sent;
         if (pendingRef.current === sent) pendingRef.current = null;
+        // The server confirmed the save, so the local copy is no
+        // longer ahead of the account. A newer change still queued
+        // keeps the dirty flag until its own save lands.
+        if (!pendingRef.current) writeDirty(null);
         setSaveError('');
         setSaveRetryable(false);
         setSaveState(pendingRef.current ? 'pending' : 'saved');
@@ -257,6 +418,8 @@ export default function App() {
         failed = true;
         preservedRef.current = { email: authRef.current?.email || sent.email || '', doc: pendingRef.current || sent };
         saveLocal(preservedRef.current.doc);
+        writeDirty(preservedRef.current.email);
+        setAuthPrefillEmail(preservedRef.current.email);
         pendingRef.current = null;
         setSaveError(result.error);
         setSaveRetryable(false);
@@ -276,6 +439,7 @@ export default function App() {
           saveLocal(serverDoc);
         }
         if (pendingRef.current === sent) pendingRef.current = null;
+        if (!pendingRef.current) writeDirty(null);
         setSaveError(result.error);
         setSaveRetryable(false);
         setSaveState('error');
@@ -320,6 +484,81 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remoteReady]);
 
+  // Back online: flush whatever is still queued instead of waiting
+  // for the client to notice the not-saved card and tap retry.
+  useEffect(() => {
+    const onOnline = () => {
+      if (pendingRef.current && remoteReadyRef.current) {
+        showToast('Back online. Saving your changes now.');
+        scheduleFlush(0);
+      }
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Midnight and visibility tick: an app left open overnight (or
+  // brought back to the front the next morning) re-renders so
+  // Today, streaks, and reminder cards show the new day instead of
+  // yesterday. Today is also keyed by day below, so its daily
+  // forms start fresh.
+  const [, setDayTick] = useState(0);
+  useEffect(() => {
+    let timer: number | null = null;
+    const scheduleMidnight = () => {
+      const now = new Date();
+      const next = new Date(now);
+      next.setHours(24, 0, 0, 250);
+      timer = window.setTimeout(() => {
+        setDayTick((t) => t + 1);
+        scheduleMidnight();
+      }, Math.max(1000, next.getTime() - now.getTime()));
+    };
+    scheduleMidnight();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') setDayTick((t) => t + 1);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      if (timer !== null) window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+
+  // Hash routing: each tab is #/today, #/train, and so on. The
+  // phone back button walks back through tabs, refresh restores
+  // the tab, and back from the first screen (Today at the root)
+  // leaves the app naturally instead of being trapped.
+  useEffect(() => {
+    if (!tabFromHash()) {
+      try {
+        window.history.replaceState({ tab: tabRef.current }, '', `#/${tabRef.current}`);
+      } catch {
+        /* history unavailable */
+      }
+    }
+    const onPop = () => {
+      const next = tabFromHash() ?? 'today';
+      if (next !== tabRef.current) {
+        setTab(next);
+        window.scrollTo({ top: 0 });
+        window.setTimeout(() => mainRef.current?.focus({ preventScroll: true }), 0);
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    window.addEventListener('hashchange', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      window.removeEventListener('hashchange', onPop);
+    };
+  }, []);
+
+  // The browser or phone title names the current screen.
+  useEffect(() => {
+    document.title = auth ? `${TAB_TITLES[tab]} · Active Life Quest` : 'Sign in · Active Life Quest';
+  }, [tab, auth]);
+
   // Load the server profile for one signed-in user, behind the loading
   // screen. Runs on first mount AND after every sign-in / sign-up: the
   // old code only ran on mount, so signing in (or signing back in after
@@ -339,6 +578,18 @@ export default function App() {
       const preserved = preservedRef.current && preservedRef.current.email.toLowerCase() === user.email.toLowerCase()
         ? preservedRef.current.doc
         : null;
+      // Dirty local copy: changes made on this device that never
+      // reached the account (offline, or the app was closed first).
+      // They merge back in below instead of the server copy
+      // overwriting them. A dirty mark for a different account is
+      // dropped: that local copy is about to be replaced anyway,
+      // and merging one person's changes into another account on a
+      // shared device must never happen.
+      const dirty = readDirty();
+      const dirtyLocal = !preserved && dirty && dirty.email.toLowerCase() === user.email.toLowerCase()
+        ? loadLocal()
+        : null;
+      if (dirty && dirty.email.toLowerCase() !== user.email.toLowerCase()) writeDirty(null);
       if (remote) {
         const next = normalizeProfile(remote);
         if (localPref) next.largeText = !!localPref.largeText;
@@ -353,7 +604,18 @@ export default function App() {
           setDoc(merged);
           saveLocal(merged);
           pendingRef.current = merged;
+        } else if (dirtyLocal && localHasProgress(dirtyLocal) && !(next.guardianPicked && !dirtyLocal.guardianPicked)) {
+          // Unsaved changes found on this device: merge them onto
+          // the server copy, show the merged doc, and queue a save.
+          // The dirty flag stays until that save says ok.
+          const merged = mergeDirtyLocalOntoServer(next, dirtyLocal);
+          if (localPref) merged.largeText = !!localPref.largeText;
+          setDoc(merged);
+          saveLocal(merged);
+          pendingRef.current = merged;
+          showToast('We found changes on this device that had not saved to your account. They are back in the app and saving now.');
         } else {
+          if (dirtyLocal) writeDirty(null);
           setDoc(next);
           saveLocal(next);
         }
@@ -371,6 +633,12 @@ export default function App() {
         if (preserved) {
           preservedRef.current = null;
           pendingRef.current = local;
+        } else if (dirtyLocal && hasLocal) {
+          // No server profile yet, but this device holds unsaved
+          // progress for this account. Queue it so it reaches the
+          // account instead of living only here.
+          pendingRef.current = local;
+          showToast('We found changes on this device that had not saved to your account. They are back in the app and saving now.');
         }
       }
       setAuthNotice('');
@@ -384,7 +652,9 @@ export default function App() {
         if (docRef.current) {
           preservedRef.current = { email: user.email, doc: docRef.current };
           saveLocal(docRef.current);
+          writeDirty(user.email);
         }
+        setAuthPrefillEmail(user.email);
         setAuthNotice('Your sign-in expired, so your latest changes are not saved to your account yet. They are kept on this device. Sign in again and the app will save them.');
         setAuth(null);
         setRemoteReady(false);
@@ -430,6 +700,10 @@ export default function App() {
             setAuthNotice('The app could not check your sign-in. Sign in again to keep going.');
           }
         }
+        // A session that expired while the app was closed lands on
+        // login mode with the last signed-in email filled in.
+        const lastAuth = loadLocalAuth();
+        if (lastAuth?.email) setAuthPrefillEmail(lastAuth.email);
         setDoc(signedOutDoc);
         setLoading(false);
         return;
@@ -478,7 +752,26 @@ export default function App() {
     fixed.rarityEarned = earned;
     docRef.current = fixed;
     setDoc(fixed);
-    saveLocal(fixed);
+    if (!auth) {
+      // Signed out, the only pick that can change is text size.
+      // Keep any real local profile on this device (unsaved changes
+      // waiting for sign-in) instead of overwriting it with the
+      // signed-out default doc.
+      const existing = loadLocal();
+      if (existing && localHasProgress(existing)) {
+        existing.largeText = fixed.largeText;
+        saveLocal(existing);
+      } else {
+        saveLocal(fixed);
+      }
+    } else {
+      saveLocal(fixed);
+      // Mark the local copy dirty until a server save confirms it.
+      // This also covers local mode: if this device later reaches
+      // the server account with the same email, the changes merge
+      // in instead of being overwritten.
+      writeDirty(auth.email);
+    }
     // Never write to the server until the server profile for this account
     // has actually loaded (remoteReady). Before this guard, a fresh
     // default doc could be PUT over the real profile after a failed load.
@@ -528,7 +821,18 @@ export default function App() {
 
   const go = (t: Tab, section?: string, anchor?: string) => {
     if (t === 'health' && section) setHealthSection(section as HealthSection);
+    const changed = t !== tabRef.current;
     setTab(t);
+    if (changed) {
+      // One history entry per tab change, so the back button walks
+      // back through tabs. Same-tab anchor jumps do not add entries.
+      try {
+        window.history.pushState({ tab: t }, '', `#/${t}`);
+      } catch {
+        /* history unavailable */
+      }
+      window.setTimeout(() => mainRef.current?.focus({ preventScroll: true }), 0);
+    }
     window.scrollTo({ top: 0 });
     if (anchor) {
       const a = anchor;
@@ -557,6 +861,7 @@ export default function App() {
   // default, and writing it would clobber the real server profile.
   // In local mode there is no server profile, so keep the old behaviour.
   const handleAuth = (a: { email: string; displayName: string }) => {
+    setAuthPrefillEmail('');
     setAuth(a);
     saveLocalAuth(a);
     if (!serverMode) {
@@ -577,6 +882,7 @@ export default function App() {
     pendingRef.current = null;
     preservedRef.current = null;
     baseRef.current = null;
+    writeDirty(null);
     clearLocal();
     setAuth(null);
     setRemoteReady(false);
@@ -606,6 +912,24 @@ export default function App() {
     }
   };
 
+  // Delete account lives in Settings now; App keeps the handler and
+  // passes it down, so the confirm state and the sign-out cleanup
+  // stay in one place.
+  const doDeleteAccount = async () => {
+    if (deleting) return;
+    setDeleting(true);
+    try {
+      await api.deleteAccount();
+      const result = await api.logout();
+      finishSignOut(result.ok);
+    } catch (e) {
+      setDeleteMsg(e instanceof Error ? `${e.message} Try again, or email Derek at ${DEREK_EMAIL}.` : `Your account could not be deleted. Try again, or email Derek at ${DEREK_EMAIL}.`);
+      setConfirmDelete(false);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   if (loadError && auth) {
     return (
       <div className="app">
@@ -619,15 +943,31 @@ export default function App() {
         <div className="card">
           <p>{loadError}</p>
           <p>Your progress is still saved on your account. It did not load, so the app is waiting instead of showing a fresh start.</p>
-          <button
-            className="primary"
-            onClick={() => {
-              setAuthLoadedFor('');
-              void loadRemoteProfile(auth);
-            }}
-          >
-            Try again
-          </button>
+          <div className="row">
+            <button
+              className="primary"
+              onClick={() => {
+                setAuthLoadedFor('');
+                void loadRemoteProfile(auth);
+              }}
+            >
+              Try again
+            </button>
+            <button
+              onClick={() => {
+                window.location.href = derekMailto(
+                  'Active Life Quest will not load',
+                  `Hi Derek, Active Life Quest will not load my profile. My account email is ${auth.email}. The app said: ${loadError}`,
+                );
+              }}
+            >
+              Email Derek
+            </button>
+            <button disabled={signingOut} onClick={() => { void doSignOut(); }}>
+              {signingOut ? 'Signing out...' : 'Sign out'}
+            </button>
+          </div>
+          <p className="small muted">Signing out does not delete anything. Your progress stays on your account, and you can sign back in here.</p>
         </div>
       </div>
     );
@@ -663,6 +1003,8 @@ export default function App() {
             onAuth={handleAuth}
             largeText={!!doc.largeText}
             onTextSize={(large) => update((d) => { d.largeText = large; })}
+            initialEmail={authPrefillEmail || undefined}
+            initialMode={authPrefillEmail ? 'login' : undefined}
           />
           <footer className="appfoot">
             Active Life Personal Training by Derek. Derek cannot fix, treat, diagnose, or cure pain. Move better with less discomfort. For sharp, new, worsening, or non-improving pain, see a doctor or physical therapist.
@@ -690,54 +1032,19 @@ export default function App() {
           ? `Trial ended ${trialEnd}`
           : 'Free plan';
 
-  return (
-    <div className={`${doc.largeText ? 'large-text' : ''}${doc.reducedMotion ? ' reduced-motion' : ''}`}>
-      <div className="app">
-        <ToastHost />
-        <div className="banner banner-with-mark">
-          <img className="banner-mark" src={RUNNER_MARK} alt="" aria-hidden="true" />
-          <div>
-          <h1>Active Life Quest</h1>
-          {/* Name, level, and XP live once, on the avatar card at the
-              top of every tab. The banner keeps only plan status. */}
-          <p>{planStatus}</p>
-          {(saveState === 'pending' || saveState === 'saving') && <p className="small">Saving...</p>}
-          {saveState === 'saved' && <p className="small">Saved</p>}
-          {saveState === 'error' && <p className="small">Not saved yet. See the message below.</p>}
-          </div>
-        </div>
+  // Trial and beta code card. It used to show only on Today after
+  // the guardian was picked, so a tester with a code from Derek
+  // could not find the code box during setup. Now it also sits at
+  // the top of the first screen before the guardian is picked, and
+  // inside Settings under Your account. One card, one place at a
+  // time: the placements below never overlap.
+  const betaCard = !full ? (
 
-        {saveState === 'error' && saveError && (
-          <div className="card" role="alert">
-            <h3>Not saved</h3>
-            <p>{saveError}</p>
-            <p className="small muted">Your change is kept on this device. It is not saved to your account until this message clears.</p>
-            {saveRetryable && (
-              <button className="primary" onClick={() => scheduleFlush(0)}>Try saving again</button>
-            )}
-          </div>
-        )}
-
-        {!doc.guardianPicked && tab !== 'train' && (
-          <Onboarding ctx={ctx} />
-        )}
-        {(() => {
-          const notice = tabNotice(doc, tab);
-          return notice ? <TabNoticeCard notice={notice} onAction={handleNoticeAction} /> : null;
-        })()}
-        <TabErrorBoundary tab={tab}>
-          {doc.guardianPicked && tab === 'today' && <Today ctx={ctx} />}
-          {tab === 'train' && <Train ctx={ctx} />}
-          {doc.guardianPicked && tab === 'health' && <Health ctx={ctx} section={healthSection} onSection={setHealthSection} />}
-          {doc.guardianPicked && tab === 'journey' && <Journey ctx={ctx} />}
-          {doc.guardianPicked && tab === 'gear' && <Gear ctx={ctx} />}
-          {doc.guardianPicked && tab === 'progress' && <Progress ctx={ctx} />}
-          {tab === 'coach' && <Coach ctx={ctx} />}
-        </TabErrorBoundary>
-
-        {!full && doc.guardianPicked && tab === 'today' && (
           <div className="card gold-frame">
             <h3>{trialExpired ? 'Your trial has ended' : beta.betaExpired ? 'Beta access has ended' : 'Free plan'}</h3>
+            {!doc.guardianPicked && (
+              <p><strong>Have a code from Derek?</strong> Enter it here now. You do not need to finish picking your guardian first.</p>
+            )}
             {beta.betaExpired && (
               <p>Your beta access ended{betaExpiry ? ` on ${betaExpiry}` : ''}. Nothing was charged.</p>
             )}
@@ -750,12 +1057,12 @@ export default function App() {
               <p>The assessment and Week 1 are free. After that, you can start a 14-day trial. No card is taken for the trial, and nothing auto-charges when it ends. Paid coaching is not set up in the app yet. This is a beta, and no one is charged in beta.</p>
             )}
             <div className="row">
-              {!doc.trialStartedAt && !confirmTrial && (
+              {doc.guardianPicked && !doc.trialStartedAt && !confirmTrial && (
                 <button className="primary" onClick={() => setConfirmTrial(true)}>
                   Start my 14-day trial
                 </button>
               )}
-              {!doc.trialStartedAt && confirmTrial && (
+              {doc.guardianPicked && !doc.trialStartedAt && confirmTrial && (
                 <span>
                   Start the trial today? It runs 14 days from today and cannot be paused.{' '}
                   <button
@@ -828,94 +1135,136 @@ export default function App() {
             )}
             {betaMsg && <p>{betaMsg}</p>}
           </div>
+  ) : null;
+
+  return (
+    <div className={`${doc.largeText ? 'large-text' : ''}${doc.reducedMotion ? ' reduced-motion' : ''}`}>
+      <div className="app">
+        <ToastHost />
+        <div className="banner banner-with-mark">
+          <img className="banner-mark" src={RUNNER_MARK} alt="" aria-hidden="true" />
+          <div>
+          <h1>Active Life Quest</h1>
+          {/* Name, level, and XP live once, on the avatar card at the
+              top of every tab. The banner keeps only plan status. */}
+          <p>{planStatus}</p>
+          {(saveState === 'pending' || saveState === 'saving') && <p className="small">Saving...</p>}
+          {saveState === 'saved' && <p className="small">Saved</p>}
+          {saveState === 'error' && <p className="small">Not saved yet. See the message below.</p>}
+          </div>
+        </div>
+
+        {!serverMode && (
+          <div className="notice" role="status">
+            <strong>Saved on this device only.</strong> The app cannot reach its server, so your progress is saved on this device only, not to an online account. It will not carry to another phone or computer. If you already have an account, check your connection and reload before logging more progress.
+          </div>
         )}
 
-        <footer className="appfoot">
-          <div className="row" style={{ marginBottom: 10 }}>
-            <strong>Text size</strong>
-            <button
-              onClick={() => { if (doc.largeText) update((d) => { d.largeText = false; }); }}
-              style={!doc.largeText ? { background: '#124571', color: '#fff' } : {}}
-              aria-pressed={!doc.largeText}
-            >
-              Standard
-            </button>
-            <button
-              onClick={() => { if (!doc.largeText) update((d) => { d.largeText = true; }); }}
-              style={doc.largeText ? { background: '#124571', color: '#fff', fontSize: '1.15rem' } : { fontSize: '1.15rem' }}
-              aria-pressed={doc.largeText}
-            >
-              Large
-            </button>
-          </div>
-          {uploadsAvailable === false && (
-            <p className="small muted">Photo and video uploads are not available in the app right now, so there is no upload button to tap. If Derek needs assessment videos from you, he will tell you another way to send them.</p>
-          )}
-          {uploadsAvailable === true && (
-            <p className="small muted">Photos and videos you upload in the app are for Derek to review your form. Posting a photo or video on social media is separate, and Derek will not post yours unless you give separate permission for that.</p>
-          )}
-          <button
-            className="primary"
-            onClick={() => {
-              go('today', undefined, 'today-messages');
-            }}
-          >
-            Need help? Message Derek
-          </button>{' '}
-          {/* Coach used to be a bottom tab. It is Derek-only and PIN-gated,
-              so it lives here in the footer instead, on every tab, with
-              the unread count when Derek has messages to review. */}
-          <button
-            onClick={() => go('coach')}
-          >
-            Coach sign-in{badges.coach?.count ? ` (${badges.coach.count})` : ''}
-          </button>{' '}
-          {!confirmSignOut ? (
-            <button onClick={() => setConfirmSignOut(true)}>Sign out</button>
-          ) : (
-            <span>
-              {saveState === 'error' || saveState === 'pending' || saveState === 'saving'
-                ? 'Sign out? You have changes that are not saved to your account yet, and signing out will leave them behind on this device. '
-                : 'Sign out? Your saved progress stays on your account. '}
+        {saveState === 'error' && saveError && (
+          <div className="card" role="alert">
+            <h3>Not saved</h3>
+            <p>{saveError}</p>
+            <p className="small muted">Your change is kept on this device. It is not saved to your account until this message clears.</p>
+            <div className="row">
+              {saveRetryable && (
+                <button className="primary" onClick={() => scheduleFlush(0)}>Try saving again</button>
+              )}
               <button
-                className="primary"
-                disabled={signingOut}
-                onClick={() => { void doSignOut(); }}
-              >
-                {signingOut ? 'Signing out...' : 'Yes, sign out'}
-              </button>{' '}
-              <button disabled={signingOut} onClick={() => setConfirmSignOut(false)}>Cancel, stay signed in</button>
-            </span>
-          )}{' '}
-          {!confirmDelete ? (
-            <button onClick={() => setConfirmDelete(true)}>Delete my account</button>
-          ) : (
-            <span>
-              Delete your account and all your progress? This cannot be undone.{' '}
-              <button
-                className="primary"
-                disabled={deleting}
-                onClick={async () => {
-                  if (deleting) return;
-                  setDeleting(true);
-                  try {
-                    await api.deleteAccount();
-                    const result = await api.logout();
-                    finishSignOut(result.ok);
-                  } catch (e) {
-                    setDeleteMsg(e instanceof Error ? `${e.message} Try again, or message Derek below.` : 'Your account could not be deleted. Try again, or message Derek below.');
-                    setConfirmDelete(false);
-                  } finally {
-                    setDeleting(false);
-                  }
+                onClick={() => {
+                  window.location.href = derekMailto(
+                    'Active Life Quest save problem',
+                    `Hi Derek, Active Life Quest is not saving to my account. My account email is ${auth.email}. The app said: ${saveError}`,
+                  );
                 }}
               >
-                {deleting ? 'Deleting...' : 'Yes, delete everything'}
-              </button>{' '}
-              <button disabled={deleting} onClick={() => setConfirmDelete(false)}>Cancel, keep my account</button>
-            </span>
-          )}{' '}
-          {deleteMsg && <span>{deleteMsg}</span>}
+                Message Derek
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div ref={mainRef} tabIndex={-1} aria-label={TAB_TITLES[tab]} style={{ outline: 'none' }}>
+        {!doc.guardianPicked && tab !== 'settings' && betaCard}
+        {!doc.guardianPicked && tab !== 'train' && tab !== 'settings' && (
+          <Onboarding ctx={ctx} />
+        )}
+        {(() => {
+          const notice = tabNotice(doc, tab);
+          return notice ? <TabNoticeCard notice={notice} onAction={handleNoticeAction} /> : null;
+        })()}
+        <TabErrorBoundary tab={tab}>
+          {doc.guardianPicked && tab === 'today' && <Today key={new Date().toDateString()} ctx={ctx} />}
+          {tab === 'train' && <Train ctx={ctx} />}
+          {doc.guardianPicked && tab === 'health' && <Health ctx={ctx} section={healthSection} onSection={setHealthSection} />}
+          {doc.guardianPicked && tab === 'journey' && <Journey ctx={ctx} />}
+          {doc.guardianPicked && tab === 'gear' && <Gear ctx={ctx} />}
+          {doc.guardianPicked && tab === 'progress' && <Progress ctx={ctx} />}
+          {tab === 'coach' && <Coach ctx={ctx} />}
+          {tab === 'settings' && (
+            <Settings
+              ctx={ctx}
+              email={auth.email}
+              planStatus={planStatus}
+              uploadsAvailable={uploadsAvailable}
+              betaCard={betaCard}
+              unsavedChanges={saveState === 'error' || saveState === 'pending' || saveState === 'saving'}
+              confirmSignOut={confirmSignOut}
+              setConfirmSignOut={setConfirmSignOut}
+              signingOut={signingOut}
+              onSignOut={() => { void doSignOut(); }}
+              confirmDelete={confirmDelete}
+              setConfirmDelete={setConfirmDelete}
+              deleting={deleting}
+              onDeleteAccount={() => { void doDeleteAccount(); }}
+              deleteMsg={deleteMsg}
+            />
+          )}
+        </TabErrorBoundary>
+        </div>
+
+        {doc.guardianPicked && tab === 'today' && betaCard}
+
+        {/* Footer keeps only Help, Coach, and Settings, on every
+            tab. Text size, sign out, and delete account moved to
+            the Settings screen; the upload privacy note moved
+            there too, under Privacy and sharing. Before the
+            guardian is picked there is no in-app message box yet,
+            so Help emails Derek instead of landing on a Today
+            screen that does not exist yet. */}
+        <footer className="appfoot">
+          <div className="row">
+            {doc.guardianPicked ? (
+              <button
+                className="primary"
+                onClick={() => {
+                  go('today', undefined, 'today-messages');
+                }}
+              >
+                Need help? Message Derek
+              </button>
+            ) : (
+              <button
+                className="primary"
+                onClick={() => {
+                  window.location.href = derekMailto(
+                    'Active Life Quest help',
+                    `Hi Derek, I need help getting started in Active Life Quest. My account email is ${auth.email}.`,
+                  );
+                }}
+              >
+                Need help? Email Derek
+              </button>
+            )}
+            {/* Coach used to be a bottom tab. It is Derek-only and PIN-gated,
+                so it lives here in the footer instead, on every tab, with
+                the unread count when Derek has messages to review. */}
+            <button onClick={() => go('coach')}>
+              Coach sign-in{badges.coach?.count ? ` (${badges.coach.count})` : ''}
+            </button>
+            <button onClick={() => go('settings')} aria-current={tab === 'settings' ? 'page' : undefined}>
+              Settings
+            </button>
+          </div>
           <p className="appfoot-line">
             Active Life Personal Training by Derek · Derek cannot fix, treat, diagnose, or cure pain.
           </p>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { subscribeToast, type ToastItem } from '../lib/toast';
 import { bossAvatarId, type RewardPicture } from '../lib/rewards';
-import { ARMOR, BADGES } from '../lib/data';
+import { ARMOR } from '../lib/data';
 import { GENERATED_BADGES } from '../lib/generatedBadges';
 import GuardianAvatar from './GuardianAvatar';
 import CompanionAvatar, { BossAvatar } from './CompanionAvatar';
@@ -21,24 +21,23 @@ function RewardPic({ picture }: { picture: RewardPicture }) {
       );
     case 'gear': {
       const piece = ARMOR.find((p) => p.id === picture.pieceId);
-      return piece ? <span className="reward-pic"><GearIcon piece={piece} size={56} /></span> : null;
+      return piece ? <span className="reward-pic" aria-hidden="true"><GearIcon piece={piece} size={56} /></span> : null;
     }
     case 'badge': {
-      const badge = BADGES.find((b) => b.id === picture.badgeId);
       const img = GENERATED_BADGES[picture.badgeId];
       const group = BADGE_GROUPS.find((g) => g.ids.includes(picture.badgeId))?.title || '';
       return (
-        <span className="reward-pic badge-pop">
+        <span className="reward-pic badge-pop" aria-hidden="true">
           {img
-            ? <img src={img} alt={badge?.name || 'Badge'} width={56} height={56} style={{ borderRadius: '50%' }} />
+            ? <img src={img} alt="" width={56} height={56} style={{ borderRadius: '50%' }} />
             : <BadgeMedallion group={group} size={56} />}
         </span>
       );
     }
     case 'companion':
-      return <span className="reward-pic"><CompanionAvatar id={picture.companionId} /></span>;
+      return <span className="reward-pic" aria-hidden="true"><CompanionAvatar id={picture.companionId} /></span>;
     case 'boss':
-      return <span className="reward-pic"><BossAvatar id={bossAvatarId(picture.bossId)} /></span>;
+      return <span className="reward-pic" aria-hidden="true"><BossAvatar id={bossAvatarId(picture.bossId)} /></span>;
     case 'streak':
       return (
         <span className="reward-pic" aria-hidden="true">
@@ -147,7 +146,7 @@ export default function ToastHost() {
     );
   }
   return (
-    <div key={toast.id} className={`toast${leaving ? ' toast-leaving' : ''}`} role="status" aria-live="polite">
+    <div key={toast.id} className={`toast toast-plain${leaving ? ' toast-leaving' : ''}`} role="status" aria-live="polite">
       <span aria-hidden="true">✓</span> {toast.text}
     </div>
   );
