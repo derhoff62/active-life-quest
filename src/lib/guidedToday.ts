@@ -11,9 +11,10 @@
 // quest entry (kind 'guided-skip', text = step id) so Derek can see it
 // and it never re-nags that day. Pain blocks the movement steps.
 import type { ProfileDoc } from './store';
-import { isTodayLocal, loggedToday } from './store';
+import { isTodayLocal, localDayKey, loggedToday } from './store';
+import { journalDaysLogged, nutritionPlateauVisible } from './nutritionPlateau';
 
-export type GuidedStepId = 'checkin' | 'corrective' | 'main' | 'nutrition' | 'daily' | 'winddown';
+export type GuidedStepId = 'checkin' | 'corrective' | 'main' | 'nutrition' | 'nutrition-check' | 'daily' | 'winddown';
 export type GuidedStatus = 'done' | 'skipped' | 'blocked' | 'todo';
 
 export interface GuidedAction {
@@ -208,8 +209,27 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
     });
   }
 
-  // 4. Protein and food, only when nutrition is on.
-  if (doc.nutritionEnabled) {
+  // 4. Protein and food. A nutrition plateau (Dec 20, 2026) replaces
+  // or adds this step even when Nutrition is off: training is getting
+  // done but results are not moving, so food is the next step. Done
+  // when today's journal day is logged or Derek was messaged today.
+  const plateau = nutritionPlateauVisible(doc);
+  if (plateau) {
+    const journalToday = journalDaysLogged(doc).includes(localDayKey());
+    const messagedToday = !!doc.nutritionPlateau?.messageSentAt && isTodayLocal(doc.nutritionPlateau.messageSentAt);
+    push({
+      id: 'nutrition-check',
+      title: 'Look at food: 3-day journal',
+      why: plateau.kind === 'nutrition-blind-spot'
+        ? 'Training is consistent, but food is not tracked, so there is no way to tell what to adjust. A simple 3-day journal in plain words fixes that. No calories.'
+        : 'Training is consistent but results have stalled, so food is the next place to look. A simple 3-day journal in plain words, or message Derek. No calories, no blame.',
+      minutes: 'About 2 minutes',
+      done: journalToday || messagedToday,
+      note: journalDaysLogged(doc).length ? `${journalDaysLogged(doc).length} of 3 journal days logged.` : undefined,
+      action: { label: 'Open the food check', tab: 'health', section: 'food', anchor: 'nutrition-plateau' },
+    });
+  }
+  if (doc.nutritionEnabled && !plateau) {
     const proteinCount = (doc.proteinMeals || []).filter((p) => isTodayLocal(p.date)).length;
     push({
       id: 'nutrition',

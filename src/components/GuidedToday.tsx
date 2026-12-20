@@ -18,6 +18,7 @@ const SKIP_WARNING: Record<string, string> = {
   corrective: 'Skip the fix-up moves today? They are the work that helps your movement get better.',
   main: 'Skip this today? You can still do it later today if you change your mind.',
   nutrition: 'Skip protein and food today? You can still log a meal later today.',
+  'nutrition-check': 'Skip the food check today? It comes back tomorrow while the numbers still say the same thing. Snooze and dismiss live in Health, under Nutrition.',
   daily: 'Skip the small daily step today?',
   winddown: 'Skip the wind-down note today? Sleep tonight still sets up tomorrow.',
 };

@@ -843,6 +843,25 @@ function mergeCoachFields(
     incoming[field] = incomingList;
   };
   mergeById("messages", ["coachReply", "repliedAt", "callStatus", "callTime"]);
+  // Nutrition journal (Dec 20, 2026): client-written, Coach-read. A
+  // stored day missing from a stale save is restored; edits to the
+  // same day (same id) win.
+  mergeById("nutritionJournal", []);
+  // Plateau prompt choices: a stale save must not resurrect a prompt
+  // the client snoozed or dismissed, or lose a journal/message stamp.
+  {
+    const storedSt = stored.nutritionPlateau && typeof stored.nutritionPlateau === "object" ? stored.nutritionPlateau as Record<string, unknown> : {};
+    const incomingSt = incoming.nutritionPlateau && typeof incoming.nutritionPlateau === "object" ? incoming.nutritionPlateau as Record<string, unknown> : {};
+    const mergedSt: Record<string, unknown> = { ...storedSt, ...incomingSt };
+    const later = (a: unknown, b: unknown) => String(a || "") >= String(b || "") ? a : b;
+    for (const f of ["snoozedUntil", "dismissedAt", "journalCompletedAt", "messageSentAt"]) {
+      const v = later(storedSt[f], incomingSt[f]);
+      if (v) mergedSt[f] = v;
+    }
+    if (storedSt.dismissedKey && !incomingSt.dismissedKey) mergedSt.dismissedKey = storedSt.dismissedKey;
+    if (storedSt.journalStartedAt && !incomingSt.journalStartedAt) mergedSt.journalStartedAt = storedSt.journalStartedAt;
+    incoming.nutritionPlateau = mergedSt;
+  }
   // A brand-new incoming message cannot arrive with a Coach reply or
   // a confirmed call already attached.
   {

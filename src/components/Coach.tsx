@@ -7,6 +7,7 @@ import type { ProfileDoc } from '../lib/store';
 import { checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, normalizeProfile, phaseForDoc, recoveryScoreForDoc, cardioCreditedSum, pendingRetests, hasCleanApprovedRetest, retestNextPhase, applyAssessmentReview, assessmentPending, assessmentStatus, volumeTierForDoc, proteinToday, severeImbalanceForDoc, correctivePlanForDoc, correctiveBlockActive, painFlagForDoc, hiitGateForDoc } from '../lib/store';
 import { weekLabel } from '../lib/yearPlan';
 import { coachReminders, coachRemindersForClient, retestWeeksDue } from '../lib/coachReminders';
+import { journalDaysLogged, nutritionPlateauFor } from '../lib/nutritionPlateau';
 import { checkinHistory, clientOverview, volumeAdjustments, volumeByWeek, workoutExerciseRows, shortDate } from '../lib/coachStats';
 import { VOLUME_MUSCLES } from '../lib/data';
 import GuardianEmote from './GuardianEmote';
@@ -524,6 +525,42 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                       </p>
                     ))
                   )}
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* Nutrition plateau (Dec 20, 2026): same trigger the client
+              sees, plus what they chose and their journal words. */}
+          <div className="card">
+            <h4 style={{ margin: '0 0 4px' }}>Nutrition plateau check</h4>
+            {(() => {
+              const plateau = nutritionPlateauFor(selected.data);
+              const st = selected.data.nutritionPlateau || {};
+              const journal = selected.data.nutritionJournal || [];
+              if (!plateau && journal.length === 0) {
+                return <p className="small">No plateau showing. Either results are moving, training is not consistent enough to judge, or there is not enough logged data yet.</p>;
+              }
+              return (
+                <div>
+                  {plateau ? (
+                    <>
+                      <p className="small" style={{ margin: '2px 0' }}><strong>{plateau.title}</strong> ({plateau.kind})</p>
+                      {plateau.evidence.map((line) => <p key={line} className="small" style={{ margin: '2px 0' }}>{line}</p>)}
+                      {plateau.foodFacts.map((line) => <p key={line} className="small" style={{ margin: '2px 0' }}>{line}</p>)}
+                      <p className="small" style={{ margin: '2px 0' }}>Protein target shown: {plateau.proteinTarget}. Nutrition: {selected.data.nutritionEnabled ? 'on' : 'off'}.</p>
+                      {plateau.healthLine && <p className="small" style={{ margin: '2px 0' }}>{plateau.healthLine}</p>}
+                    </>
+                  ) : <p className="small">No plateau trigger right now. Journal below is from an earlier check.</p>}
+                  <p className="small" style={{ margin: '2px 0' }}>
+                    Client choice: {st.dismissedKey && plateau && st.dismissedKey === plateau.key ? `dismissed ${st.dismissedAt ? new Date(st.dismissedAt).toLocaleDateString() : ''}` : st.snoozedUntil && new Date(st.snoozedUntil).getTime() > Date.now() ? `snoozed until ${new Date(st.snoozedUntil).toLocaleDateString()}` : st.messageSentAt ? `messaged you ${new Date(st.messageSentAt).toLocaleDateString()}` : 'no choice yet, prompt is showing'}.
+                    {' '}Journal: {journalDaysLogged(selected.data).length} of 3 days{st.journalCompletedAt ? `, completed ${new Date(st.journalCompletedAt).toLocaleDateString()}` : ''}.
+                  </p>
+                  {journal.slice(-3).map((e) => (
+                    <p key={e.id} className="small" style={{ margin: '4px 0', overflowWrap: 'anywhere' }}>
+                      <strong>{new Date(e.date).toLocaleDateString()}:</strong> {e.text}
+                    </p>
+                  ))}
                 </div>
               );
             })()}

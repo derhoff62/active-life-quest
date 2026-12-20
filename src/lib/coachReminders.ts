@@ -15,6 +15,7 @@ import {
   type ProfileDoc,
 } from './store';
 import { nextRetestDueWeek } from './badges';
+import { journalDaysLogged, nutritionPlateauFor } from './nutritionPlateau';
 
 export interface CoachReminder {
   kind:
@@ -29,7 +30,8 @@ export interface CoachReminder {
     | 'unfinished-workout'
     | 'balance-skipped'
     | 'week13'
-    | 'hurts';
+    | 'hurts'
+    | 'nutrition-plateau';
   text: string;
 }
 
@@ -108,6 +110,25 @@ export function coachRemindersForClient(data: ProfileDoc, displayName: string): 
     if (fb.kind === 'hurts') {
       out.push({ kind: 'hurts', text: `${name} said ${fb.exerciseName} hurts (${fb.reason === 'hurts' ? 'pain' : fb.reason === 'too-hard' ? 'too hard' : fb.reason === 'no-equipment' ? 'no equipment' : "does not like it"}). Check in before it is swapped again.` });
     }
+  }
+  // Nutrition plateau (Dec 20, 2026): training consistent, results
+  // stalled, or food untracked. Shows even if the client snoozed or
+  // dismissed the prompt; their choice is in the text.
+  const plateau = nutritionPlateauFor(data);
+  if (plateau) {
+    const st = data.nutritionPlateau || {};
+    const journal = journalDaysLogged(data).length;
+    const choice = st.dismissedKey === plateau.key
+      ? 'client dismissed the prompt'
+      : st.snoozedUntil && new Date(st.snoozedUntil).getTime() > Date.now()
+        ? `client snoozed it until ${new Date(st.snoozedUntil).toLocaleDateString()}`
+        : st.messageKey === plateau.key
+          ? 'client messaged you about it'
+          : 'prompt is showing to the client';
+    out.push({
+      kind: 'nutrition-plateau',
+      text: `${name}: nutrition plateau check (${plateau.kind === 'weight-loss' ? 'weight flat 3+ weeks' : plateau.kind === 'muscle-strength' ? 'strength stalled, weight flat' : 'food not tracked'}; ${plateau.workouts21} workouts, ${plateau.cardio21} cardio min in 3 weeks; protein logged ${plateau.proteinTicks14} meals in 2 weeks; journal ${journal} of 3 days; ${choice}). Look at food with them.`,
+    });
   }
   return out;
 }

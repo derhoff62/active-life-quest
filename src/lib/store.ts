@@ -164,6 +164,26 @@ export const PROTEIN_MEALS: { id: ProteinMeal; label: string }[] = [
   { id: 'dinner', label: 'Dinner' },
 ];
 
+export interface NutritionJournalEntry {
+  id: string;
+  date: string;
+  text: string;
+}
+
+/** Nutrition plateau prompt state (Dec 20, 2026). The trigger itself is
+ * worked out from logs in lib/nutritionPlateau.ts; this only records
+ * what the client chose, so the prompt can snooze, stay dismissed for
+ * that exact plateau, and Derek can see the choice in Coach. */
+export interface NutritionPlateauState {
+  snoozedUntil?: string;
+  dismissedKey?: string;
+  dismissedAt?: string;
+  journalStartedAt?: string;
+  journalCompletedAt?: string;
+  messageSentAt?: string;
+  messageKey?: string;
+}
+
 export interface ProfileDoc {
   version: number;
   displayName: string;
@@ -237,6 +257,8 @@ export interface ProfileDoc {
   // storing a separate count that could drift. Only one charged hit
   // is free per day (see powerCharged), so this count also caps it.
   proteinMeals: ProteinMealEntry[];
+  nutritionJournal?: NutritionJournalEntry[];
+  nutritionPlateau?: NutritionPlateauState;
   powerChargeUsed: number;
   powerChargeUsedDay: string;
   assessmentVideos: AssessmentVideo[];
@@ -365,6 +387,8 @@ export function defaultProfile(email = '', displayName = ''): ProfileDoc {
     retests: [],
     bossHp: {},
     proteinMeals: [],
+    nutritionJournal: [],
+    nutritionPlateau: {},
     powerChargeUsed: 0,
     powerChargeUsedDay: '',
     assessmentVideos: [],
@@ -428,7 +452,7 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
     'healthFlags', 'contraindications', 'equipment', 'goals', 'badges',
     'armorEarned', 'armorEarnedEver', 'rarityEarned', 'prs', 'workouts', 'deletedWorkouts', 'cardio', 'checkins',
     'sleep', 'measurements', 'photos', 'quests', 'retests', 'proteinMeals',
-    'assessmentVideos', 'progressPhotos', 'messages', 'nudges',
+    'assessmentVideos', 'progressPhotos', 'messages', 'nudges', 'nutritionJournal',
     'dislikedExercises', 'hurtExercises', 'steps', 'exerciseFeedback', 'balanceTests', 'painReports', 'volumeChoices',
   ] as const;
   for (const f of arrFields) {
@@ -436,11 +460,17 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
   }
   // Drop null/non-object entries from object arrays: one bad entry
   // (partial save, old shape) must never crash a tab reading .date.
-  for (const f of ['checkins', 'sleep', 'workouts', 'deletedWorkouts', 'quests', 'retests', 'painReports', 'volumeChoices', 'balanceTests', 'cardio', 'measurements', 'messages', 'nudges', 'exerciseFeedback', 'goals', 'goalMetrics', 'prs', 'photos', 'progressPhotos', 'assessmentVideos', 'proteinMeals', 'steps'] as const) {
+  for (const f of ['checkins', 'sleep', 'workouts', 'deletedWorkouts', 'quests', 'retests', 'painReports', 'volumeChoices', 'balanceTests', 'cardio', 'measurements', 'messages', 'nudges', 'exerciseFeedback', 'goals', 'goalMetrics', 'prs', 'photos', 'progressPhotos', 'assessmentVideos', 'proteinMeals', 'nutritionJournal', 'steps'] as const) {
     const v = (out as unknown as Record<string, unknown>)[f];
     if (Array.isArray(v)) (out as unknown as Record<string, unknown>)[f] = v.filter((x) => x && typeof x === 'object');
   }
   if (!Array.isArray((r as Record<string, unknown>).goalMetrics)) out.goalMetrics = [];
+  out.nutritionJournal = (out.nutritionJournal || [])
+    .filter((x) => x && typeof x === 'object' && typeof x.text === 'string' && x.text.trim())
+    .map((x) => ({ id: typeof x.id === 'string' && x.id ? x.id : `nj-${String(x.date || '')}`, date: typeof x.date === 'string' ? x.date : '', text: x.text.trim().slice(0, 2000) }))
+    .slice(-30);
+  out.nutritionPlateau = out.nutritionPlateau && typeof out.nutritionPlateau === 'object' && !Array.isArray(out.nutritionPlateau)
+    ? out.nutritionPlateau : {};
   // Deleted-workout tombstones: keep only well-formed ones, newest
   // 50, so a corrupt entry can never wedge the server merge.
   out.deletedWorkouts = (out.deletedWorkouts || [])

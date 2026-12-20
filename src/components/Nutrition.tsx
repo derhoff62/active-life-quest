@@ -5,6 +5,7 @@ import AttentionBadge from './AttentionBadge';
 import { NUTRITION } from '../lib/data';
 import { proteinRange, fiberTarget, PROTEIN_MEALS, proteinToday, proteinGramsToday, workoutDateIso, todayDayKey, isTodayLocal, DAILY_UNLOCK_LEVELS, dailyUnlocked } from '../lib/store';
 import { proteinIsCoreForGoal } from '../lib/badges';
+import NutritionPlateau from './NutritionPlateau';
 
 const RULES = [
   { n: 1, title: 'Eat mostly whole foods', text: 'Food that looks like food, most of the time.' },
@@ -98,6 +99,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
 
   return (
     <div className="nut">
+      <NutritionPlateau ctx={ctx} />
       {/* Header: title and toggle, separate from everything else. */}
       <div className="card nut-header">
         <div className="switch-row">
