@@ -693,7 +693,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
       {showCustomize && (
         <div className="card">
           <h3>Customize guardian</h3>
-          <p className="small muted">Change how your guardian looks, any time. Your XP, level, earned gear, workouts, and progress stay the same, including a class weapon you already earned. Changing class changes your spells and workout focus. Below, in order: name and class, look and colors, back item, badge cosmetics, equipped spells, and default mood. Tap Save guardian at the bottom to keep changes.</p>
+          <p className="small muted">Change how your guardian looks, any time. Your XP, level, earned gear, workouts, and progress stay the same, including a class weapon you already earned. Changing class changes your spells and workout focus. Below, in order: name and class, look and colors, back item, equipped spells, badge cosmetics, and default mood. Tap Save guardian at the bottom to keep changes.</p>
           <div className="guardian-sticky-preview" ref={previewRef} style={{ marginTop: 0 }}>
             {/* No wave action here: the wave smile overrode the mood
                 face, so 4 of 6 moods looked identical in preview. */}
@@ -905,14 +905,6 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
               {(b.tier === 'Legendary' || b.tier === 'Mythical') ? '???' : BACK_ITEMS[draft.classId][b.id]}: {b.how}
             </p>
           ))}
-          <BadgeCosmeticsPicker
-            picks={draft.badgeCosmetics}
-            earnedBadgeIds={doc.badges || []}
-            capeOn={draft.cape}
-            naturalHairColor={draft.hairColor}
-            onChange={(next) => setDraft((d) => ({ ...d, badgeCosmetics: next }))}
-          />
-
           <h4 style={{ margin: '14px 0 4px' }}>Equipped spells</h4>
           {(() => {
             const ctx = spellCtxFor(draft.classId);
@@ -997,6 +989,13 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
               </>
             );
           })()}
+          <BadgeCosmeticsPicker
+            picks={draft.badgeCosmetics}
+            earnedBadgeIds={doc.badges || []}
+            capeOn={draft.cape}
+            naturalHairColor={draft.hairColor}
+            onChange={(next) => setDraft((d) => ({ ...d, badgeCosmetics: next }))}
+          />
           <h4 style={{ margin: '14px 0 4px' }}>Default mood</h4>
           <p className="small muted">Your guardian's usual face, not stuck on angry. Pick one; the preview above changes at once. On Today the face can still change for the day based on how you are doing (tired after a short night, celebrating a personal record), and Today will say why.</p>
           <div className="row" style={{ alignItems: 'flex-start' }}>

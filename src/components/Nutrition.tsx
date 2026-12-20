@@ -3,7 +3,7 @@ import type { Ctx } from '../App';
 import Switch from './Switch';
 import AttentionBadge from './AttentionBadge';
 import { NUTRITION } from '../lib/data';
-import { proteinRange, fiberTarget, PROTEIN_MEALS, proteinToday, proteinGramsToday, workoutDateIso, todayDayKey, isTodayLocal, DAILY_UNLOCK_LEVELS, dailyUnlocked } from '../lib/store';
+import { proteinRange, fiberTarget, PROTEIN_MEALS, proteinToday, proteinGramsToday, workoutDateIso, todayDayKey, isTodayLocal, DAILY_UNLOCK_LEVELS, dailyUnlocked, metCompanionIds } from '../lib/store';
 import { proteinIsCoreForGoal } from '../lib/badges';
 import NutritionPlateau from './NutritionPlateau';
 import { readDraft, writeDraft } from '../lib/drafts';
@@ -96,6 +96,12 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
     return { ok: true, grams: g, error: '' };
   }
   const proteinOpen = dailyUnlocked(doc, 'protein');
+  // Tilda (Dec 20, 2026): +5 XP on the first protein meal logged
+  // each day. She runs the inn kitchen, so her bonus sits with food.
+  // Miso keeps the rest-day bonus, so the two no longer pay for the
+  // same log. Once a day, stamped on the entry so undo is exact.
+  const tildaMet = metCompanionIds(doc).has('tilda');
+  const tildaPaidToday = todayProtein.some((entry) => (entry.xpGain || 0) > 0);
   const waterOpen = dailyUnlocked(doc, 'water');
 
   return (
@@ -140,7 +146,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
           stays as-is for everyone. */}
       <details className="card" id="protein-water">
         <summary>Protein and water today {proteinIsCoreForGoal(doc) && todayProtein.length === 0 && <AttentionBadge />}</summary>
-        <p className="small muted">Protein is optional. You do not need Nutrition on to log it. Tick each meal where you had protein.</p>
+        <p className="small muted">Protein is optional. You do not need Nutrition on to log it. Tick each meal where you had protein.{tildaMet ? (tildaPaidToday ? ' Tilda already added +5 XP for your first protein meal today.' : ' Tilda adds +5 XP on your first protein meal logged today.') : ''}</p>
         <p className="small muted">Each meal gives +1 mana, the fuel for your spells in a boss round. Your guardian Health (HP) bar shows recovery, and the boss HP bar is the one those spells bring down. {proteinOpen ? '' : `Protein unlocks at Level ${DAILY_UNLOCK_LEVELS.protein}. `}{waterOpen ? '' : `Water unlocks at Level ${DAILY_UNLOCK_LEVELS.water}.`}</p>
         <p><strong>{todayProtein.length} of 4 meals today.</strong>{' '}
           {proteinGrams.total > 0 || proteinHigh
@@ -171,9 +177,10 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
                       update((d) => {
                         const i = (d.proteinMeals || []).findIndex((x) => x.id === entry.id);
                         if (i < 0) return;
-                        const removed = d.proteinMeals[i] as { manaGain?: boolean };
+                        const removed = d.proteinMeals[i];
                         d.proteinMeals.splice(i, 1);
                         if (removed.manaGain) d.mana = Math.max(0, d.mana - 1);
+                        if (removed.xpGain) d.xp = Math.max(0, d.xp - removed.xpGain);
                       });
                       setGramsDraft((prev) => { const next = { ...prev }; delete next[m.id]; return next; });
                       toast(`Protein at ${m.label.toLowerCase()} removed. Tap I had protein to log it again.`);
@@ -199,18 +206,25 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
                     window.setTimeout(() => setBusy(null), 700);
                     let added = false;
                     let manaGain = false;
+                    let xpGain = 0;
                     update((d) => {
                       // Guard inside the update too, so a fast double tap
                       // can never log the same meal twice.
                       if ((d.proteinMeals || []).some((x) => x.meal === m.id && isTodayLocal(x.date))) return;
                       manaGain = d.mana < 10;
-                      d.proteinMeals.push({ id: `p${Date.now()}`, date: workoutDateIso(todayDayKey()), meal: m.id, grams: checked.grams, manaGain } as typeof d.proteinMeals[number]);
+                      // Tilda pays once a day, on the first protein
+                      // meal logged. The stamp on the entry is what
+                      // undo takes back, so log, undo, re-log can
+                      // never pay twice for one day.
+                      xpGain = tildaMet && !(d.proteinMeals || []).some((x) => isTodayLocal(x.date) && (x.xpGain || 0) > 0) ? 5 : 0;
+                      d.proteinMeals.push({ id: `p${Date.now()}`, date: workoutDateIso(todayDayKey()), meal: m.id, grams: checked.grams, manaGain, xpGain });
                       if (manaGain) d.mana = Math.min(10, d.mana + 1);
+                      if (xpGain) d.xp += xpGain;
                       added = true;
                     });
                     if (!added) { toast(`Protein at ${m.label.toLowerCase()} is already logged today.`); return; }
                     setGramsDraft((prev) => { const next = { ...prev }; delete next[m.id]; return next; });
-                    toast(manaGain ? `Protein at ${m.label.toLowerCase()} logged. Wrong tap? Use Undo.` : `Protein at ${m.label.toLowerCase()} logged. Your mana is already full. Wrong tap? Use Undo.`);
+                    toast(`Protein at ${m.label.toLowerCase()} logged.${xpGain ? ' Tilda adds +5 XP.' : ''}${manaGain ? '' : ' Your mana is already full.'} Wrong tap? Use Undo.`);
                   }}
                 >
                   {busy === m.id ? 'Saving…' : 'I had protein'}

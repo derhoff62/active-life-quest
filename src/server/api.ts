@@ -942,6 +942,9 @@ function mergeCoachFields(
       sleep: 10,
       steps: 5,
       measurements: 5,
+      // Tilda protein bonus (Dec 20, 2026): first protein meal of
+      // the day stamps xpGain 5, undo takes it back.
+      proteinMeals: 5,
     };
     for (const [field, cap] of Object.entries(PAID_ENTRY_CAPS)) {
       const incomingIds = new Set(

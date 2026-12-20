@@ -1287,7 +1287,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Stand with the bar over your mid-foot.', 'Grip the bar, chest up, and push the floor away.', 'Stand tall, then lower with control.'],
         'Romanian deadlift with dumbbells.',
         'Trap bar deadlift', '3/1/1', DEREK_CLIP, 'romanian-deadlift'),
-      e('dumbbell-goblet-squat', 'Dumbbell Goblet Squat', 3, '8 reps', 90,
+      e('goblet-squat', 'Dumbbell Goblet Squat', 3, '8 reps', 90,
         ['Hold one dumbbell at your chest with both hands.', 'Sit back and down until your thighs are about parallel to the floor.', 'Push through your whole foot to stand.'],
         'Squat to a chair. Sit down, then stand up.',
         'Bodyweight Squat', '3/1/1', DEREK_CLIP, 'bodyweight-squat'),
@@ -1363,7 +1363,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Stand with the bar over your mid-foot.', 'Grip the bar, chest up, and push the floor away.', 'Stand tall, then lower with control.'],
         'Romanian deadlift with dumbbells.',
         'Trap bar deadlift', '3/1/1', DEREK_CLIP, 'romanian-deadlift'),
-      e('dumbbell-goblet-squat', 'Dumbbell Goblet Squat', 4, '5 reps', 120,
+      e('goblet-squat', 'Dumbbell Goblet Squat', 4, '5 reps', 120,
         ['Hold one dumbbell at your chest with both hands.', 'Sit back and down until your thighs are about parallel to the floor.', 'Push through your whole foot to stand.'],
         'Squat to a chair. Sit down, then stand up.',
         'Bodyweight Squat', '3/1/1', DEREK_CLIP, 'bodyweight-squat'),
@@ -1439,7 +1439,7 @@ export const WORKOUTS: Workout[] = [  {
         ['Stand with feet wide, kettlebell on the floor in front of you.', 'Hinge at the hips and swing the weight up to chest height.', 'Let it fall back and hinge again. Keep your back flat.'],
         'Use a lighter kettlebell, or a dumbbell held with both hands.',
         'Glute Bridge', '1/0/1', undefined, 'glute-bridge'),
-      e('dumbbell-goblet-squat', 'Dumbbell Goblet Squat', 3, '5 reps', 120,
+      e('goblet-squat', 'Dumbbell Goblet Squat', 3, '5 reps', 120,
         ['Hold one dumbbell at your chest with both hands.', 'Sit back and down until your thighs are about parallel to the floor.', 'Push through your whole foot to stand.'],
         'Squat to a chair. Sit down, then stand up.',
         'Bodyweight Squat', '3/1/1', DEREK_CLIP, 'bodyweight-squat'),
@@ -3257,7 +3257,6 @@ export const EXERCISE_EQUIPMENT: Record<string, { need?: string; anyOf?: string[
   'barbell-back-squat': { need: 'Barbell' },
   'barbell-deadlift': { need: 'Barbell' },
   'goblet-squat': { need: 'Dumbbells' },
-  'dumbbell-goblet-squat': { need: 'Dumbbells' },
   'dumbbell-bench-press': { need: 'Dumbbells' },
   'overhead-press': { need: 'Dumbbells' },
   'romanian-deadlift': { need: 'Dumbbells' },
@@ -3310,7 +3309,6 @@ export const EXERCISE_FALLBACKS: Record<string, string[]> = {
   'barbell-back-squat': ['Dumbbell Goblet Squat', 'Bodyweight Squat', 'Split Squat', 'Lateral Lunge', 'Walking Lunge', 'Glute Bridge'],
   'barbell-deadlift': ['Romanian Deadlift', 'Lateral Lunge', 'Split Squat', 'Walking Lunge', 'Bodyweight Squat', 'Glute Bridge'],
   'goblet-squat': ['Bodyweight Squat', 'Split Squat', 'Lateral Lunge', 'Glute Bridge'],
-  'dumbbell-goblet-squat': ['Bodyweight Squat', 'Split Squat', 'Lateral Lunge', 'Glute Bridge'],
   'dumbbell-bench-press': ['Push-Up', 'Incline Push-Up', 'Dumbbell Floor Press', 'Pike Push-Up'],
   'overhead-press': ['Seated Dumbbell Overhead Press', 'Pike Push-Up', 'Dumbbell Lateral Raise', 'Standing Side Arm Raise', 'Push-Up'],
   'romanian-deadlift': ['Glute Bridge', 'Lateral Lunge', 'Split Squat', 'Walking Lunge', 'Bodyweight Squat', 'Standing Hamstring Curl'],
@@ -4035,7 +4033,7 @@ export const CREATURES: Creature[] = [
     place: 'Nutrition',
     line: 'Tilda runs the inn kitchen, serves real food in honest portions, and always saves you a seat.',
     meetWeek: 5,
-    effect: '+5 XP when you log a rest day.',
+    effect: '+5 XP on your first protein meal logged each day.',
   },
   {
     id: 'pip',
@@ -4528,7 +4526,7 @@ export const ARMOR: ArmorPiece[] = [
   { id: 'gauntlets-many-wins', name: 'Gauntlets of Many Wins', tier: 'Legendary', how: 'Earn 8 badges.', effect: 'Hands that have done the work. Every win is written on them.', tip: "Small wins stack. A walk, a check-in, a good night of sleep. Count them all." },
   { id: 'voidforged-greatblade', name: 'Voidforged Greatblade', tier: 'Mythical', how: 'Defeat your first 3 boss rounds.', effect: 'A blade that has seen every boss fall. Nothing on the road scares you now.', tip: "You have beaten hard weeks before. On the next one, shrink the goal instead of quitting." },
   { id: 'mantle-long-road', name: 'Mantle of the Long Road', tier: 'Mythical', how: 'Finish 25 workouts.', effect: 'The road is yours. Twenty-five workouts prove you show up.', tip: "Twenty-five workouts is proof, not luck. The plan now is simple: keep the streak of weeks going." },
-  { id: 'circlet-full-journey', name: 'Circlet of the Full Journey', tier: 'Mythical', how: 'Unlock Phase 5.', effect: 'A crown for the whole journey. You earned every step of it.', tip: "You built the base, the strength, and now the power. Each phase made the next one possible." },
+  { id: 'circlet-full-journey', name: 'Circlet of the Full Journey', tier: 'Mythical', how: 'Earn 16 badges, or unlock Phase 5.', effect: 'A crown for the whole journey. You earned every step of it.', tip: "You built the base, the strength, and now the power. Each phase made the next one possible." },
   // Stretch gear: one new set per stretch after the first, plus three
   // pieces. Legendary and Mythical pieces stay hidden until earned.
   { id: 'emberforged-helm', name: 'Emberforged Helm', tier: 'Rare', set: 'Emberforged', how: 'Defeat the Week 16 boss round.', effect: 'Warm focus. The Highlands feel less steep.', tip: "Hard stretches end. When training feels steep, cut the workout in half instead of skipping it." },
@@ -4554,7 +4552,7 @@ export const ARMOR: ArmorPiece[] = [
   { id: 'epic-vanguard-shield', name: 'Vanguard Shield', tier: 'Mythical', set: 'Epic weapons', how: 'Earn 12 badges.', effect: 'A shield that has seen twelve wins. Nothing gets through.', tip: "Twelve badges, twelve proofs. On a low day, read the list instead of trusting the mood." },
   { id: 'epic-truthbound-lasso', name: 'Truthbound Lasso', tier: 'Legendary', set: 'Epic weapons', how: 'Log sleep 30 times.', effect: 'A rope that only tells the truth: rest is part of training.', tip: "Thirty nights logged tells the truth about recovery. Fix sleep first and energy follows." },
   { id: 'epic-shadowstep-dagger', name: 'Shadowstep Dagger', tier: 'Mythical', set: 'Epic weapons', how: 'Reach Level 12.', effect: 'Quick and quiet. Twelve levels of showing up, in one small blade.', tip: "Twelve levels of showing up. Quiet consistency beats loud effort every time." },
-  { id: 'epic-feral-claws', name: 'Feral Claws', tier: 'Mythical', set: 'Epic weapons', how: 'Defeat 3 boss rounds.', effect: 'Three sharp claws, quick and fierce. For the days you need to fight through.', tip: "Some days you fight through, some days you scale back. Knowing which day it is is the skill." },
+  { id: 'epic-feral-claws', name: 'Feral Claws', tier: 'Mythical', set: 'Epic weapons', how: 'Defeat 2 boss rounds.', effect: 'Three sharp claws, quick and fierce. For the days you need to fight through.', tip: "Some days you fight through, some days you scale back. Knowing which day it is is the skill." },
   // Epic helmets: famous helmets, retold, same rule as the epic
   // weapons, no movie, show, or brand names anywhere, in UI or
   // code. Names must include "Helm" so armorKind() in equip.ts

@@ -250,17 +250,9 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
       </div>
       </details>
 
-      {/* Collapse (Derek, Nov 27, 2026): "Your road ahead" starts
-          collapsed behind Show more. Combat starts closed too (Nov 28, 2026). */}
-      <details className="card" id="road-ahead">
-        <summary>
-          <strong>Your road ahead</strong>
-        </summary>
-        <p className="small muted">Each stretch is different: a new goal, a new land, new boss rounds, and new companions. A new stretch only opens after the last stretch's retest.</p>
-        {stretchBlock(currentStretch)}
-        <p><strong>Keep going.</strong> When this stretch ends, the next one opens with a new goal and a new land. The road keeps going. There is no finish line here.</p>
-      </details>
-
+      {/* Order (Dec 20, 2026 org audit): map first, Combat second,
+          road ahead third. Each section is its own details block
+          with its own id, so anchors and state are unchanged. */}
       <details className="card" id="combat">
         <summary>
           <strong>Combat</strong>
@@ -451,6 +443,16 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
         {showAllBosses && otherBosses.map((r) => bossRow(r))}
       </details>
 
+      {/* Collapse (Derek, Nov 27, 2026): "Your road ahead" starts
+          collapsed behind Show more. Combat starts closed too (Nov 28, 2026). */}
+      <details className="card" id="road-ahead">
+        <summary>
+          <strong>Your road ahead</strong>
+        </summary>
+        <p className="small muted">Each stretch is different: a new goal, a new land, new boss rounds, and new companions. A new stretch only opens after the last stretch's retest.</p>
+        {stretchBlock(currentStretch)}
+        <p><strong>Keep going.</strong> When this stretch ends, the next one opens with a new goal and a new land. The road keeps going. There is no finish line here.</p>
+      </details>
 
       {/* Tier 3, item 26: the "Your guardian" card is deleted. It was
           the third large avatar on the tab (also on Gear and Today),

@@ -200,6 +200,10 @@ export interface ProteinMealEntry {
   date: string;
   meal: ProteinMeal;
   grams?: number;
+  /** Stamped when the log paid mana / Tilda XP, so undo takes back
+   * exactly what this entry paid, never more. */
+  manaGain?: boolean;
+  xpGain?: number;
 }
 export const PROTEIN_MEALS: { id: ProteinMeal; label: string }[] = [
   { id: 'breakfast', label: 'Breakfast' },
@@ -570,6 +574,44 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
       deletedAt: typeof t.deletedAt === 'string' ? t.deletedAt : '',
     }))
     .slice(-50);
+  // Goblet squat id merge (Dec 20, 2026 org audit): the Phase 3
+  // workouts called the move 'dumbbell-goblet-squat' while every
+  // other phase called it 'goblet-squat', so last-time weights, PR
+  // baselines, and hurt/disliked flags split across two ids for one
+  // move. Rewrite every stored reference to the one id. PR entries
+  // key on the display name, which never changed, so they need no
+  // rewrite. If one workout somehow logged both ids, keep the
+  // heavier entry (then more reps, then more sets) so no best is
+  // lost. Idempotent: a merged profile has no old id left.
+  {
+    const OLD_GOBLET = 'dumbbell-goblet-squat';
+    const NEW_GOBLET = 'goblet-squat';
+    const mergeLog = (log: Record<string, unknown> | undefined) => {
+      if (!log || typeof log !== 'object' || !(OLD_GOBLET in log)) return;
+      const oldEntry = log[OLD_GOBLET] as { w?: string; r?: string; s?: string } | undefined;
+      const newEntry = log[NEW_GOBLET] as { w?: string; r?: string; s?: string } | undefined;
+      delete log[OLD_GOBLET];
+      if (!newEntry) { log[NEW_GOBLET] = oldEntry; return; }
+      const score = (e?: { w?: string; r?: string; s?: string }) =>
+        [Number(e?.w) || 0, Number(e?.r) || 0, Number(e?.s) || 0];
+      const a = score(oldEntry); const b = score(newEntry);
+      if (a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])))) {
+        log[NEW_GOBLET] = oldEntry;
+      }
+    };
+    for (const w of out.workouts as Record<string, unknown>[]) {
+      if (w && typeof w === 'object') mergeLog(w.log as Record<string, unknown> | undefined);
+    }
+    if (out.sessions && typeof out.sessions === 'object') {
+      mergeLog(out.sessions.log as Record<string, unknown> | undefined);
+    }
+    const remapIds = (ids: string[]) => [...new Set((ids || []).map((id) => (id === OLD_GOBLET ? NEW_GOBLET : id)))];
+    out.hurtExercises = remapIds(out.hurtExercises);
+    out.dislikedExercises = remapIds(out.dislikedExercises);
+    for (const f of out.exerciseFeedback || []) {
+      if (f && f.exerciseId === OLD_GOBLET) f.exerciseId = NEW_GOBLET;
+    }
+  }
   // Migrate stored goal types (Derek, Nov 28, 2026): an older account
   // can hold a goal type that is not a current goal id, so every
   // goal-gated read (Metrics, badges, notices) fell through to the
@@ -2935,7 +2977,7 @@ export function validatedStoredGear(doc: ProfileDoc, id: string): boolean {
     'gauntlets-many-wins': badges.length >= 8,
     'voidforged-greatblade': bossesBeaten >= 3,
     'mantle-long-road': workouts.length >= 25,
-    'circlet-full-journey': reachedPhase5,
+    'circlet-full-journey': badges.length >= 16 || reachedPhase5,
     'emberforged-helm': bossBeaten('boss-week-16'),
     'emberforged-chestplate': hasRetest(24),
     'emberforged-greaves': prCount >= 10,
@@ -2956,7 +2998,7 @@ export function validatedStoredGear(doc: ProfileDoc, id: string): boolean {
     'epic-vanguard-shield': badges.length >= 12,
     'epic-truthbound-lasso': (doc.sleep || []).length >= 30,
     'epic-shadowstep-dagger': level >= 12,
-    'epic-feral-claws': bossesBeaten >= 3,
+    'epic-feral-claws': bossesBeaten >= 2,
     'epic-helm-mountain-king': bossesBeaten >= 6,
     'epic-helm-horned-north': workouts.length >= 20,
     'epic-helm-dragonlord': level >= 11,
@@ -3025,7 +3067,11 @@ function recomputedArmorIds(doc: ProfileDoc): string[] {
   add('gauntlets-many-wins', badges.length >= 8);
   add('voidforged-greatblade', bossesBeaten >= 3);
   add('mantle-long-road', workouts.length >= 25);
-  add('circlet-full-journey', phase >= 5);
+  // Circlet route added Dec 20, 2026: 16 badges (between the
+  // 12-badge Vanguard Shield and the 20-badge Cloak) or Phase 5.
+  // The Phase 5 path stays, so nobody who earned it the old way
+  // loses it; the badge path is the distinct route.
+  add('circlet-full-journey', badges.length >= 16 || phase >= 5);
   // Stretch gear: one set per stretch after the first, plus three
   // long-road pieces.
   add('emberforged-helm', bossBeaten('boss-week-16'));
@@ -3049,7 +3095,11 @@ function recomputedArmorIds(doc: ProfileDoc): string[] {
   add('epic-vanguard-shield', badges.length >= 12);
   add('epic-truthbound-lasso', (doc.sleep || []).length >= 30);
   add('epic-shadowstep-dagger', level >= 12);
-  add('epic-feral-claws', bossesBeaten >= 3);
+  // Feral Claws moved to 2 boss rounds Dec 20, 2026, so the boss
+  // ladder reads 1 (Stormcaller), 2 (Feral), 3 (Voidforged),
+  // 5 (Excalibur), 6 (Mountain King). Easier than the old rule, so
+  // existing earners keep it.
+  add('epic-feral-claws', bossesBeaten >= 2);
   // Epic helmets: each unlock is distinct from the epic weapons and
   // from the other helms (Excalibur is 5 boss rounds, so the Mountain
   // King asks for 6; no other piece asks for 20 workouts, Level 11,

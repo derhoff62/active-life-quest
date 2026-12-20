@@ -333,6 +333,18 @@ function dateChipOptions(): { day: string; label: string }[] {
 const readSessionDraft = readDraft;
 const writeSessionDraft = writeDraft;
 
+// Goblet squat id merge (Dec 20, 2026): drafts typed before the
+// merge key the move 'dumbbell-goblet-squat'. Remap on read so an
+// interrupted Phase 3 workout keeps its typed weights, custom row,
+// swap, and regression pick under the one id, 'goblet-squat'.
+const remapGobletKey = <T,>(rec: Record<string, T> | undefined): Record<string, T> => {
+  if (!rec || !('dumbbell-goblet-squat' in rec)) return rec || {};
+  const out = { ...rec };
+  if (!('goblet-squat' in out)) out['goblet-squat'] = out['dumbbell-goblet-squat'];
+  delete out['dumbbell-goblet-squat'];
+  return out;
+};
+
 export default function Workouts({ ctx }: { ctx: Ctx }) {
   const { doc, update, toast, go } = ctx;
   const [activeId, setActiveId] = useState<string | null>(doc.sessions?.workoutId || null);
@@ -343,7 +355,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   // Draft weight and reps for the next set, per exercise. Prefilled
   // in the player from the last set logged, last time, or the plan.
   const [draft, setDraft] = useState<Record<string, SetEntry>>(
-    () => readSessionDraft<Record<string, SetEntry>>('workout-set-draft') || {},
+    () => remapGobletKey(readSessionDraft<Record<string, SetEntry>>('workout-set-draft') || {}),
   );
   // Editing a logged set: which exercise and which set number.
   const [editingSet, setEditingSet] = useState<{ key: string; index: number } | null>(null);
@@ -373,7 +385,8 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   // backdating window as a planned workout.
   const [showCustom, setShowCustom] = useState(false);
   const [customRows, setCustomRows] = useState<{ key: number; exerciseId: string; w: string; s: string; r: string; rest: string }[]>(
-    () => readSessionDraft<{ key: number; exerciseId: string; w: string; s: string; r: string; rest: string }[]>('workout-custom-rows') || [],
+    () => (readSessionDraft<{ key: number; exerciseId: string; w: string; s: string; r: string; rest: string }[]>('workout-custom-rows') || [])
+      .map((r) => (r.exerciseId === 'dumbbell-goblet-squat' ? { ...r, exerciseId: 'goblet-squat' } : r)),
   );
   // Search text per custom row, by row key. Filters the move picker so a
   // long list does not have to be scrolled. The picked move always stays
@@ -394,7 +407,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const [editMinutes, setEditMinutes] = useState('');
   const [regressionPick, setRegressionPick] = useState<Record<string, string>>(() => {
     const t = readSessionDraft<{ id: string; regressions: Record<string, string> }>('workout-ticks');
-    return t && doc.sessions?.workoutId && t.id === doc.sessions.workoutId ? t.regressions || {} : {};
+    return t && doc.sessions?.workoutId && t.id === doc.sessions.workoutId ? remapGobletKey(t.regressions || {}) : {};
   });
   const savedTicks = readSessionDraft<{ id: string; finisher: boolean; warmup: boolean; cooldown: boolean; swaps: Record<string, string>; regressions: Record<string, string> }>('workout-ticks');
   const ticksForSaved = savedTicks && doc.sessions?.workoutId && savedTicks.id === doc.sessions.workoutId ? savedTicks : null;
@@ -405,7 +418,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   // player below). "Just for today" swaps a move for this session only,
   // without flagging it, and the move is back next time.
   const [hurtsReplacement, setHurtsReplacement] = useState<{ name: string; replacement: string } | null>(null);
-  const [todayOnlySwap, setTodayOnlySwap] = useState<Record<string, string>>(ticksForSaved?.swaps || {});
+  const [todayOnlySwap, setTodayOnlySwap] = useState<Record<string, string>>(remapGobletKey(ticksForSaved?.swaps || {}));
   const [correctivePain, setCorrectivePain] = useState<Record<string, string>>({});
   const [feedbackFor, setFeedbackFor] = useState<{ kind: 'dislike' | 'hurts'; exerciseId: string; exerciseName: string } | null>(null);
   const [pendingFeedbackReason, setPendingFeedbackReason] = useState<{ reason: string; label: string } | null>(null);
@@ -869,7 +882,8 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const m = metCompanionIds(doc);
     let xp = 5;
     const names: string[] = [];
-    if (m.has('tilda')) { xp += 5; names.push('Tilda'); }
+    // Miso keeps the rest-day bonus. Tilda moved to protein meals
+    // Dec 20, 2026, so the two no longer pay for the same log.
     if (m.has('miso')) { xp += 5; names.push('Miso'); }
     update((d) => {
       if ((d.quests || []).some((q) => (q as { kind?: string }).kind === 'rest-day' && String(q.date || '').slice(0, 10) === todayDayKey())) return;
@@ -2929,7 +2943,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             {restLoggedToday ? (
               <div>
                 <p>Today is an active rest day, and you logged it. Walk, stretch, balance, and rest well.</p>
-                {undoDayBlock('rest-day', 5 + (metCompanionIds(doc).has('tilda') ? 5 : 0) + (metCompanionIds(doc).has('miso') ? 5 : 0), 'the rest day')}
+                {undoDayBlock('rest-day', 5 + (metCompanionIds(doc).has('miso') ? 5 : 0), 'the rest day')}
               </div>
             ) : (
               <div>
