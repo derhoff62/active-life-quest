@@ -255,15 +255,47 @@ export function nutritionPlateauFor(doc: ProfileDoc, now = Date.now()): Nutritio
   return null;
 }
 
-/** Whether the prompt should show right now, honoring snooze, dismiss
- * for this exact plateau, a recent journal, and a recent message. */
+/** The part of a plateau key that names the kind of plateau, without
+ * the dates. The full key changes on every new weigh-in (and weekly
+ * for the blind spot), so matching the full key made a dismissal or
+ * a message to Derek stop working the next day, while the copy
+ * promised it would stay quiet about this stretch. */
+function plateauKeyPrefix(p: NutritionPlateau): string {
+  return p.kind === 'nutrition-blind-spot'
+    ? p.key.slice(0, p.key.lastIndexOf(':') + 1)
+    : `${p.kind}:`;
+}
+
+/** Dismissed this kind of plateau within the last 4 weeks. Longer
+ * than a snooze (2 weeks), because dismiss is the stronger choice;
+ * after that a stall that is still there can show again. A dismissal
+ * with no date stamp (older save) only matches its exact key. */
+export function plateauDismissed(doc: ProfileDoc, p: NutritionPlateau, now = Date.now()): boolean {
+  const st = doc.nutritionPlateau || {};
+  if (!st.dismissedKey || !st.dismissedKey.startsWith(plateauKeyPrefix(p))) return false;
+  const at = ms(st.dismissedAt);
+  if (!Number.isFinite(at)) return st.dismissedKey === p.key;
+  return now - at < 28 * DAY;
+}
+
+/** Messaged Derek about food within the last 2 weeks, whatever the
+ * current key is: he is already in the conversation, so the prompt
+ * does not come back just because a new weigh-in changed the key. */
+export function plateauMessagedRecently(doc: ProfileDoc, now = Date.now()): boolean {
+  const st = doc.nutritionPlateau || {};
+  return !!st.messageSentAt && Number.isFinite(ms(st.messageSentAt)) && now - ms(st.messageSentAt) < 14 * DAY;
+}
+
+/** Whether the prompt should show right now, honoring snooze, a
+ * dismissal of this kind of plateau, a recent journal, and a recent
+ * message to Derek. */
 export function nutritionPlateauVisible(doc: ProfileDoc, now = Date.now()): NutritionPlateau | null {
   const p = nutritionPlateauFor(doc, now);
   if (!p) return null;
   const st = doc.nutritionPlateau || {};
   if (st.snoozedUntil && ms(st.snoozedUntil) > now) return null;
-  if (st.dismissedKey && st.dismissedKey === p.key) return null;
-  if (st.messageKey === p.key && st.messageSentAt && now - ms(st.messageSentAt) < 14 * DAY) return null;
+  if (plateauDismissed(doc, p, now)) return null;
+  if (plateauMessagedRecently(doc, now)) return null;
   if (st.journalCompletedAt && now - ms(st.journalCompletedAt) < 21 * DAY) return null;
   // A journal in progress keeps the card (it holds the journal), even
   // if the trigger would otherwise quiet down.

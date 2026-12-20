@@ -854,11 +854,20 @@ function mergeCoachFields(
     const incomingSt = incoming.nutritionPlateau && typeof incoming.nutritionPlateau === "object" ? incoming.nutritionPlateau as Record<string, unknown> : {};
     const mergedSt: Record<string, unknown> = { ...storedSt, ...incomingSt };
     const later = (a: unknown, b: unknown) => String(a || "") >= String(b || "") ? a : b;
-    for (const f of ["snoozedUntil", "dismissedAt", "messageSentAt"]) {
-      const v = later(storedSt[f], incomingSt[f]);
-      if (v) mergedSt[f] = v;
+    if (later(storedSt.snoozedUntil, incomingSt.snoozedUntil)) {
+      mergedSt.snoozedUntil = later(storedSt.snoozedUntil, incomingSt.snoozedUntil);
     }
-    if (storedSt.dismissedKey && !incomingSt.dismissedKey) mergedSt.dismissedKey = storedSt.dismissedKey;
+    // Dismissal and message stamps keep the key from the same save
+    // as the later stamp, so a stale save cannot pair an old key
+    // with a newer dismissal or message.
+    for (const [dateField, keyField] of [["dismissedAt", "dismissedKey"], ["messageSentAt", "messageKey"]] as const) {
+      const storedWins = String(storedSt[dateField] || "") >= String(incomingSt[dateField] || "");
+      const winner = storedWins ? storedSt : incomingSt;
+      const loser = storedWins ? incomingSt : storedSt;
+      if (winner[dateField]) mergedSt[dateField] = winner[dateField];
+      const key = winner[keyField] || loser[keyField];
+      if (key) mergedSt[keyField] = key;
+    }
     // Journal cycle: the later start wins, so a fresh journal started
     // for a new plateau is not undone by a stale save carrying the
     // old start, and a completion stamp from before that start (the

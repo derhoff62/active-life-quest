@@ -7,7 +7,7 @@ import type { ProfileDoc } from '../lib/store';
 import { checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, normalizeProfile, phaseForDoc, recoveryScoreForDoc, cardioCreditedSum, pendingRetests, hasCleanApprovedRetest, retestNextPhase, applyAssessmentReview, assessmentPending, assessmentStatus, volumeTierForDoc, proteinToday, severeImbalanceForDoc, correctivePlanForDoc, correctiveBlockActive, painFlagForDoc, hiitGateForDoc } from '../lib/store';
 import { weekLabel } from '../lib/yearPlan';
 import { coachReminders, coachRemindersForClient, retestWeeksDue } from '../lib/coachReminders';
-import { journalDaysLogged, nutritionPlateauFor } from '../lib/nutritionPlateau';
+import { journalDaysLogged, nutritionPlateauFor, plateauDismissed, plateauMessagedRecently } from '../lib/nutritionPlateau';
 import { checkinHistory, clientOverview, volumeAdjustments, volumeByWeek, workoutExerciseRows, shortDate } from '../lib/coachStats';
 import { VOLUME_MUSCLES } from '../lib/data';
 import GuardianEmote from './GuardianEmote';
@@ -553,7 +553,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                     </>
                   ) : <p className="small">No plateau trigger right now. Journal below is from an earlier check.</p>}
                   <p className="small" style={{ margin: '2px 0' }}>
-                    Client choice: {st.dismissedKey && plateau && st.dismissedKey === plateau.key ? `dismissed ${st.dismissedAt ? new Date(st.dismissedAt).toLocaleDateString() : ''}` : st.snoozedUntil && new Date(st.snoozedUntil).getTime() > Date.now() ? `snoozed until ${new Date(st.snoozedUntil).toLocaleDateString()}` : st.messageSentAt ? `messaged you ${new Date(st.messageSentAt).toLocaleDateString()}` : 'no choice yet, prompt is showing'}.
+                    Client choice: {plateau && plateauDismissed(selected.data, plateau) ? `dismissed ${st.dismissedAt ? new Date(st.dismissedAt).toLocaleDateString() : ''}` : st.snoozedUntil && new Date(st.snoozedUntil).getTime() > Date.now() ? `snoozed until ${new Date(st.snoozedUntil).toLocaleDateString()}` : plateauMessagedRecently(selected.data) ? `messaged you ${st.messageSentAt ? new Date(st.messageSentAt).toLocaleDateString() : ''}` : 'no choice yet, prompt is showing'}.
                     {' '}Journal: {Math.min(3, journalDaysLogged(selected.data).length)} of 3 days{st.journalCompletedAt && (!st.journalStartedAt || st.journalCompletedAt >= st.journalStartedAt) ? `, completed ${new Date(st.journalCompletedAt).toLocaleDateString()}` : ''}.
                   </p>
                   {journal.slice(-3).map((e) => (

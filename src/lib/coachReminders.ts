@@ -15,7 +15,7 @@ import {
   type ProfileDoc,
 } from './store';
 import { nextRetestDueWeek } from './badges';
-import { journalDaysLogged, nutritionPlateauFor } from './nutritionPlateau';
+import { journalDaysLogged, nutritionPlateauFor, plateauDismissed, plateauMessagedRecently } from './nutritionPlateau';
 
 export interface CoachReminder {
   kind:
@@ -118,11 +118,11 @@ export function coachRemindersForClient(data: ProfileDoc, displayName: string): 
   if (plateau) {
     const st = data.nutritionPlateau || {};
     const journal = Math.min(3, journalDaysLogged(data).length);
-    const choice = st.dismissedKey === plateau.key
+    const choice = plateauDismissed(data, plateau)
       ? 'client dismissed the prompt'
       : st.snoozedUntil && new Date(st.snoozedUntil).getTime() > Date.now()
         ? `client snoozed it until ${new Date(st.snoozedUntil).toLocaleDateString()}`
-        : st.messageKey === plateau.key
+        : plateauMessagedRecently(data)
           ? 'client messaged you about it'
           : 'prompt is showing to the client';
     out.push({

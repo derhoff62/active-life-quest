@@ -137,7 +137,7 @@ export default function NutritionPlateau({ ctx }: { ctx: Ctx }) {
       d.nutritionPlateau = { ...(d.nutritionPlateau || {}), dismissedKey: plateau.key, dismissedAt: new Date().toISOString() };
     });
     setConfirmDismiss(false);
-    toast('Dismissed. It will not nag about this same stretch again. A new plateau later can still show.');
+    toast('Dismissed. It stays quiet for about 4 weeks. If results are still stalled after that, it can show again.');
   };
 
   return (
@@ -230,7 +230,7 @@ export default function NutritionPlateau({ ctx }: { ctx: Ctx }) {
           )}
           {confirmDismiss && (
             <div style={{ marginTop: 12 }}>
-              <p className="small"><strong>Dismiss this check?</strong> It stays quiet about this same stretch. If results stall again later, it can show again. Derek can still see your logs in Coach either way.</p>
+              <p className="small"><strong>Dismiss this check?</strong> It stays quiet for about 4 weeks. If results are still stalled after that, it can show again. Derek can still see your logs in Coach either way.</p>
               <div className="row">
                 <button type="button" className="primary" style={{ minHeight: 56 }} onClick={() => setConfirmDismiss(false)}>Keep it, I will look</button>
                 <button type="button" style={{ minHeight: 48 }} onClick={dismiss}>Yes, dismiss</button>
