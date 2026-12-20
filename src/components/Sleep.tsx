@@ -51,10 +51,11 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
       ? priorSleep.slice(-7).reduce((sum, s) => sum + Number((s as { hours?: number }).hours ?? 0), 0) /
         Math.min(7, priorSleep.length)
       : null;
-  // Feedback by hours logged, tied to the recovery and volume rules
-  // already in the app: good trains as planned, a bit short means a
-  // little easier, a short night means the short session or a Zone 2
-  // walk and no PR attempt. No new volume rules, no medical claims.
+  // Feedback by hours logged, tied to the sleep, energy, and
+  // recovery volume rules (Dec 19, 2026): sleep under 6.5 hours
+  // adjusts the workout, under 5 offers the light day first. Energy
+  // from the check-in counts too, so the line names it. No medical
+  // claims.
   function sleepFeedback(hours: number): { short: string; line: string } {
     if (hours >= 7 && hours <= 9) {
       return {
@@ -65,13 +66,13 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
     if (hours >= 6 && hours < 7) {
       return {
         short: `${fmtHours(hours)}, a bit short.`,
-        line: `A bit short. ${fmtHours(hours)} is under the 7 to 9 hour range, so recovery will be a bit lower today. Take the next workout a little easier.`,
+        line: `A bit short. ${fmtHours(hours)} is under the 7 to 9 hour range. With your check-in energy, today may be adjusted: compounds stay, accessory and core trim, load lighter.`,
       };
     }
     if (hours < 6) {
       return {
         short: `${fmtHours(hours)}, a short night.`,
-        line: `Short night. ${fmtHours(hours)} is well under the 7 to 9 hour range, so recovery is down today. Do the short session or a Zone 2 walk instead, no PR attempt today, and keep a steady bedtime.`,
+        line: `Short night. ${fmtHours(hours)} is well under the 7 to 9 hour range. With your check-in energy, today is adjusted or a light day of corrective work, a walk, and balance. No PR attempt today, and keep a steady bedtime.`,
       };
     }
     return {

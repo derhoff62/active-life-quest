@@ -1,8 +1,8 @@
 // Client profile document: the whole client state in one object.
 // It is saved to the server (Neon profiles.data) when the API is available,
 // and always to localStorage so the app works offline and before deploy.
-import type { AssessmentResult, FindingId, GoalType, PainReport, RetestEntry, Spell, Workout } from './types';
-import { ALL_EXERCISES, ARMOR, BOSS_ROUNDS, CES_TEMPLATES, CREATURES, CUSTOM_WORKOUT_ID, GOAL_TYPES, SPELLS, contraindicationRulesFor, customGroupsForLog, estimatedWorkoutMinutes as dataEstimatedWorkoutMinutes, exerciseContraindicationReason, fitExercisesToMinutes, splitGroupForFilterGroup, resolveWorkoutId } from './data';
+import type { AssessmentResult, Exercise, FindingId, GoalType, PainReport, RetestEntry, Spell, Workout } from './types';
+import { ALL_EXERCISES, ARMOR, BOSS_ROUNDS, CES_TEMPLATES, CREATURES, CUSTOM_WORKOUT_ID, GOAL_TYPES, SPELLS, contraindicationRulesFor, customGroupsForLog, estimatedWorkoutMinutes as dataEstimatedWorkoutMinutes, exerciseContraindicationReason, fitExercisesToMinutes, splitGroupForFilterGroup, resolveWorkoutId, exerciseKind } from './data';
 export { estimatedWorkoutMinutes } from './data';
 import { DELOAD_WEEKS, MONTHLY_CHALLENGES, RETEST_WEEKS, elapsedMonthForDays, weekLabel, weekStretchLabel } from './yearPlan';
 import { armorKind } from './equip';
@@ -255,6 +255,12 @@ export interface ProfileDoc {
   // at or before it no longer block training.
   painReports?: PainReport[];
   painClearedAt?: string;
+  // Sleep, energy, and recovery volume choices (Dec 19, 2026): the
+  // client can take the adjusted workout, override to the full plan,
+  // or pick a light day. Every choice is recorded here so Derek sees
+  // it in Coach. Keyed to the check-in that set the tier, so a new
+  // check-in starts fresh instead of inheriting an old override.
+  volumeChoices?: VolumeChoiceEntry[];
   // Coach rest-rule override for one occurrence: honored only when
   // restOverrideApprovedAt is today or yesterday, so it never becomes
   // a permanent pass to train the same muscles daily.
@@ -389,7 +395,7 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
     'armorEarned', 'armorEarnedEver', 'rarityEarned', 'prs', 'workouts', 'cardio', 'checkins',
     'sleep', 'measurements', 'photos', 'quests', 'retests', 'proteinMeals',
     'assessmentVideos', 'progressPhotos', 'messages', 'nudges',
-    'dislikedExercises', 'hurtExercises', 'steps', 'exerciseFeedback', 'balanceTests', 'painReports',
+    'dislikedExercises', 'hurtExercises', 'steps', 'exerciseFeedback', 'balanceTests', 'painReports', 'volumeChoices',
   ] as const;
   for (const f of arrFields) {
     if (!Array.isArray((r as Record<string, unknown>)[f])) (out as unknown as Record<string, unknown>)[f] = [];
@@ -1767,26 +1773,57 @@ export function recoveryScoreForDoc(doc: ProfileDoc): number | null {
   return recoveryScore(last.sleepHours ?? lastSleep?.hours ?? 7, last.soreness ?? 3, last.energy ?? 7, true);
 }
 
-/** Check-in adaptive volume (Derek, Nov 25, 2026): how hard today
- * should be follows the client's last check-in, not just their phase.
- * Tiers use the recovery score from the last check-in: 70 and up is
- * good, 50 to 69 is ok, below 50 is bad. Only a check-in from today
- * or yesterday counts; an older one is stale, so the client trains
- * as planned. Pain is different: a pain report or pain note (see
- * painFlagForDoc) is a pain flag, not a volume tier, and it persists
- * until Derek clears it in Coach. The client is told to see a doctor
- * or physical therapist, and no workout is prescribed around pain. */
+/** Sleep, energy, and recovery volume autoregulation (Derek,
+ * Dec 19, 2026). How hard today should be follows the last check-in
+ * (today or yesterday; older is stale, train as planned). Three
+ * inputs count, each on its own, so one bad night or one flat
+ * energy score is never masked by the others:
+ * - Sleep hours: under 5 is very low, under 6.5 is low.
+ * - Energy (1 to 10): 3 or less is very low, 5 or less is low.
+ * - Recovery score (sleep 40, aches 25, energy 25, rest 10):
+ *   under 50 is very low, 50 to 69 is low.
+ * Sleep under 6 hours with energy 4 or less is also very low: the
+ * two together say more than either alone. Soreness counts through
+ * the recovery score.
+ * Good trains as planned. Low keeps every compound lift and drops
+ * 1 set from accessory and core moves, load lighter, 3 to 4 reps in
+ * reserve. Very low offers corrective work, a walk, and balance
+ * first; strength stays available (pain flags still block), with
+ * compounds kept, accessory and core down to 1 set, load light,
+ * 4 to 5 reps in reserve, no PR attempt. The client can override
+ * to the full plan; the choice is recorded for Coach. An adjusted
+ * day earns full XP and counts as the workout. Pain is different:
+ * a pain flag blocks training until Derek clears it in Coach. */
 export type VolumeTier = 'good' | 'ok' | 'bad' | 'none' | 'pain';
+export type VolumeChoice = 'adjusted' | 'full-plan' | 'light-day';
+export interface VolumeChoiceEntry {
+  id: string;
+  date: string;
+  dayKey: string;
+  checkinDate: string;
+  tier: 'ok' | 'bad';
+  choice: VolumeChoice;
+  sleepHours: number | null;
+  energy: number | null;
+  recovery: number | null;
+}
 export interface VolumeAdjustment {
   tier: VolumeTier;
-  /** Sets to drop from each move in the workout player. */
+  /** Accessory and core sets dropped per move on the adjusted plan.
+   * Very low drops to 1 set, so this reads 0 there; use
+   * applyRecoveryToExercises for the real trim. Compounds never drop. */
   setsDrop: number;
-  /** True when the best-workout picker should drop accessories by
-   * picking a shorter session. */
   dropAccessories: boolean;
-  /** True when the picker should offer the short session / Zone 2. */
+  /** True when the light day (corrective, walk, balance) is offered first. */
   shortOnly: boolean;
-  /** Plain line shown to the client on Today and in Workouts. */
+  sleepHours: number | null;
+  energy: number | null;
+  soreness: number | null;
+  recovery: number | null;
+  checkinDate: string;
+  /** Plain reasons, one per input that set the tier. */
+  reasons: string[];
+  loadLine: string;
   line: string;
 }
 const PAIN_NOTE = /\b(pain|painful|hurts?|hurting|numb|numbness|tingling|chest (tightness|pain|pressure)|shortness of breath|short of breath|faint|fainted|fainting|dizzy|dizziness|swelling|swollen|sharp|stabbing|worsening|getting worse)\b/i;
@@ -1839,43 +1876,150 @@ export function painFlagForDoc(doc: ProfileDoc): PainFlag {
   };
 }
 
+function fmtHours(h: number): string {
+  return `${Number.isInteger(h) ? h : h.toFixed(1)} ${h === 1 ? 'hour' : 'hours'}`;
+}
+
+/** Tier from the three inputs alone. Pure, so Coach history and
+ * verification read the same thresholds the player uses. */
+export function volumeTierFromInputs(sleepHours: number, energy: number, recovery: number): 'good' | 'ok' | 'bad' {
+  if (recovery < 50 || sleepHours < 5 || energy <= 3 || (sleepHours < 6 && energy <= 4)) return 'bad';
+  if (recovery < 70 || sleepHours < 6.5 || energy <= 5) return 'ok';
+  return 'good';
+}
+
 export function volumeTierForDoc(doc: ProfileDoc): VolumeAdjustment {
   const checkins = doc.checkins || [];
-  const planned: VolumeAdjustment = { tier: 'none', setsDrop: 0, dropAccessories: false, shortOnly: false, line: 'No check-in yet. Train as planned.' };
-  // Pain outranks every volume tier and persists until Derek clears
-  // it, even when the note is older than yesterday.
+  const base = {
+    setsDrop: 0, dropAccessories: false, shortOnly: false,
+    sleepHours: null, energy: null, soreness: null, recovery: null,
+    checkinDate: '', reasons: [] as string[], loadLine: '',
+  };
+  const planned: VolumeAdjustment = { ...base, tier: 'none', line: 'No check-in yet. Train as planned.' };
   const pain = painFlagForDoc(doc);
   if (pain.active) {
-    return { tier: 'pain', setsDrop: 0, dropAccessories: false, shortOnly: false, line: pain.line };
+    return { ...base, tier: 'pain', line: pain.line };
   }
   if (checkins.length === 0) return planned;
-  const last = checkins[checkins.length - 1] as { date?: string; note?: string } | undefined;
+  const last = checkins[checkins.length - 1] as { date?: string; note?: string; energy?: number; sleepHours?: number; soreness?: number } | undefined;
   if (!last) return planned;
-  // Local days, not UTC: a check-in logged late evening Pacific is
-  // today, and yesterday is yesterday, on the device clock.
   const lastD = new Date(String(last.date || ''));
   const lastDate = Number.isNaN(lastD.getTime()) ? '' : localDayKey(lastD);
-  const today = todayDayKey();
-  const yesterday = yesterdayDayKey();
-  if (lastDate !== today && lastDate !== yesterday) {
+  if (lastDate !== todayDayKey() && lastDate !== yesterdayDayKey()) {
     return { ...planned, line: 'No check-in in the last day. Train as planned.' };
   }
-  const rec = recoveryScoreForDoc(doc);
-  if (rec === null) return planned;
-  if (rec >= 70) {
-    return { tier: 'good', setsDrop: 0, dropAccessories: false, shortOnly: false, line: 'Recovery looks good, train as planned.' };
+  const lastSleep = (doc.sleep || [])[(doc.sleep || []).length - 1] as { hours?: number } | undefined;
+  const sleepHours = typeof last.sleepHours === 'number' ? last.sleepHours : (typeof lastSleep?.hours === 'number' ? lastSleep.hours : 7);
+  const energy = typeof last.energy === 'number' ? last.energy : 7;
+  const soreness = typeof last.soreness === 'number' ? last.soreness : 3;
+  const recovery = recoveryScore(sleepHours, soreness, energy, true);
+  const tier = volumeTierFromInputs(sleepHours, energy, recovery);
+  const reasons: string[] = [];
+  if (sleepHours < 5) reasons.push(`sleep was ${fmtHours(sleepHours)}, under 5 hours`);
+  else if (sleepHours < 6.5) reasons.push(`sleep was ${fmtHours(sleepHours)}, under 6.5 hours`);
+  if (energy <= 3) reasons.push(`energy is ${energy} of 10, 3 or less`);
+  else if (energy <= 5) reasons.push(`energy is ${energy} of 10, 5 or less`);
+  if (recovery < 50) reasons.push(`recovery is ${recovery} of 100, under 50`);
+  else if (recovery < 70) reasons.push(`recovery is ${recovery} of 100, under 70`);
+  if (tier === 'bad' && sleepHours >= 5 && energy > 3 && recovery >= 50) {
+    reasons.push(`sleep under 6 hours with energy ${energy} of 10 together`);
   }
-  if (rec >= 50) {
-    return { tier: 'ok', setsDrop: 1, dropAccessories: true, shortOnly: false, line: 'Recovery is a bit low today, so today is shortened by 1 set on the main lifts, with a shorter session.' };
+  const inputs = `Sleep ${fmtHours(sleepHours)}, energy ${energy} of 10, recovery ${recovery} of 100.`;
+  const shared = {
+    ...base, sleepHours, energy, soreness, recovery,
+    checkinDate: String(last.date || ''), reasons,
+  };
+  if (tier === 'good') {
+    return {
+      ...shared, tier,
+      loadLine: 'Normal load. Stop each set with 2 to 3 good reps still in you.',
+      line: `${inputs} Sleep, energy, and recovery look good today, so train as planned. Full workout, normal load, stop each set with 2 to 3 good reps still in you.`,
+    };
   }
-  return { tier: 'bad', setsDrop: 2, dropAccessories: true, shortOnly: true, line: 'Recovery is low today, so today is shortened a lot. Do fewer sets on your workout, or a Zone 2 walk instead. No PR attempt today.' };
+  if (tier === 'ok') {
+    return {
+      ...shared, tier, setsDrop: 1, dropAccessories: true,
+      loadLine: 'Lighter load than usual. Stop each set with 3 to 4 good reps still in you. No PR attempt today.',
+      line: `${inputs} Today is adjusted because ${reasons.join(', and ')}. Compound lifts stay, accessory and core moves drop 1 set each. Use a lighter load than usual and stop each set with 3 to 4 good reps still in you. No PR attempt today. An adjusted day still counts and earns full XP. You can do the full plan instead, and Derek sees the choice.`,
+    };
+  }
+  return {
+    ...shared, tier, dropAccessories: true, shortOnly: true,
+    loadLine: 'Light load only. Stop each set with 4 to 5 good reps still in you. No PR attempt today.',
+    line: `${inputs} Recovery is very low today because ${reasons.join(', and ')}. Best today is corrective work, a walk, and balance practice. If you train, compound lifts stay, accessory and core moves drop to 1 set each, load stays light with 4 to 5 good reps still in you, and no PR attempt. An adjusted day still counts and earns full XP. You can do the full plan instead, and Derek sees the choice.`,
+  };
 }
-/** Sets to do for one move after the volume tier: ok drops 1 set,
- * bad drops 2, never below 1 set. Good, none, and pain change nothing
- * here (pain blocks the workout before it starts). */
-export function volumeSetsFor(sets: number, tier: VolumeTier): number {
-  const drop = tier === 'ok' ? 1 : tier === 'bad' ? 2 : 0;
-  return Math.max(1, sets - drop);
+
+/** The client's recorded choice for today's tier, or the adjusted
+ * plan by default. A choice only counts for the check-in and tier
+ * it was made under, today. */
+export function volumeChoiceForDoc(doc: ProfileDoc, vol: VolumeAdjustment): VolumeChoice {
+  if (vol.tier !== 'ok' && vol.tier !== 'bad') return 'full-plan';
+  const today = todayDayKey();
+  const entries = (doc.volumeChoices || []).filter(
+    (e) => e.dayKey === today && e.checkinDate === vol.checkinDate && e.tier === vol.tier,
+  );
+  const last = entries[entries.length - 1];
+  return last ? last.choice : 'adjusted';
+}
+
+/** True when a heavier log today earns no PR reward or celebration:
+ * a low or very low day done as adjusted, or as strength on a picked
+ * light day, logged for today. The copy on those days says no PR
+ * attempt, so the log still saves as history but no PR entry, PR XP,
+ * companion PR bonus, or PR badge or gear comes from it. A full-plan
+ * override, a good day, and a backdated log keep normal PR counting. */
+export function prSuppressedForRecovery(tier: VolumeTier, choice: VolumeChoice, backdated: boolean): boolean {
+  return !backdated && (tier === 'ok' || tier === 'bad') && (choice === 'adjusted' || choice === 'light-day');
+}
+
+export function makeVolumeChoiceEntry(vol: VolumeAdjustment, choice: VolumeChoice): VolumeChoiceEntry {
+  return {
+    id: `vc${Date.now()}`,
+    date: new Date().toISOString(),
+    dayKey: todayDayKey(),
+    checkinDate: vol.checkinDate,
+    tier: vol.tier === 'bad' ? 'bad' : 'ok',
+    choice,
+    sleepHours: vol.sleepHours,
+    energy: vol.energy,
+    recovery: vol.recovery,
+  };
+}
+
+/** Sets for one move on the adjusted plan. Compounds and power
+ * moves never drop: they give the most bang for the buck, and a low
+ * day trims around them. Accessory and core drop 1 set when low,
+ * down to 1 set when very low. Never below 1. */
+export function volumeSetsFor(sets: number, tier: VolumeTier, kind?: string): number {
+  if (kind === 'compound' || kind === 'power') return sets;
+  if (tier === 'ok') return Math.max(1, sets - 1);
+  if (tier === 'bad') return 1;
+  return sets;
+}
+
+export interface RecoveryTrim {
+  exercises: Exercise[];
+  setsTrimmed: number;
+  plannedSets: number;
+  adjustedSets: number;
+}
+
+/** Apply the adjusted plan to a resolved session. Full-plan choice,
+ * good, none, and pain change nothing here (pain blocks the
+ * workout before it starts). */
+export function applyRecoveryToExercises(
+  exercises: Exercise[],
+  tier: VolumeTier,
+  choice: VolumeChoice = 'adjusted',
+): RecoveryTrim {
+  const plannedSets = exercises.reduce((t, ex) => t + ex.sets, 0);
+  if ((tier !== 'ok' && tier !== 'bad') || choice !== 'adjusted') {
+    return { exercises, setsTrimmed: 0, plannedSets, adjustedSets: plannedSets };
+  }
+  const out = exercises.map((ex) => ({ ...ex, sets: volumeSetsFor(ex.sets, tier, exerciseKind(ex.name)) }));
+  const adjustedSets = out.reduce((t, ex) => t + ex.sets, 0);
+  return { exercises: out, setsTrimmed: plannedSets - adjustedSets, plannedSets, adjustedSets };
 }
 
 /** Best balance hold so far, in seconds, from the baseline and tests. */

@@ -4,7 +4,7 @@ import * as api from '../lib/api';
 import * as dataLib from '../lib/data';
 import * as storeLib from '../lib/store';
 import { PHASES, WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, WEEK13, CLASS_GOOD_FOR, GOAL_TYPES, planForPick, resolveSessionExercises, applyClassFocusToSession, applyWeekStepToSession, fitExercisesToMinutes, weekStepFor, foodQuestForDate, DELOAD_LINE, JARGON_GLOSSES, CONTRAINDICATIONS } from '../lib/data';
-import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, isTodayLocal, todayDayKey, yesterdayDayKey, awardBadges, streakDaysForDoc, checkinStreakDays, awardStreakBonuses, messageXpEarnedToday, STREAK_BONUSES, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, hasFullAccess, volumeTierForDoc, recoveryPartsLine, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked, monthlyChallengeForDoc, weekLabelForDoc, isDeloadForDoc, truePrCount, correctiveBlockActive, CORRECTIVE_BLOCK_LINE, correctivePlanForDoc } from '../lib/store';
+import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, isTodayLocal, todayDayKey, yesterdayDayKey, awardBadges, streakDaysForDoc, checkinStreakDays, awardStreakBonuses, messageXpEarnedToday, STREAK_BONUSES, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, hasFullAccess, volumeTierForDoc, volumeChoiceForDoc, applyRecoveryToExercises, recoveryPartsLine, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked, monthlyChallengeForDoc, weekLabelForDoc, isDeloadForDoc, truePrCount, correctiveBlockActive, CORRECTIVE_BLOCK_LINE, correctivePlanForDoc } from '../lib/store';
 import { stretchForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
 import type { AssessmentVideo } from '../lib/store';
 import GuardianAvatar from './GuardianAvatar';
@@ -139,6 +139,9 @@ export default function Today({ ctx }: { ctx: Ctx }) {
     const { weekInStretch } = stretchForWeek(currentWeekForDoc(doc));
     exercises = applyWeekStepToSession(exercises, wPhase, weekStepFor(weekInStretch).setsDelta, cap, corr);
     exercises = fitExercisesToMinutes(exercises, wPhase, cap, corr);
+    // Minutes preview matches the adjusted dose on a low sleep,
+    // energy, or recovery day, compounds kept.
+    exercises = applyRecoveryToExercises(exercises, vol.tier, volumeChoiceForDoc(doc, vol)).exercises;
     const r = callAny(dataAny.estimatedWorkoutMinutes, { ...w, exercises }, { correctiveMinutes: corr, sessionMinutes: cap });
     if (typeof r === 'number' && r > 0) return Math.round(r);
     return Math.min(cap, Math.round(w.minutes));

@@ -5,7 +5,7 @@ import * as storeLib from '../lib/store';
 import { WORKOUTS, PPL_WORKOUTS, UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, REFERENCE_TRACKS, PHASES, PHASE_WEEKLY_SETS, PHASE_VOLUME_RANGE, filterGroupForExercise, exerciseNeeds, TRAINING_STYLES, CES_TEMPLATES, CES_TEMPLATE_VIDEOS, EQUIPMENT_NOTES, effectiveEquipment, resolveExercise, resolveSwapName, findExerciseByName, CLASS_WORKOUT_FOCUS, planForPick, fitExercisesToMinutes, applyClassFocusToSession, applyWeekStepToSession, supersetLinesFor, repsForSwap, estimatedWorkoutMinutes, workoutTierMinutes, GOAL_FINISHERS, ALL_EXERCISES, CUSTOM_WORKOUT_ID, CUSTOM_WORKOUT_TITLE, customGroupsForLog, EXERCISE_BY_ID, EXERCISE_FALLBACKS, MAIN_LIFT_IDS, repRangeLabel, trackRepRangeLabel, progressionLineFor, weekStepFor, addReps, DELOAD_LINE, JARGON_GLOSSES, MOVEMENT_WARMUP_LINE, CES_STEP_GLOSSES, workoutSplitLine, resolveWorkoutId, resolveSessionExercises, EXERCISE_MUSCLE, LEG_SUBGROUP, CONTRAINDICATIONS } from '../lib/data';
 import type { TrainingStyle, FilterGroup } from '../lib/data';
 import type { ExerciseFeedback } from '../lib/store';
-import { phaseForDoc, hasFullAccess, metCompanionIds, lastTimeFor, awardBadges, currentWeekForDoc, hasCleanApprovedRetest, hasCleanApprovedRetestWeek, assessmentApproved, assessmentPending, volumeTierForDoc, volumeSetsFor, latestWorkout, latestWorkoutDate, lastSplitIndex, latestWorkoutSplitGroups, clampWorkoutDate, workoutDateIso, workoutDateRange, todayDayKey, yesterdayDayKey, localDayKeyOf, evaluatePr, sanityCheck, isDeloadForDoc, weekLabelForDoc, correctivePlanForDoc, correctiveBlockActive, CORRECTIVE_BLOCK_LINE } from '../lib/store';
+import { phaseForDoc, hasFullAccess, metCompanionIds, lastTimeFor, awardBadges, currentWeekForDoc, hasCleanApprovedRetest, hasCleanApprovedRetestWeek, assessmentApproved, assessmentPending, volumeTierForDoc, volumeChoiceForDoc, prSuppressedForRecovery, makeVolumeChoiceEntry, applyRecoveryToExercises, latestWorkout, latestWorkoutDate, lastSplitIndex, latestWorkoutSplitGroups, clampWorkoutDate, workoutDateIso, workoutDateRange, todayDayKey, yesterdayDayKey, localDayKeyOf, evaluatePr, sanityCheck, isDeloadForDoc, weekLabelForDoc, correctivePlanForDoc, correctiveBlockActive, CORRECTIVE_BLOCK_LINE } from '../lib/store';
 import { cardioThisWeek, retestDue } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
 import BackToTop from './BackToTop';
@@ -462,6 +462,34 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   // shortened, bad is shortened a lot, pain blocks the workout. See
   // volumeTierForDoc in store.ts.
   const vol = volumeTierForDoc(doc);
+  // Sleep, energy, and recovery choice (Dec 19, 2026): adjusted by
+  // default, full plan on override, light day offered when very
+  // low. Recorded on the profile so Derek sees it in Coach.
+  const volChoice = volumeChoiceForDoc(doc, vol);
+  const recordVolumeChoice = (choice: 'adjusted' | 'full-plan' | 'light-day') => {
+    if (vol.tier !== 'ok' && vol.tier !== 'bad') return;
+    update((d) => {
+      d.volumeChoices = [...(d.volumeChoices || []), makeVolumeChoiceEntry(vol, choice)].slice(-60);
+    });
+    toast(choice === 'full-plan'
+      ? 'Full plan today. Derek sees the choice.'
+      : choice === 'light-day'
+        ? 'Light day today. Corrective work, a walk, and balance practice.'
+        : 'Adjusted workout today. Derek sees the choice.');
+  };
+  const volumeChoiceButtons = (vol.tier === 'ok' || vol.tier === 'bad') && !painFlagOf(doc, vol.tier).active ? (
+    <div>
+      <p className="small"><strong>{vol.line}</strong></p>
+      <p className="small muted">Today: {volChoice === 'full-plan' ? 'full plan, your override.' : volChoice === 'light-day' ? 'light day, corrective work, a walk, and balance practice. Strength is still there below if you change your mind.' : 'adjusted workout, compounds kept, accessory and core trimmed.'} Weekly sets may land under target after an adjusted day. That is honest, not a missed target to make up. Do not add the trimmed sets back later in the week.</p>
+      <div className="row">
+        <button className={volChoice === 'adjusted' ? 'primary' : ''} onClick={() => recordVolumeChoice('adjusted')}>Use adjusted workout</button>
+        <button className={volChoice === 'full-plan' ? 'primary' : ''} onClick={() => recordVolumeChoice('full-plan')}>Do full plan instead</button>
+        {vol.tier === 'bad' && (
+          <button className={volChoice === 'light-day' ? 'primary' : ''} onClick={() => recordVolumeChoice('light-day')}>Corrective, walk, balance instead</button>
+        )}
+      </div>
+    </div>
+  ) : null;
   const painFlag = painFlagOf(doc, vol.tier);
   const contraLines = contraActionLines(doc);
   // Record a pain report on the doc (audit item 10). Written with
@@ -580,7 +608,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   // the pick, then accessory and core sets trimmed if a swap made
   // the session run long. Every estimate, list, and player read
   // this dose, so the minutes shown are the minutes done.
-  const doseFor = (w: Workout, cap: number = pickMinutes) => {
+  const doseFor = (w: Workout, cap: number = pickMinutes, opts?: { recovery?: boolean }) => {
     const items = resolveSessionForDoc(w.exercises, doc);
     const corr = (() => { try { return correctivePlanForDoc(doc, cap).inWorkoutMinutes || 0; } catch { return 0; } })();
     let exercises = items.filter((i) => !i.resolved.unavailable).map((i) => i.resolved.exercise);
@@ -588,8 +616,16 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const { weekInStretch } = stretchForWeek(currentWeekForDoc(doc));
     exercises = applyWeekStepToSession(exercises, w.phase, weekStepFor(weekInStretch).setsDelta, cap, corr);
     exercises = fitExercisesToMinutes(exercises, w.phase, cap, corr);
+    const estFull = estimatedWorkoutMinutes({ ...w, exercises }, { correctiveMinutes: corr, sessionMinutes: cap });
+    // Recovery trim last, so minutes recompute on the dose actually
+    // done. Weekly projection passes recovery: false, because one
+    // low day does not trim every day of the week.
+    const trim = opts?.recovery === false
+      ? { exercises, setsTrimmed: 0, plannedSets: exercises.reduce((t, e) => t + e.sets, 0), adjustedSets: exercises.reduce((t, e) => t + e.sets, 0) }
+      : applyRecoveryToExercises(exercises, vol.tier, volChoice);
+    exercises = trim.exercises;
     const est = estimatedWorkoutMinutes({ ...w, exercises }, { correctiveMinutes: corr, sessionMinutes: cap });
-    return { items, exercises, est, corr };
+    return { items, exercises, est, estFull, corr, setsTrimmed: trim.setsTrimmed };
   };
   const estFor = (w: Workout) => doseFor(w).est;
   const splitLineFor = (w: Workout) => {
@@ -806,12 +842,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     if (!full) return 'Week 2 and later workouts need the trial or beta access. Start the trial or enter your beta code on Today.';
     return null;
   }
-  // Time cap for the Best workout, shared by the picker and the card
-  // below: bad recovery caps at 15 minutes, ok recovery at 30, a
-  // deload week at 30, however good recovery looks.
-  const bestCap = deloadWeek
-    ? Math.min(vol.tier === 'bad' ? 15 : vol.tier === 'ok' ? Math.min(timeMin, 30) : timeMin, 30)
-    : vol.tier === 'bad' ? 15 : vol.tier === 'ok' ? Math.min(timeMin, 30) : timeMin;
+  // Time cap for the Best workout: the client's time pick, capped
+  // at 30 in a deload week. Low sleep, energy, or recovery no longer
+  // swaps in a shorter session: the planned session stays, accessory
+  // and core sets trim, and minutes recompute (Dec 19, 2026).
+  const bestCap = deloadWeek ? Math.min(timeMin, 30) : timeMin;
   const best: Workout | null = useMemo(() => {
     if (!assessmentApproved(doc) || correctiveBlock) return null;
     // Pain: no workout is prescribed.
@@ -1177,6 +1212,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     // log on a move is a baseline, never a PR, so workout 1 cannot dump
     // PR badges and gear, and a deload-then-return to an old weight is
     // not a new PR. Each true PR is +10 XP and shows on Progress.
+    // On an adjusted low day, or strength done on a picked light day,
+    // the copy said no PR attempt, so a heavier log saves as history
+    // only: no PR entry, no PR XP, no Ansel bonus, and awardBadges
+    // sees no new PR for badges or gear. A full-plan override, a good
+    // day, and a backdated log count PRs as before.
+    const suppressPr = prSuppressedForRecovery(vol.tier, volChoice, backdated);
     const prEntries: { exercise: string; weight: number; reps: number; date: string }[] = [];
     const prNames: string[] = [];
     const baselineNames: string[] = [];
@@ -1184,7 +1225,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       const entry = log[ex.id];
       if (!entry || !entry.w) continue;
       const verdict = evaluatePr(doc, { exerciseId: ex.id, exerciseName: ex.name, weight: entry.w, reps: entry.r });
-      if (verdict.isPr) {
+      if (verdict.isPr && !suppressPr) {
         prNames.push(ex.name);
         prEntries.push({ exercise: ex.name, weight: Number(entry.w), reps: Number(entry.r) || 0, date: chosenIso });
       } else if (verdict.isBaseline) {
@@ -1198,6 +1239,21 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     // itself earns XP, so a second workout the same day or a backdated
     // workout earns nothing from the finisher either (Dec 7, 2026).
     const finisherXp = finisherDone && earnsXp ? 5 : 0;
+    // Sleep, energy, and recovery record on the workout itself, so
+    // Coach sees the adjustment even when the client never tapped a
+    // choice button and just did the adjusted workout. XP is the
+    // same adjusted or full: no penalty for a low day.
+    const finishDose = doseFor(active, activeShortened ? bestCap : pickMinutes);
+    const recoveryAdjustment = (vol.tier === 'ok' || vol.tier === 'bad') && !backdated ? {
+      tier: vol.tier,
+      choice: volChoice,
+      sleepHours: vol.sleepHours,
+      energy: vol.energy,
+      recovery: vol.recovery,
+      setsTrimmed: finishDose.setsTrimmed,
+      minutesFull: finishDose.estFull,
+      minutesAdjusted: finishDose.est,
+    } : undefined;
     update((d) => {
       d.workouts.push({
         id: `w${Date.now()}`,
@@ -1207,6 +1263,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         minutes,
         duration_minutes: minutes,
         log,
+        ...(recoveryAdjustment ? { recoveryAdjustment } : {}),
       });
       d.sessions = null;
       // lastWorkoutDate is the LATEST workout date, not blindly today:
@@ -1239,8 +1296,19 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       ? ' Workouts logged for a past day earn no XP or mana.'
       : ' Your first workout today already earned the XP, so a second one earns none.';
     const manaAwarded = earnsXp ? Math.min(2, Math.max(0, 10 - doc.mana)) : 0;
-    const baselineText = baselineNames.length ? ` First log on ${baselineNames.join(', ')}: that is your starting point, not a record yet. Beat it next time for a personal record.` : '';
-    const savedText = `Workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} ${minuteWord}, +${xpEarned} XP.${earnsXp ? `${xpParts.length ? ` Includes ${xpParts.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''}${manaAwarded ? ` Mana +${manaAwarded}.` : ''}` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}${baselineText}`;
+    const baselineText = baselineNames.length
+      ? suppressPr
+        ? ` First log on ${baselineNames.join(', ')}: that is your starting point, recorded today.`
+        : ` First log on ${baselineNames.join(', ')}: that is your starting point, not a record yet. Beat it next time for a personal record.`
+      : '';
+    const adjustedText = recoveryAdjustment && recoveryAdjustment.choice === 'adjusted'
+      ? ` Adjusted for sleep, energy, and recovery${earnsXp ? ', full XP, no penalty' : ''}. No PR counted today. Weekly sets may land under target, and that is fine.`
+      : recoveryAdjustment && recoveryAdjustment.choice === 'light-day'
+        ? ` Light day picked, strength done anyway${earnsXp ? ', full XP, no penalty' : ''}. No PR counted today. Derek sees the choice.`
+        : recoveryAdjustment && recoveryAdjustment.choice === 'full-plan'
+          ? ' Full plan done on a low sleep, energy, or recovery day. Derek sees the choice.'
+          : '';
+    const savedText = `Workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} ${minuteWord}, +${xpEarned} XP.${adjustedText}${earnsXp ? `${xpParts.length ? ` Includes ${xpParts.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''}${manaAwarded ? ` Mana +${manaAwarded}.` : ''}` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}${baselineText}`;
     setNotice(savedText);
     toast(`Workout saved. ${minutes} ${minuteWord}, +${xpEarned} XP.`);
   }
@@ -1402,6 +1470,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     if (met.has('ash') && workoutsThisWeek >= 1) { bonus += 5; bonusNames.push('Ash'); }
     // Personal records, judged against the all-time best by
     // evaluatePr, same as a planned workout. First log is a baseline.
+    // A custom workout can be logged on an adjusted low day or a
+    // picked light day (only pain and the other gates block it), so
+    // the same no PR attempt rule applies here: history saves, no PR
+    // entry, PR XP, Ansel bonus, or PR badge or gear.
+    const suppressPr = prSuppressedForRecovery(vol.tier, volChoice, backdated);
     const prEntries: { exercise: string; weight: number; reps: number; date: string }[] = [];
     const prNames: string[] = [];
     const baselineNames: string[] = [];
@@ -1409,7 +1482,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       if (!r.w) continue;
       const name = customOptions.find((o) => o.id === r.exerciseId)?.name || r.exerciseId;
       const verdict = evaluatePr(doc, { exerciseId: r.exerciseId, exerciseName: name, weight: r.w, reps: r.r });
-      if (verdict.isPr) {
+      if (verdict.isPr && !suppressPr) {
         prNames.push(name);
         prEntries.push({ exercise: name, weight: Number(r.w), reps: Number(r.r) || 0, date: chosenIso });
       } else if (verdict.isBaseline) {
@@ -1450,8 +1523,17 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       ? ' Workouts logged for a past day earn no XP or mana.'
       : ' Your first workout today already earned the XP, so a second one earns none.';
     const manaAwarded = earnsXp ? Math.min(2, Math.max(0, 10 - doc.mana)) : 0;
-    const baselineText = baselineNames.length ? ` First log on ${baselineNames.join(', ')}: that is your starting point, not a record yet. Beat it next time for a personal record.` : '';
-    const savedText = `My workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} ${minuteWord}, +${xpEarned} XP.${earnsXp ? `${bonusNames.length ? ` Includes +5 XP from ${bonusNames.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''}${manaAwarded ? ` Mana +${manaAwarded}.` : ''}` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}${baselineText}`;
+    const baselineText = baselineNames.length
+      ? suppressPr
+        ? ` First log on ${baselineNames.join(', ')}: that is your starting point, recorded today.`
+        : ` First log on ${baselineNames.join(', ')}: that is your starting point, not a record yet. Beat it next time for a personal record.`
+      : '';
+    const adjustedText = suppressPr
+      ? volChoice === 'light-day'
+        ? ` Light day picked, strength done anyway${earnsXp ? ', full XP, no penalty' : ''}. No PR counted today. Derek sees the choice.`
+        : ` Adjusted for sleep, energy, and recovery${earnsXp ? ', full XP, no penalty' : ''}. No PR counted today.`
+      : '';
+    const savedText = `My workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} ${minuteWord}, +${xpEarned} XP.${adjustedText}${earnsXp ? `${bonusNames.length ? ` Includes +5 XP from ${bonusNames.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''}${manaAwarded ? ` Mana +${manaAwarded}.` : ''}` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}${baselineText}`;
     setNotice(savedText);
     toast(`My workout saved. ${minutes} ${minuteWord}, +${xpEarned} XP.`);
   }
@@ -1494,14 +1576,25 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     // Week 3 set step is already in the dose (set-neutral, fits the
     // pick). Week 2 adds a rep on main lifts here.
     const steppedReps = isMainLift ? addReps(focused.exercise.reps, playerStep.repsDelta) : focused.exercise.reps;
-    const volSets = volumeSetsFor(focused.exercise.sets, vol.tier);
-    const ex = { ...focused.exercise, sets: playerDeload ? Math.max(1, volSets - 1) : volSets, reps: steppedReps };
+    // Recovery trim is already in the dose (doseFor), compounds kept.
+    // A deload week drops one more set on every move.
+    const ex = { ...focused.exercise, sets: playerDeload ? Math.max(1, focused.exercise.sets - 1) : focused.exercise.sets, reps: steppedReps };
     // Logging stays under the original exercise, even when the client
     // is doing the easier version or a just-for-today swap, so Last
     // time and PRs always read against the planned move.
     const logKey = rawEx0.id;
     const last = lastTimeFor(doc, logKey);
-    const progLine = progressionLineFor(rawEx0, active.phase, last);
+    const rawProgLine = progressionLineFor(rawEx0, active.phase, last);
+    // The progression line normally pushes added weight or one more
+    // rep. On an adjusted low day, or strength on a picked light day,
+    // that fights the lighter load and no PR attempt copy, so it
+    // holds the load today instead. A full-plan override and a good
+    // day keep the normal line. Last time still shows above it.
+    const progLine = rawProgLine && prSuppressedForRecovery(vol.tier, volChoice, false)
+      ? last
+        ? 'Hold the load today: lighter than usual, with good reps still in you. No added weight and no extra rep to chase today.'
+        : 'First time on this move. Start light today and stop each set with good reps still in you. No PR attempt today.'
+      : rawProgLine;
     // Reference tracks show their stored reps when those sit outside
     // the client's phase range (see trackRepRangeLabel). Planned
     // workouts always use the phase range.
@@ -1563,9 +1656,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             <p className="notice" style={{ marginTop: 10 }}>{DELOAD_LINE}</p>
           )}
           {(vol.tier === 'ok' || vol.tier === 'bad') && (
-            <p className="notice" style={{ marginTop: 10 }}>
-              Shortened because recovery is low today: {vol.setsDrop} fewer {vol.setsDrop === 1 ? 'set' : 'sets'} on each move. {vol.line}
-            </p>
+            <div className="notice" style={{ marginTop: 10 }}>
+              {volumeChoiceButtons}
+              <p className="small" style={{ margin: '6px 0 0' }}>{volChoice === 'full-plan' ? 'Full plan by your choice. Normal load, stop each set with 2 to 3 good reps still in you. Derek sees the choice.' : vol.loadLine} About {playerDose.est} minutes{playerDose.setsTrimmed > 0 ? `, trimmed from about ${playerDose.estFull} minutes, ${playerDose.setsTrimmed} accessory and core ${playerDose.setsTrimmed === 1 ? 'set' : 'sets'} dropped, compounds kept` : ''}.</p>
+            </div>
           )}
           {activeShortened && (
             <p className="notice" style={{ marginTop: 10 }}>
@@ -2300,9 +2394,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         </p>
         {!doc.assessmentDone && <p>Do the assessment first. It sets your starting phase, and then your best workout shows here.</p>}
         {assessmentPending(doc) && <p>Assessment waiting for Derek to review. Your workouts unlock once he approves it.</p>}
-        {doc.assessmentDone && vol.tier !== 'none' && <p className="small"><strong>{vol.line}</strong></p>}
+        {doc.assessmentDone && (vol.tier === 'ok' || vol.tier === 'bad') && volumeChoiceButtons}
+        {doc.assessmentDone && vol.tier === 'good' && <p className="small"><strong>{vol.line}</strong></p>}
         {doc.assessmentDone && deloadWeek && <p className="small"><strong>{DELOAD_LINE}</strong> Best workout is capped at 30 minutes this week.</p>}
-        {doc.assessmentDone && vol.tier === 'bad' && <p className="small">Or take it easy today: a Zone 2 walk instead of strength. Log it in Health, under Cardio.</p>}
+        {doc.assessmentDone && vol.tier === 'bad' && <p className="small">Light day: corrective work below, a Zone 2 walk logged in Health under Cardio, and your 2-minute balance hold on Today. Strength stays available above with the warning, unless a pain flag is in force.</p>}
         {doc.assessmentDone && isRestDay && (
           <div>
             <p><strong>Today is an active rest day.</strong> {style === 'ppl' || style === 'upper-lower' ? 'You trained those same muscles yesterday, so they rest today. A different muscle group is next.' : 'You trained yesterday. Take 1 to 2 rest days between strength days.'}</p>
@@ -2542,7 +2637,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               || (day.workoutId === 'core-balance-mobility' ? CORE_BALANCE_WORKOUT : undefined)
               || (day.workoutId === 'core-balance-mobility-light' ? CORE_BALANCE_LIGHT_WORKOUT : undefined);
             if (!w) continue;
-            for (const done of doseFor(w).exercises) {
+            for (const done of doseFor(w, pickMinutes, { recovery: false }).exercises) {
               const muscle = EXERCISE_MUSCLE[done.name];
               if (muscle === 'chest') vol.chest += done.sets;
               else if (muscle === 'back') vol.back += done.sets;
@@ -2582,6 +2677,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             </>
           );
         })()}
+        {(vol.tier === 'ok' || vol.tier === 'bad') && volChoice === 'adjusted' && <p className="small muted">Today is adjusted for sleep, energy, and recovery, so this week may land under target. That is the honest count. Do not add the trimmed sets back later in the week.</p>}
         <p className="small muted">Legs count as one muscle group against the Phase {phase} target. Squat, hinge, and single-leg patterns rotate across the week, so no pattern goes missing.</p>
       </div>
       </details>

@@ -7,19 +7,22 @@
 // (recoveryScore in store.ts: sleep 40, aches 25, energy 25, rest 10).
 //
 // Volume: sets per muscle per week, counted from the workouts the
-// client actually finished, after the recovery shortening that day.
-// The workout log does not record the sets dropped separately, so the
-// drop is worked out from the check-in logged that day (or the day
-// before), with the same tiers as volumeTierForDoc in store.ts:
-// good (70 and up) trains as planned, ok (50 to 69) drops 1 set per
-// move, bad (below 50) drops 2 sets per move. A check-in note that
+// client actually finished, after the sleep, energy, and recovery
+// adjustment that day (Dec 19, 2026). New workouts record the
+// adjustment and the client's choice on the entry itself; older
+// ones are worked out from the check-in logged that day (or the day
+// before), with the same thresholds as volumeTierForDoc in store.ts:
+// sleep under 5 hours, energy 3 or less, or recovery under 50 is
+// very low; sleep under 6.5, energy 5 or less, or recovery under 70
+// is low. Compounds never drop; accessory and core drop 1 set when
+// low and go to 1 set when very low. A check-in note that
 // mentions sharp, new, or worsening pain is a pain flag, not a tier:
 // no workout is prescribed around pain. If a client logged no
 // check-in near a workout, that workout counts as planned, and the
 // section says so instead of guessing.
-import { CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, CUSTOM_WORKOUT_ID, EXERCISE_BY_ID, EXERCISE_MUSCLE, PHASE_VOLUME_RANGE, TRAINING_STYLES, VOLUME_MUSCLES, WORKOUTS, type MuscleGroup } from './data';
+import { CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, CUSTOM_WORKOUT_ID, EXERCISE_BY_ID, EXERCISE_MUSCLE, PHASE_VOLUME_RANGE, TRAINING_STYLES, VOLUME_MUSCLES, WORKOUTS, exerciseKind, type MuscleGroup } from './data';
 import type { Workout } from './types';
-import { assessmentStatus, bestBalanceSec, cardioCreditedSum, checkinStreakDays, currentWeekForDoc, missedCheckinDays, phaseForDoc, recoveryScore, retestStatus, volumeSetsFor, type ProfileDoc, type RetestStatus, type VolumeTier } from './store';
+import { assessmentStatus, bestBalanceSec, cardioCreditedSum, checkinStreakDays, currentWeekForDoc, missedCheckinDays, phaseForDoc, recoveryScore, retestStatus, volumeSetsFor, volumeTierFromInputs, painNoteMatches, type ProfileDoc, type RetestStatus, type VolumeTier } from './store';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -134,6 +137,8 @@ export interface VolumeTierForDay {
   tier: VolumeTier;
   setsDrop: number;
   recovery: number | null;
+  sleepHours: number | null;
+  energy: number | null;
   pain: boolean;
 }
 
@@ -145,17 +150,18 @@ export function tierForDay(doc: ProfileDoc, day: string): VolumeTierForDay {
     .map((c) => checkinRow(c as { date?: unknown; energy?: unknown; sleepHours?: unknown; soreness?: unknown; note?: unknown }))
     .filter((r) => r.day <= day)
     .sort((a, b) => b.day.localeCompare(a.day));
-  const planned: VolumeTierForDay = { tier: 'none', setsDrop: 0, recovery: null, pain: false };
+  const planned: VolumeTierForDay = { tier: 'none', setsDrop: 0, recovery: null, sleepHours: null, energy: null, pain: false };
   const latest = rows[0];
   if (!latest) return planned;
   const gapDays = Math.round((dayMs(day) - dayMs(latest.day)) / DAY);
   if (gapDays < 0 || gapDays > 1) return planned;
-  if (PAIN_NOTE.test(latest.note)) return { tier: 'pain', setsDrop: 0, recovery: latest.recovery, pain: true };
+  if (painNoteMatches(latest.note)) return { tier: 'pain', setsDrop: 0, recovery: latest.recovery, sleepHours: latest.sleepHours, energy: latest.energy, pain: true };
   const rec = latest.recovery;
   if (rec === null) return planned;
-  if (rec >= 70) return { tier: 'good', setsDrop: 0, recovery: rec, pain: false };
-  if (rec >= 50) return { tier: 'ok', setsDrop: 1, recovery: rec, pain: false };
-  return { tier: 'bad', setsDrop: 2, recovery: rec, pain: false };
+  const sleepHours = latest.sleepHours ?? 7;
+  const energy = latest.energy ?? 7;
+  const tier = volumeTierFromInputs(sleepHours, energy, rec);
+  return { tier, setsDrop: tier === 'ok' ? 1 : 0, recovery: rec, sleepHours, energy, pain: false };
 }
 
 function workoutById(id: string): Workout | undefined {
@@ -173,10 +179,18 @@ function workoutById(id: string): Workout | undefined {
  * counted here). */
 export function setsForWorkout(
   doc: ProfileDoc,
-  entry: { workoutId?: unknown; date?: unknown; log?: unknown; custom?: unknown },
+  entry: { workoutId?: unknown; date?: unknown; log?: unknown; custom?: unknown; recoveryAdjustment?: unknown },
 ): Record<MuscleGroup, number> | null {
   const day = dayKey(String(entry.date || ''));
   const tier = tierForDay(doc, day);
+  // Recorded choice wins: a full-plan override counts full sets, an
+  // adjusted day counts the trim. No record falls back to the tier.
+  const adj = entry.recoveryAdjustment && typeof entry.recoveryAdjustment === 'object'
+    ? entry.recoveryAdjustment as { tier?: unknown; choice?: unknown }
+    : null;
+  const effectiveTier: VolumeTier = adj
+    ? (adj.choice === 'adjusted' && (adj.tier === 'ok' || adj.tier === 'bad') ? adj.tier : 'good')
+    : tier.tier;
   const out: Record<MuscleGroup, number> = { chest: 0, back: 0, shoulders: 0, legs: 0, core: 0 };
   const isCustom = String(entry.workoutId || '') === CUSTOM_WORKOUT_ID || (entry as { custom?: unknown }).custom === true;
   if (isCustom) {
@@ -188,7 +202,7 @@ export function setsForWorkout(
       if (!m) continue;
       const sets = Number(logged?.s) || 0;
       if (sets <= 0) continue;
-      out[m] += volumeSetsFor(sets, tier.tier);
+      out[m] += volumeSetsFor(sets, effectiveTier, exerciseKind(ex.name));
     }
     return out;
   }
@@ -197,7 +211,7 @@ export function setsForWorkout(
   for (const ex of w.exercises) {
     const m = EXERCISE_MUSCLE[ex.name];
     if (!m) continue;
-    out[m] += volumeSetsFor(ex.sets, tier.tier);
+    out[m] += volumeSetsFor(ex.sets, effectiveTier, exerciseKind(ex.name));
   }
   return out;
 }
@@ -318,17 +332,36 @@ export function volumeAdjustments(doc: ProfileDoc, days = 30): VolumeAdjustmentR
     const day = dayKey(String(entry.date || ''));
     const tier = tierForDay(doc, day);
     if (tier.tier === 'ok' || tier.tier === 'bad') {
+      const adj = (entry as { recoveryAdjustment?: { choice?: unknown; setsTrimmed?: unknown } }).recoveryAdjustment;
+      const inputs = `Sleep ${tier.sleepHours ?? '?'} hours, energy ${tier.energy ?? '?'} of 10, recovery ${tier.recovery}/100`;
       out.push({
         date: String(entry.date || ''),
         title: String(entry.title || entry.workoutId || 'Workout'),
         tier: tier.tier,
         setsDrop: tier.setsDrop,
         recovery: tier.recovery,
-        line: tier.tier === 'ok'
-          ? `Recovery was ${tier.recovery}/100, so 1 set was dropped from each move.`
-          : `Recovery was ${tier.recovery}/100, so 2 sets were dropped from each move and the short session was offered instead.`,
+        line: adj?.choice === 'full-plan'
+          ? `${inputs}. Client overrode to the full plan.`
+          : tier.tier === 'ok'
+            ? `${inputs}. Adjusted: compounds kept, accessory and core dropped 1 set each${typeof adj?.setsTrimmed === 'number' ? `, ${adj.setsTrimmed} sets trimmed` : ''}. Full XP.`
+            : `${inputs}. Very low: light day offered, accessory and core to 1 set if they trained${typeof adj?.setsTrimmed === 'number' ? `, ${adj.setsTrimmed} sets trimmed` : ''}. Full XP.`,
       });
     }
+  }
+  // Recorded choices with no workout that day, like a light day
+  // pick: Derek still sees the sleep, energy, and recovery call.
+  for (const c of doc.volumeChoices || []) {
+    const t = new Date(String(c.date || '')).getTime();
+    if (Number.isNaN(t) || t < from) continue;
+    if (out.some((o) => o.date.slice(0, 10) === String(c.date).slice(0, 10) && (o.tier === 'ok' || o.tier === 'bad'))) continue;
+    out.push({
+      date: String(c.date || ''),
+      title: 'Volume choice',
+      tier: c.tier,
+      setsDrop: c.tier === 'ok' ? 1 : 0,
+      recovery: c.recovery,
+      line: `Sleep ${c.sleepHours ?? '?'} hours, energy ${c.energy ?? '?'} of 10, recovery ${c.recovery ?? '?'}/100. Client chose ${c.choice === 'light-day' ? 'corrective, walk, and balance instead' : c.choice === 'full-plan' ? 'the full plan' : 'the adjusted workout'}.`,
+    });
   }
   // Pain flags, even when no workout was logged that day: Derek
   // needs to see them when he goes over the check-ins.
