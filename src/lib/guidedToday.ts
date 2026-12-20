@@ -1,0 +1,262 @@
+// Guided Today (Derek, Dec 19, 2026): one obvious list, in the right
+// order, so a client never has to guess what to do today. Pure logic:
+// the component renders what this returns, and the verification script
+// checks the order and the states without a browser.
+//
+// Order: 1 check-in (sleep and energy set the day), 2 corrective,
+// 3 the main work (workout, or walk / balance on rest, light, severe,
+// and pending days), 4 protein and food when nutrition is on,
+// 5 steps, water, or a quest, 6 wind down for sleep.
+// Done states come from the logs themselves. A skip is recorded as a
+// quest entry (kind 'guided-skip', text = step id) so Derek can see it
+// and it never re-nags that day. Pain blocks the movement steps.
+import type { ProfileDoc } from './store';
+import { isTodayLocal, loggedToday } from './store';
+
+export type GuidedStepId = 'checkin' | 'corrective' | 'main' | 'nutrition' | 'daily' | 'winddown';
+export type GuidedStatus = 'done' | 'skipped' | 'blocked' | 'todo';
+
+export interface GuidedAction {
+  label: string;
+  tab: 'today' | 'train' | 'health';
+  section?: string;
+  anchor?: string;
+}
+
+export interface GuidedStep {
+  id: GuidedStepId;
+  title: string;
+  why: string;
+  minutes: string;
+  status: GuidedStatus;
+  note?: string;
+  action: GuidedAction;
+}
+
+export interface GuidedContext {
+  assessmentDone: boolean;
+  assessmentPending: boolean;
+  severeBlock: boolean;
+  painActive: boolean;
+  painLine?: string;
+  restDay: boolean;
+  recoveryTier: 'good' | 'ok' | 'bad' | 'none' | 'pain';
+  workoutTitle?: string;
+  workoutMinutes?: number;
+  correctiveInWorkoutMinutes: number;
+  correctiveSeparateMinutes: number;
+  correctiveFullMinutes: number;
+}
+
+function questToday(doc: ProfileDoc, kind: string): boolean {
+  return loggedToday(doc.quests, kind);
+}
+
+function skippedToday(doc: ProfileDoc, id: GuidedStepId): boolean {
+  return (doc.quests || []).some(
+    (q) => (q as { kind?: string }).kind === 'guided-skip'
+      && (q as { text?: string }).text === id
+      && isTodayLocal(q.date),
+  );
+}
+
+export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedStep[] {
+  const steps: GuidedStep[] = [];
+  const push = (s: Omit<GuidedStep, 'status'> & { done: boolean; blocked?: boolean }) => {
+    const { done, blocked, ...rest } = s;
+    const status: GuidedStatus = done ? 'done' : blocked ? 'blocked' : skippedToday(doc, s.id) ? 'skipped' : 'todo';
+    steps.push({ ...rest, status });
+  };
+
+  const workoutDone = (doc.workouts || []).some((w) => isTodayLocal(w.date));
+  const cardioDone = (doc.cardio || []).some((c) => isTodayLocal(c.date));
+  const balanceDone = questToday(doc, 'balance-quest');
+  const correctiveDone = questToday(doc, 'corrective-day');
+  const restLogged = questToday(doc, 'rest-day');
+  const lightDay = ctx.recoveryTier === 'bad';
+
+  // 1. Check-in first: sleep and energy set how hard today should be.
+  push({
+    id: 'checkin',
+    title: 'Check in: sleep and energy',
+    why: 'Sleep and energy set how hard today should be.',
+    minutes: 'About 1 minute',
+    done: loggedToday(doc.checkins),
+    action: { label: 'Do my check-in', tab: 'today', anchor: 'today-checkin' },
+  });
+
+  // 2. Corrective before strength work, time-boxed inside the workout
+  // or on its own day when it does not fit.
+  if (!ctx.assessmentDone) {
+    push({
+      id: 'corrective',
+      title: 'Do your assessment',
+      why: 'It sets your starting phase and your corrective work.',
+      minutes: '30 to 45 minutes',
+      done: false,
+      action: { label: 'Start the assessment', tab: 'train', anchor: 'assessment-retests' },
+    });
+  } else if (ctx.assessmentPending) {
+    push({
+      id: 'corrective',
+      title: 'Practice balance by a counter',
+      why: 'A few seconds on each foot while Derek reviews your assessment.',
+      minutes: 'About 2 minutes',
+      done: balanceDone,
+      blocked: ctx.painActive,
+      note: ctx.painActive ? ctx.painLine : undefined,
+      action: { label: 'Open the balance quest', tab: 'today', anchor: 'today-balance' },
+    });
+  } else if (ctx.correctiveFullMinutes <= 0) {
+    push({
+      id: 'corrective',
+      title: 'Corrective warm-up',
+      why: 'Nothing was flagged in your assessment, so there is no corrective work today.',
+      minutes: 'No time needed',
+      done: true,
+      action: { label: 'Open Train', tab: 'train' },
+    });
+  } else if (ctx.severeBlock || ctx.restDay || lightDay || ctx.correctiveSeparateMinutes > 0 && workoutDone) {
+    const mins = ctx.severeBlock ? ctx.correctiveFullMinutes : Math.max(ctx.correctiveSeparateMinutes, ctx.severeBlock ? ctx.correctiveFullMinutes : 0);
+    push({
+      id: 'corrective',
+      title: 'Do your corrective day',
+      why: ctx.severeBlock
+        ? 'Fix the imbalance first. This is the work that opens strength training.'
+        : 'The corrective steps that do not fit inside a workout, done on their own day.',
+      minutes: `About ${Math.max(1, mins || ctx.correctiveSeparateMinutes || ctx.correctiveFullMinutes)} minutes`,
+      done: correctiveDone,
+      blocked: ctx.painActive,
+      note: ctx.painActive ? ctx.painLine : undefined,
+      action: { label: 'Open my corrective day', tab: 'train' },
+    });
+  } else {
+    push({
+      id: 'corrective',
+      title: 'Corrective warm-up, inside your workout',
+      why: 'It comes first in the workout, time-boxed so you still finish on time.',
+      minutes: `About ${Math.max(1, ctx.correctiveInWorkoutMinutes)} minutes, counted in your workout`,
+      done: workoutDone || correctiveDone,
+      blocked: ctx.painActive,
+      note: ctx.painActive ? ctx.painLine : ctx.correctiveSeparateMinutes > 0
+        ? `About ${ctx.correctiveSeparateMinutes} more minutes go on a separate corrective day.`
+        : undefined,
+      action: { label: 'Open Train', tab: 'train' },
+    });
+  }
+
+  // 3. The main work, matched to the day.
+  if (ctx.painActive) {
+    push({
+      id: 'main',
+      title: 'Rest and tell Derek',
+      why: 'Pain today means no workout, cardio, quest, or corrective work.',
+      minutes: 'Rest today',
+      done: false,
+      blocked: true,
+      note: ctx.painLine,
+      action: { label: 'Message Derek', tab: 'today', anchor: 'today-messages' },
+    });
+  } else if (!ctx.assessmentDone || ctx.assessmentPending) {
+    push({
+      id: 'main',
+      title: 'Take a walk',
+      why: ctx.assessmentPending
+        ? 'Your workouts unlock once Derek approves your assessment. A walk is good work until then.'
+        : 'An easy walk today, at a pace where you can talk in full sentences.',
+      minutes: '10 to 30 minutes',
+      done: cardioDone || (doc.steps || []).some((s) => isTodayLocal(s.date)),
+      action: { label: 'Log a walk', tab: 'health', section: 'cardio' },
+    });
+  } else if (ctx.severeBlock) {
+    push({
+      id: 'main',
+      title: 'Walk and practice balance',
+      why: 'Strength stays locked until a retest improves or Derek approves. Walking and balance stay open.',
+      minutes: '10 to 30 minutes',
+      done: cardioDone || balanceDone,
+      action: { label: 'Log a walk', tab: 'health', section: 'cardio' },
+    });
+  } else if (ctx.restDay && !workoutDone) {
+    push({
+      id: 'main',
+      title: 'Active rest: walk or balance',
+      why: 'Your muscles build on rest days. Gentle movement, no strength workout.',
+      minutes: '10 to 30 minutes',
+      done: cardioDone || balanceDone || restLogged,
+      action: { label: 'Log a walk', tab: 'health', section: 'cardio' },
+    });
+  } else if (lightDay && !workoutDone) {
+    push({
+      id: 'main',
+      title: 'Light day: walk and balance',
+      why: 'Sleep, energy, or recovery is very low. Light work today, strength stays available in Train with the warning.',
+      minutes: '10 to 30 minutes',
+      done: cardioDone || balanceDone || correctiveDone,
+      action: { label: 'Log a walk', tab: 'health', section: 'cardio' },
+    });
+  } else {
+    push({
+      id: 'main',
+      title: ctx.workoutTitle ? `Workout: ${ctx.workoutTitle}` : 'Do your workout',
+      why: ctx.recoveryTier === 'ok'
+        ? 'Adjusted for sleep and energy: compounds stay, accessory sets drop. It still counts in full.'
+        : 'Compound lifts first after the warm-up, accessories after, core last.',
+      minutes: ctx.workoutMinutes ? `About ${ctx.workoutMinutes} minutes, warm-up and cool-down counted` : 'Inside your session pick',
+      done: workoutDone,
+      action: { label: workoutDone ? 'Open Train' : 'Start my workout', tab: 'train' },
+    });
+  }
+
+  // 4. Protein and food, only when nutrition is on.
+  if (doc.nutritionEnabled) {
+    const proteinCount = (doc.proteinMeals || []).filter((p) => isTodayLocal(p.date)).length;
+    push({
+      id: 'nutrition',
+      title: 'Protein at your meals',
+      why: 'Protein at each meal protects muscle while you lose weight.',
+      minutes: 'At each meal',
+      done: proteinCount >= 3 || questToday(doc, 'food-quest'),
+      note: proteinCount > 0 ? `Protein logged at ${proteinCount} meal${proteinCount === 1 ? '' : 's'} so far today.` : undefined,
+      action: { label: 'Open protein and food', tab: 'health', section: 'food' },
+    });
+  }
+
+  // 5. Small daily things.
+  const dailyDone = (doc.steps || []).some((s) => isTodayLocal(s.date))
+    || questToday(doc, 'water') || balanceDone || questToday(doc, 'stretch-quest') || questToday(doc, 'food-quest');
+  push({
+    id: 'daily',
+    title: 'Steps, water, or today\u2019s quest',
+    why: 'Small daily things add up and earn boss attacks.',
+    minutes: '2 to 5 minutes',
+    done: dailyDone,
+    blocked: ctx.painActive,
+    note: ctx.painActive ? 'Quests stay blocked while the pain flag is in force. Water and rest are fine.' : undefined,
+    action: { label: 'Open today\u2019s quest', tab: 'today', anchor: 'today-balance' },
+  });
+
+  // 6. Wind down. Sleep logged this evening counts; a morning sleep
+  // log is last night, not tonight's wind-down.
+  const winddownDone = (doc.sleep || []).some((s) => {
+    if (!isTodayLocal(s.date)) return false;
+    const d = new Date(String(s.date));
+    return !Number.isNaN(d.getTime()) && d.getHours() >= 18;
+  });
+  push({
+    id: 'winddown',
+    title: 'Wind down for sleep',
+    why: 'Sleep tonight sets tomorrow\u2019s energy and recovery.',
+    minutes: 'Tonight',
+    done: winddownDone,
+    action: { label: 'Open sleep', tab: 'health', section: 'sleep' },
+  });
+
+  return steps;
+}
+
+export function guidedProgress(steps: GuidedStep[]): { doneCount: number; total: number; next: GuidedStep | null } {
+  const doneCount = steps.filter((s) => s.status === 'done' || s.status === 'skipped').length;
+  const next = steps.find((s) => s.status === 'todo') || null;
+  return { doneCount, total: steps.length, next };
+}

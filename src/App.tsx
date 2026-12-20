@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, Component, type ReactNode } from 'react';
 import type { ProfileDoc } from './lib/store';
-import { defaultProfile, loadLocal, saveLocal, clearLocal, loadLocalAuth, saveLocalAuth, hasFullAccess, trialEndsAt, levelForXp, titleForLevel , normalizeCheckinFrequency, normalizeProfile, refillMana, earnedArmorIds } from './lib/store';
+import { defaultProfile, loadLocal, saveLocal, clearLocal, loadLocalAuth, saveLocalAuth, hasFullAccess, trialEndsAt, levelForXp, normalizeCheckinFrequency, normalizeProfile, refillMana, earnedArmorIds } from './lib/store';
 import { tabBadges } from './lib/badges';
-import { BADGES } from './lib/data';
 import { tabNotice, type NoticeAction } from './lib/tabNotices';
 import * as api from './lib/api';
 import Auth from './components/Auth';
@@ -15,7 +14,8 @@ import Gear from './components/Gear';
 import Progress from './components/Progress';
 import ToastHost from './components/Toast';
 import TabNoticeCard from './components/TabNotice';
-import { showToast } from './lib/toast';
+import { showToast, showReward } from './lib/toast';
+import { diffRewards } from './lib/rewards';
 import Coach from './components/Coach';
 
 /* Six tabs, one row (Nov 25, 2026): 12 tabs in two rows was too much to
@@ -495,27 +495,13 @@ export default function App() {
     const next: ProfileDoc = JSON.parse(JSON.stringify(doc));
     fn(next);
     save(next);
-    // Reward moments (Dec 17, 2026): badges used to award silently and
-    // level-ups had no moment at all, so earning felt like nothing
-    // happened. Diff the doc here, in the one place every change flows
-    // through, and toast what is new. Toasts queue (Toast.tsx), so the
-    // action's own toast and these both get seen. Award logic, XP
-    // amounts, and badge criteria are untouched.
-    const beforeBadges = new Set(doc.badges || []);
-    const newBadges = (next.badges || []).filter((id) => !beforeBadges.has(id));
-    if (newBadges.length > 3) {
-      showToast(`New badges earned: ${newBadges.length}. See them in Gear.`);
-    } else {
-      for (const id of newBadges) {
-        const badge = BADGES.find((b) => b.id === id);
-        showToast(badge ? `New badge: ${badge.name}. See it in Gear.` : 'New badge earned. See it in Gear.');
-      }
-    }
-    const beforeLevel = levelForXp(doc.xp || 0);
-    const afterLevel = levelForXp(next.xp || 0);
-    if (afterLevel > beforeLevel) {
-      showToast(`Level up. You are Level ${afterLevel}, ${titleForLevel(afterLevel)}.`);
-    }
+    // Reward popup (Dec 17 + 19, 2026): diff the doc here, in the one
+    // place every change flows through, and show exactly what was
+    // earned with a picture: XP, mana, level, badge, gear, streak
+    // bonus, boss damage, companion, PR. Display only, award logic
+    // untouched, so nothing awards twice. Action toasts confirm the
+    // action and no longer repeat the amounts.
+    showReward(diffRewards(doc, docRef.current || next));
   };
 
   // Which Health section is showing (Cardio, Sleep, or Food). go() can

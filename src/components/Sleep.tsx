@@ -105,7 +105,6 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
     setSleepBusy(true);
     window.setTimeout(() => setSleepBusy(false), 700);
     const fb = sleepFeedback(sleepH);
-    const xpText = met.has('mara') ? '+10 XP' : '+5 XP';
     const manaGain = doc.mana < 10;
     update((d) => {
       d.sleep.push({ id: `s${Date.now()}`, date: new Date().toISOString(), hours: sleepH });
@@ -114,8 +113,8 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
       // Badges fire when the sleep is logged, not on the next workout.
       awardBadges(d);
     });
-    setSleepMsg(manaGain ? `Sleep logged. ${xpText}, and +1 mana for resting well.` : `Sleep logged. ${xpText}. Your mana is already full, so no mana added.`);
-    toast(`Sleep logged. ${fb.short} ${xpText}`);
+    setSleepMsg(manaGain ? 'Sleep logged.' : 'Sleep logged. Your mana is already full, so no mana added.');
+    toast(`Sleep logged. ${fb.short}`);
   }
 
   return (

@@ -144,7 +144,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
                       d.proteinMeals.push({ id: `p${Date.now()}`, date: workoutDateIso(todayDayKey()), meal: m.id, grams });
                       if (manaGain) d.mana = Math.min(10, d.mana + 1);
                     });
-                    toast(manaGain ? `Protein at ${m.label.toLowerCase()} logged. +1 mana.` : `Protein at ${m.label.toLowerCase()} logged. Your mana is already full.`);
+                    toast(manaGain ? `Protein at ${m.label.toLowerCase()} logged.` : `Protein at ${m.label.toLowerCase()} logged. Your mana is already full.`);
                   }}
                 >
                   I had protein
@@ -201,7 +201,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
                   d.quests.push({ id: `q${Date.now()}`, date: workoutDateIso(todayDayKey()), kind: 'water' });
                   if (manaGain) d.mana = Math.min(10, d.mana + 1);
                 });
-                toast(manaGain ? 'Water logged. +1 mana.' : 'Water logged. Your mana is already full.');
+                toast(manaGain ? 'Water logged.' : 'Water logged. Your mana is already full.');
               }}
             >
               I drank water today (+1 mana)

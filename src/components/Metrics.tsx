@@ -245,7 +245,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
     });
     const xpNote = wren && firstWalkToday ? ' +5 XP from Wren.' : '';
     const manaNote = manaGain ? ' +1 mana.' : firstWalkToday && walkOpen ? ' Your mana is already full.' : '';
-    toast(`Steps logged: ${steps.toLocaleString()}.${xpNote}${manaNote}`);
+    toast(`Steps logged: ${steps.toLocaleString()}.`);
     setStepsMsg(`Steps logged: ${steps.toLocaleString()}.${xpNote}${manaNote}`);
     setStepsToday('');
   }
@@ -281,7 +281,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
       // workout: the measurement-tracker badge is earned here.
       awardBadges(d);
     });
-    toast(fern && firstMeasureToday ? 'Measurement saved. +5 XP from Fern.' : 'Measurement saved.');
+    toast('Measurement saved.');
     setMeasureMsg(fern && firstMeasureToday ? 'Measurement saved. +5 XP from Fern.' : 'Measurement saved.');
     setMeasure({});
     setClothes('');

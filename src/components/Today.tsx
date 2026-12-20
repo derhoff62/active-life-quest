@@ -4,10 +4,12 @@ import * as api from '../lib/api';
 import * as dataLib from '../lib/data';
 import * as storeLib from '../lib/store';
 import { PHASES, WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, WEEK13, CLASS_GOOD_FOR, GOAL_TYPES, planForPick, resolveSessionExercises, applyClassFocusToSession, applyWeekStepToSession, fitExercisesToMinutes, weekStepFor, foodQuestForDate, DELOAD_LINE, JARGON_GLOSSES, CONTRAINDICATIONS } from '../lib/data';
-import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, isTodayLocal, todayDayKey, yesterdayDayKey, awardBadges, streakDaysForDoc, checkinStreakDays, awardStreakBonuses, messageXpEarnedToday, STREAK_BONUSES, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, hasFullAccess, volumeTierForDoc, volumeChoiceForDoc, applyRecoveryToExercises, recoveryPartsLine, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked, monthlyChallengeForDoc, weekLabelForDoc, isDeloadForDoc, truePrCount, correctiveBlockActive, CORRECTIVE_BLOCK_LINE, correctivePlanForDoc } from '../lib/store';
+import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, isTodayLocal, todayDayKey, yesterdayDayKey, awardBadges, streakDaysForDoc, awardStreakBonuses, messageXpEarnedToday, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, hasFullAccess, volumeTierForDoc, volumeChoiceForDoc, applyRecoveryToExercises, recoveryPartsLine, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked, monthlyChallengeForDoc, weekLabelForDoc, isDeloadForDoc, truePrCount, correctiveBlockActive, CORRECTIVE_BLOCK_LINE, correctivePlanForDoc, latestWorkoutSplitGroups } from '../lib/store';
 import { stretchForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
 import type { AssessmentVideo } from '../lib/store';
 import GuardianAvatar from './GuardianAvatar';
+import GuidedToday from './GuidedToday';
+import { guidedTodaySteps } from '../lib/guidedToday';
 import AttentionBadge from './AttentionBadge';
 import { retestDue, unreadCount, mainGoalType } from '../lib/badges';
 import GuardianEmote, { EMOTES } from './GuardianEmote';
@@ -254,7 +256,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       });
       d.xp += gain;
     });
-    toast(gain > 0 ? `Emote sent. +${gain} XP.` : 'Emote sent.');
+    toast('Emote sent.');
   }
 
   function sendMessage() {
@@ -272,7 +274,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       });
       d.xp += gain;
     });
-    toast(gain > 0 ? `Message sent. +${gain} XP.` : 'Message sent.');
+    toast('Message sent.');
     setMsgBody('');
     setMsgVideo(null);
   }
@@ -340,8 +342,34 @@ export default function Today({ ctx }: { ctx: Ctx }) {
     setCallWhen('');
     setCallTopic('');
     setCallMsg('Request sent. Derek will reply within one business day to set a time and send the call link.');
-    toast(gain > 0 ? `Video call request sent. +${gain} XP.` : 'Video call request sent.');
+    toast('Video call request sent.');
   }
+
+  // Guided Today (Dec 19, 2026): the day in the right order. Rest day
+  // uses the same rule as Train: same muscle group trained yesterday.
+  const guidedSteps = (() => {
+    const plannedDay = plan.split.days[(lastSplitIndex(doc, plan.split.days, plan.style) + 1) % plan.split.days.length];
+    const lastGroups = latestWorkoutSplitGroups(doc, plan.split.days, plan.style);
+    const trainedYesterday = doc.lastWorkoutDate === yesterdayStr;
+    const restDay = plan.style === 'ppl' || plan.style === 'upper-lower'
+      ? trainedYesterday && lastGroups.includes(plannedDay?.group || '')
+      : trainedYesterday;
+    const corr = correctivePlanForDoc(doc, doc.sessionMinutes || 30);
+    return guidedTodaySteps(doc, {
+      assessmentDone: doc.assessmentDone,
+      assessmentPending: assessmentPending(doc),
+      severeBlock: correctiveBlockActive(doc),
+      painActive: painFlag.active,
+      painLine: painFlag.line,
+      restDay,
+      recoveryTier: vol.tier,
+      workoutTitle: nextWorkout?.title,
+      workoutMinutes: nextWorkout ? estFor(nextWorkout) : undefined,
+      correctiveInWorkoutMinutes: corr.inWorkoutMinutes,
+      correctiveSeparateMinutes: corr.separateDayMinutes,
+      correctiveFullMinutes: corr.fullMinutes,
+    });
+  })();
 
   return (
     <div>
@@ -352,6 +380,8 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       <div className="card gold-frame">
         <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={moodToday?.face} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
       </div>
+
+      <GuidedToday ctx={ctx} steps={guidedSteps} />
 
       {/* Collapse (Derek, Nov 28, 2026): every section starts closed,
           except the hero, which stays open (Dec 5, 2026): it holds the
@@ -554,8 +584,6 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                 // extra bonus once. Worked out here, before the save, so
                 // the message below can name it.
                 const checkinNow = { id: `c${Date.now()}`, date: new Date().toISOString(), energy, sleepHours: lastSleep?.hours ?? 7, soreness, note: checkinNote };
-                const streakAfter = checkinStreakDays({ ...doc, checkins: [...(doc.checkins || []), checkinNow] });
-                const dueBonuses = STREAK_BONUSES.filter((b) => streakAfter >= b.days && !(doc.streakBonuses || []).includes(b.days));
                 update((d) => {
                   d.checkins.push(checkinNow as never);
                   d.xp += met.has('hoot') ? 15 : 10;
@@ -566,14 +594,9 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                   awardStreakBonuses(d);
                 });
                 setCheckinNote('');
-                // Mana toasts only claim mana actually awarded: the
-                // check-in point and each streak bonus stop at the cap.
-                let manaRoom = Math.max(0, 10 - doc.mana);
-                const checkinMana = Math.min(1, manaRoom);
-                manaRoom -= checkinMana;
-                const bonusText = dueBonuses.length > 0 ? ` ${dueBonuses.map((b) => { const awarded = Math.min(b.mana, manaRoom); manaRoom -= awarded; return `${b.days}-day streak bonus: +${b.xp} XP${awarded ? `, +${awarded} mana` : ''}.`; }).join(' ')}` : '';
-                setCheckinMsg(`Check-in logged. +${met.has('hoot') ? 15 : 10} XP${checkinMana ? ', and +1 mana for checking in' : ''}.${bonusText}`);
-                toast(`Check-in logged. +${met.has('hoot') ? 15 : 10} XP.${bonusText}`);
+                // Earned amounts show in the reward popup, not here.
+                setCheckinMsg('Check-in logged.');
+                toast('Check-in logged.');
               }}
             >
               {checkinBusy ? 'Saving…' : `Log check-in (+10 XP${met.has('hoot') ? ', +5 from Hoot' : ''})`}
@@ -594,7 +617,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         </div>
       </details>
 
-      <details className="card">
+      <details className="card" id="today-balance">
         <summary>
           <strong>2-minute balance quest (+15 XP)</strong>
           {balanceAttention && <AttentionBadge />}
@@ -623,7 +646,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                   d.xp += 15;
                   if (firstQuestToday) d.mana = Math.min(10, d.mana + 1);
                 });
-                toast(firstQuestToday && doc.mana < 10 ? 'Balance quest done. +15 XP, +1 mana.' : 'Balance quest done. +15 XP.');
+                toast('Balance quest done.');
               }}
             >
               {painFlag.active ? 'Balance quest blocked by pain' : questBusy ? 'Saving…' : 'I did my 2-minute balance quest'}
@@ -661,7 +684,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                   d.quests.push({ id: `q${Date.now()}`, date: new Date().toISOString(), kind: 'stretch-quest' });
                   d.mana = Math.min(10, d.mana + 1);
                 });
-                toast(doc.mana < 10 ? 'Stretch done. +1 mana.' : 'Stretch done.');
+                toast('Stretch done.');
               }}
             >
               {painFlag.active ? 'Stretch blocked by pain' : questBusy ? 'Saving…' : doc.mana < 10 ? 'I did my 5-minute stretch (+1 mana)' : 'I did my 5-minute stretch'}
@@ -671,7 +694,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       </details>
 
       {doc.nutritionEnabled && (
-        <details className="card">
+        <details className="card" id="today-food">
           <summary>
             <strong>Today's food quest</strong>
             {!foodDoneToday && !foodSkippedToday && <AttentionBadge />}
@@ -697,7 +720,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                       window.setTimeout(() => setQuestBusy(false), 700);
                       const firstQuestToday = !loggedToday(doc.quests, 'food-quest') && !loggedToday(doc.quests, 'balance-quest');
                       update((d) => { d.quests.push({ id: `q${Date.now()}`, date: new Date().toISOString(), kind: 'food-quest', text: quest } as never); d.xp += 5; if (firstQuestToday) d.mana = Math.min(10, d.mana + 1); });
-                      toast(firstQuestToday && doc.mana < 10 ? 'Food quest done. +5 XP, +1 mana.' : 'Food quest done. +5 XP.');
+                      toast('Food quest done.');
                     }}
                   >
                     {painFlag.active ? 'Quest blocked by pain' : questBusy ? 'Saving…' : 'I did it (+5 XP)'}

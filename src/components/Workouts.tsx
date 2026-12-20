@@ -780,7 +780,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     });
     const manaAwarded = doc.mana < 10 ? 1 : 0;
     setNotice(`Rest day logged. +${xp} XP.${manaAwarded ? ' Mana +1.' : ''}${names.length ? ` Includes +5 XP from ${names.join(' and ')}.` : ''}`);
-    toast(`Rest day logged. +${xp} XP.${manaAwarded ? ' Mana +1.' : ''}`);
+    toast('Rest day logged.');
   }
 
   const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
@@ -922,7 +922,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       d.mana = Math.min(10, d.mana + 1);
     });
     setNotice('Corrective day logged. +10 XP. It does not count as a strength workout, so your rest days still count.');
-    toast('Corrective day logged. +10 XP.');
+    toast('Corrective day logged.');
   }
   const startedAt = useRef(Date.now());
 
@@ -1314,7 +1314,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           : '';
     const savedText = `Workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} ${minuteWord}, +${xpEarned} XP.${adjustedText}${earnsXp ? `${xpParts.length ? ` Includes ${xpParts.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''}${manaAwarded ? ` Mana +${manaAwarded}.` : ''}` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}${baselineText}`;
     setNotice(savedText);
-    toast(`Workout saved. ${minutes} ${minuteWord}, +${xpEarned} XP.`);
+    toast(`Workout saved. ${minutes} ${minuteWord}.`);
   }
 
   // Custom workout: moves the client can do with their gear, resolved
@@ -1539,7 +1539,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       : '';
     const savedText = `My workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} ${minuteWord}, +${xpEarned} XP.${adjustedText}${earnsXp ? `${bonusNames.length ? ` Includes +5 XP from ${bonusNames.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''}${manaAwarded ? ` Mana +${manaAwarded}.` : ''}` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}${baselineText}`;
     setNotice(savedText);
-    toast(`My workout saved. ${minutes} ${minuteWord}, +${xpEarned} XP.`);
+    toast(`My workout saved. ${minutes} ${minuteWord}.`);
   }
 
   if (active) {

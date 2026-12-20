@@ -754,3 +754,29 @@ footer.appfoot .appfoot-line { margin: 14px 0 0; }
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
 }
+
+/* Guided Today (Dec 19, 2026): day in order, one next step obvious. */
+.guided-steps { list-style: none; margin: 0; padding: 0; }
+.guided-step { border-top: 1px solid #d7e3ee; padding: 10px 0; }
+.guided-done { color: var(--muted, #5b6b7a); padding: 6px 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.guided-next { background: #eef5fc; border: 2px solid var(--gold); border-radius: 12px; padding: 12px; margin: 6px 0; }
+.guided-blocked { opacity: 0.85; }
+.guided-title { font-weight: 700; font-size: 1.1rem; margin: 0; }
+.guided-num { display: inline-flex; align-items: center; justify-content: center; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--navy); color: #fff; font-size: 1rem; vertical-align: middle; }
+.guided-big { min-height: 56px; font-size: 1.1rem; padding: 12px 22px; }
+.guided-undo { min-height: 40px; }
+
+/* Reward popup (Dec 19, 2026): picture plus exactly what was earned. */
+.reward-popup { border-radius: 18px; width: min(92vw, 420px); text-align: left; padding: 16px; }
+.reward-title { margin: 0 0 10px; font-size: 1.25rem; font-weight: 800; color: var(--navy); text-align: center; }
+.reward-lines { list-style: none; margin: 0; padding: 0; }
+.reward-lines li { display: flex; align-items: center; gap: 14px; padding: 8px 0; border-top: 1px solid #d7e3ee; font-size: 1.1rem; line-height: 1.35; }
+.reward-lines li:first-child { border-top: none; }
+.reward-pic { flex-shrink: 0; width: 56px; height: 56px; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 50%; }
+.reward-pic-guardian { width: 72px; height: 72px; }
+.reward-pic-guardian .guardian-caption, .reward-pic-guardian p { display: none; }
+.reward-dismiss { display: block; width: 100%; min-height: 56px; font-size: 1.1rem; margin-top: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  .reward-popup { animation: none; }
+}
+html.reduced-motion .reward-popup { animation: none; }

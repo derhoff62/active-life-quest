@@ -49,7 +49,7 @@ const DEFAULT_DRAFT: GuardianState = {
 };
 
 // Small SVG emblem per piece, picked by name. No external images.
-function GearIcon({ piece }: { piece: ArmorPiece }) {
+export function GearIcon({ piece, size = 40 }: { piece: ArmorPiece; size?: number }) {
   const n = piece.name.toLowerCase();
   const tierColor =
     piece.tier === 'Mythical' ? '#7b2fbe'
@@ -58,7 +58,7 @@ function GearIcon({ piece }: { piece: ArmorPiece }) {
     : '#5b6b7a';
   const common = { stroke: tierColor, strokeWidth: 2, fill: 'none', strokeLinecap: 'round' as const };
   return (
-    <svg width="40" height="40" viewBox="0 0 40 40" role="img" aria-label={piece.name} style={{ flexShrink: 0 }}>
+    <svg width={size} height={size} viewBox="0 0 40 40" role="img" aria-label={piece.name} style={{ flexShrink: 0 }}>
       {n.includes('claw') ? (
         <g {...common}><path d="M12 28 L16 28 L13 8 L9 12 Z" fill={tierColor} stroke="none" /><path d="M18 28 L22 28 L20 5 L18 5 Z" fill={tierColor} stroke="none" /><path d="M24 28 L28 28 L31 12 L27 8 Z" fill={tierColor} stroke="none" /><rect x="8" y="28" width="24" height="6" rx="3" fill={tierColor} stroke="none" opacity="0.9" /></g>
       ) : n.includes('hammer') ? (

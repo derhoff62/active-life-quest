@@ -305,7 +305,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
     setDone(true);
     setRetaking(false);
     setShowRetakeWarning(false);
-    toast(firstTime ? 'Assessment saved. Derek will review your movement before your plan starts. +60 XP.' : 'Assessment saved. Derek will review your movement before your plan starts.');
+    toast('Assessment saved. Derek will review your movement before your plan starts.');
   }
 
   function startRetake() {
@@ -570,7 +570,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
               setBalTestL('');
               setBalTestR('');
               setBalTestMsg(newBest > prevBest ? `New balance best: ${newBest} seconds. +10 XP.` : `Balance test saved: ${l}s left, ${r}s right.`);
-              toast(newBest > prevBest ? `New balance best: ${newBest} seconds. +10 XP.` : 'Balance test saved.');
+              toast(newBest > prevBest ? `New balance best: ${newBest} seconds.` : 'Balance test saved.');
             }}
           >
             Save balance test

@@ -101,7 +101,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
       toast(`Cardio logged for ${chosenDay}: ${mins} ${mins === 1 ? 'minute' : 'minutes'}${effectiveZone === 'HIIT' ? ` HIIT, ${interval} hard minutes count double` : ''}. No XP for a past day.`);
     } else {
       setCardioMsg(`Cardio logged: ${mins} actual ${mins === 1 ? 'minute' : 'minutes'} (${effectiveZone}${effectiveZone === 'HIIT' ? `, ${interval} hard` : ''}) = ${credited} ${credited === 1 ? 'minute' : 'minutes'} toward this week${earn ? ` (+10 XP${metCompanionIds(doc).has('sylva') ? ', +5 from Sylva' : ''}${manaGain ? ', +1 mana' : ', mana already full'})` : ' (already earned cardio XP today)'}.`);
-      toast(`Cardio logged: ${mins} ${mins === 1 ? 'minute' : 'minutes'}${effectiveZone === 'HIIT' ? ` HIIT, ${interval} hard minutes count double` : ''}${earn ? `, +10 XP${manaGain ? ', +1 mana' : ''}` : ''}.`);
+      toast(`Cardio logged: ${mins} ${mins === 1 ? 'minute' : 'minutes'}${effectiveZone === 'HIIT' ? ` HIIT, ${interval} hard minutes count double` : ''}.`);
     }
     setCardioMin('');
     setIntervalMin('');

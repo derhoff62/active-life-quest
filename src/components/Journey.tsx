@@ -290,7 +290,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
                         ? `${boss.name} beaten. You move on to the next land.${larkBonus ? ' Lark sings (+5 XP).' : ''}${xpText} Attacks left today: ${cast.castsLeft}.`
                         : `${s.name} dealt ${cast.dealt} damage. Boss took ${cast.dealt} damage, ${cast.newHp} of ${boss.maxHp} HP left.${isChargedStrike ? ' Power Strike was charged, so it cost no mana.' : ''}${xpText} Attacks left today: ${cast.castsLeft}.`,
                     );
-                    toast(cast.beaten ? `${boss.name} beaten.${larkBonus ? ' +5 XP from Lark.' : ''}` : `${s.name} hit for ${cast.dealt}. ${cast.newHp} of ${boss.maxHp} HP left.`);
+                    toast(cast.beaten ? `${boss.name} beaten.` : `${s.name} cast.`);
                   }}
                 >
                   {s.name} ({isChargedStrike ? 'charged, free' : `${s.cost} mana`}, {damageRange(s.damage)} damage)
