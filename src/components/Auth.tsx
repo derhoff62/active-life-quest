@@ -187,7 +187,7 @@ export default function Auth({ onAuth, largeText, onTextSize, initialEmail, init
       <div className="banner banner-signin">
         <img className="signin-logo" src={LOGO_CIRCLE} alt="Active Life Personal Training by Derek logo" />
         <h1>Active Life Quest</h1>
-        <p>Assessment first, then a plan built around you. A step by step fitness game that helps beginners move better and lose weight.</p>
+        <p>Assessment first, then a plan built around you. A step-by-step fitness game that helps beginners move better and lose weight.</p>
       </div>
 
       {/* The form comes first. It used to sit below the prices, so a
@@ -380,7 +380,7 @@ export default function Auth({ onAuth, largeText, onTextSize, initialEmail, init
             </div>
           ))}
         </div>
-        <p className="small muted" style={{ marginTop: 10 }}>The 3, 6, and 12 month prices are one payment for the whole stretch, not per month. These are the planned coaching prices. The app is still being tested (a beta), so no payment is taken in the app right now and no one is charged. Derek will tell you before any paid coaching starts.</p>
+        <p className="small muted" style={{ marginTop: 10 }}>The 3-, 6-, and 12-month prices are one payment for the whole stretch, not per month. These are the planned coaching prices. The app is still being tested (a beta), so no payment is taken in the app right now and no one is charged. Derek will tell you before any paid coaching starts.</p>
       </div>
 
       <div className="card">

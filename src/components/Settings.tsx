@@ -74,7 +74,7 @@ export default function Settings(props: SettingsProps) {
   const saveReminderEmail = () => {
     const value = reminderEmail.trim();
     if (value && !emailLooksValid) {
-      setReminderMsg('That email does not look complete. Check it, like name@example.com. It was not saved.');
+      setReminderMsg('That email does not look complete. Check it. It should look like name@example.com. It was not saved.');
       return;
     }
     if (value === (doc.reminderEmail || '')) {
@@ -90,7 +90,7 @@ export default function Settings(props: SettingsProps) {
     const value = reminderPhone.trim();
     const digits = value.replace(/\D/g, '').length;
     if (value && (!/^[+()\-.\s\d]+$/.test(value) || digits < 7 || digits > 15)) {
-      setReminderMsg('That phone number does not look complete. Check it, like 360-555-0123. It was not saved.');
+      setReminderMsg('That phone number does not look complete. Check it. It should look like 360-555-0123. It was not saved.');
       return;
     }
     if (value === (doc.reminderPhone || '')) {
@@ -145,7 +145,11 @@ export default function Settings(props: SettingsProps) {
     <div>
       <div className="card">
         <h2 style={{ marginTop: 0 }}>Settings</h2>
-        <p className="small muted">Text size, reminders, privacy, and your account, all in one place. About Derek, pricing, and common questions are below the settings on this screen.</p>
+        <p className="small muted">Text size, reminders, privacy, and your account, all in one place. Your password is in Your account, right below. About Derek, pricing, beta terms, and common questions are further down this screen, below Sign out.</p>
+        <div className="row">
+          <button type="button" style={{ minHeight: 48 }} onClick={() => document.getElementById('settings-questions')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Common questions</button>
+          <button type="button" style={{ minHeight: 48 }} onClick={() => document.getElementById('settings-pricing')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>Pricing and the beta</button>
+        </div>
       </div>
 
       <div className="card">
@@ -284,7 +288,7 @@ export default function Settings(props: SettingsProps) {
           <span>Text me a reminder if I forget to log in or check in.</span>
         </label>
         {!emailLooksValid && doc.reminderEmailOk !== true && <p className="small muted">Add a complete email above to turn email reminders on.</p>}
-        {!phoneLooksValid && doc.reminderTextOk !== true && <p className="small muted">{reminderPhone.trim() ? 'That phone number does not look complete yet, like 360-555-0123. Finish it above to turn text reminders on.' : 'Add a phone number above to turn text reminders on.'}</p>}
+        {!phoneLooksValid && doc.reminderTextOk !== true && <p className="small muted">{reminderPhone.trim() ? 'That phone number does not look complete yet. It should look like 360-555-0123. Finish it above to turn text reminders on.' : 'Add a phone number above to turn text reminders on.'}</p>}
         <p className="small muted">No email or text reminders are sent yet, so nothing will arrive by email or text for now. Derek will turn them on later. The reminder times above still put a card on Today. Your email and phone here are only for reminders, never shared.</p>
       </div>
 

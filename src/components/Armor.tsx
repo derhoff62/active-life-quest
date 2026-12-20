@@ -693,7 +693,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
       {showCustomize && (
         <div className="card">
           <h3>Customize guardian</h3>
-          <p className="small muted">Change how your guardian looks, any time. Your XP, level, earned gear, workouts, and progress stay the same, including a class weapon you already earned. Changing class changes your spells and workout focus.</p>
+          <p className="small muted">Change how your guardian looks, any time. Your XP, level, earned gear, workouts, and progress stay the same, including a class weapon you already earned. Changing class changes your spells and workout focus. Below, in order: name and class, look and colors, back item, badge cosmetics, equipped spells, and default mood. Tap Save guardian at the bottom to keep changes.</p>
           <div className="guardian-sticky-preview" ref={previewRef} style={{ marginTop: 0 }}>
             {/* No wave action here: the wave smile overrode the mood
                 face, so 4 of 6 moods looked identical in preview. */}
@@ -1021,7 +1021,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           {!draft.name.trim() && <p className="error">Give your guardian a name above, then Save guardian will work.</p>}
           {confirmDiscard && (
             <div ref={confirmRef} role="alert">
-              <p><strong>Throw away your changes?</strong> They are not saved yet. Keeping editing loses nothing.</p>
+              <p><strong>Throw away your changes?</strong> They are not saved yet. Keep editing and you lose nothing.</p>
               <div className="row">
                 <button className="primary" onClick={() => setConfirmDiscard(false)}>Keep editing</button>
                 <button onClick={() => closeCustomize('Changes thrown away. Your guardian is unchanged.')}>Yes, throw them away</button>

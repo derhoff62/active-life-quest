@@ -113,7 +113,7 @@ export default function Community({ ctx }: { ctx: Ctx }) {
     });
     toast(
       turningOn
-        ? 'You joined the community board. Your guardian name is now public to everyone else on the board, with this month’s showing up counts.'
+        ? 'You joined the community board. Your guardian name is now public to everyone else on the board, with this month\'s showing-up counts.'
         : 'You left the community board. Your name is off it now.',
     );
     window.setTimeout(() => setSaving(false), 700);
@@ -142,7 +142,7 @@ export default function Community({ ctx }: { ctx: Ctx }) {
       <div className="switch-row">
         <span>
           <h3 style={{ margin: 0 }}>Community board</h3>
-          <span className="switch-helper">{optedIn ? 'You are on the board. Turn off any time and your guardian name comes straight off.' : 'Turn on to join the board.'}</span>
+          <span className="switch-helper">{optedIn ? 'You are on the board. Turn it off any time and your guardian name comes straight off.' : 'Turn on to join the board.'}</span>
         </span>
         <Switch
           checked={optedIn}
@@ -153,7 +153,7 @@ export default function Community({ ctx }: { ctx: Ctx }) {
       </div>
       {!optedIn && confirmJoin && (
         <div role="group" aria-label="Confirm joining the community board" aria-live="polite">
-          <p><strong>Join the board?</strong> Your guardian name{doc.guardian ? ` (${doc.guardian.name} the ${doc.guardian.classId})` : ''} and this month's showing up counts will be public to everyone else on the board. Your real name, email, weight, measurements, and photos stay private. You can leave any time with the same switch.</p>
+          <p><strong>Join the board?</strong> Your guardian name{doc.guardian ? ` (${doc.guardian.name} the ${doc.guardian.classId})` : ''} and this month's showing-up counts will be public to everyone else on the board. Your real name, email, weight, measurements, and photos stay private. You can leave any time with the same switch.</p>
           <div className="row">
             <button className="primary" onClick={toggleOptIn} disabled={saving}>Yes, join the board</button>
             <button onClick={() => setConfirmJoin(false)}>Not yet, stay off</button>
@@ -171,7 +171,7 @@ export default function Community({ ctx }: { ctx: Ctx }) {
           <details>
             <summary>What is shared</summary>
             <p className="small">
-              <strong>Shared when you join:</strong> your guardian name, and this month’s workouts, check-ins, cardio minutes, and streak days.
+              <strong>Shared when you join:</strong> your guardian name, and this month's workouts, check-ins, cardio minutes, and streak days.
             </p>
             <p className="small">
               <strong>Never shared:</strong> your real name, your email, your weight, your measurements, or your photos.
@@ -188,10 +188,10 @@ export default function Community({ ctx }: { ctx: Ctx }) {
             You are on the board. Turn it off any time and your guardian name comes straight off.
           </p>
           <p className="small">
-            <strong>Your guardian name is public on this board.</strong> Everyone else who joins can see it, with this month’s showing up counts. Your real name, email, weight, measurements, and photos are never shared here.
+            <strong>Your guardian name is public on this board.</strong> Everyone else who joins can see it, with this month's showing-up counts. Your real name, email, weight, measurements, and photos are never shared here.
           </p>
           <p className="small">
-            <strong>Shared when you join:</strong> your guardian name, and this month’s workouts, check-ins, cardio minutes, and streak days.
+            <strong>Shared when you join:</strong> your guardian name, and this month's workouts, check-ins, cardio minutes, and streak days.
           </p>
           <p className="small">
             <strong>Never shared:</strong> your real name, your email, your weight, your measurements, or your photos.

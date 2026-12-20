@@ -101,7 +101,7 @@ export function nutritionGoalKind(doc: ProfileDoc): 'weight-loss' | 'muscle-stre
 }
 
 /** Weight the protein target is figured from. Goal weight is the
- * base (0.7 to 1g per lb of target bodyweight), but a goal weight
+ * base (0.7 to 1 g per lb of target bodyweight), but a goal weight
  * far from the latest weigh-in reads as a typo or a stale entry,
  * so it is capped near current weight instead of printing an
  * absurd target (a 260 lb goal on a 200 lb client is not a
@@ -132,7 +132,7 @@ function proteinFacts(doc: ProfileDoc, now: number): { ticks14: number; days14: 
   if (lowTarget && fullGramDays.length >= 3) {
     const avg = fullGramDays.reduce((s, d) => s + d.grams, 0) / fullGramDays.length;
     if (avg < lowTarget * 0.8) {
-      return { ticks14: rows.length, days14: days, fact: `On days with grams logged, protein averaged about ${Math.round(avg)}g, under your ${lowTarget}g low end.` };
+      return { ticks14: rows.length, days14: days, fact: `On days with grams logged, protein averaged about ${Math.round(avg)} g, below the low end of your target (${lowTarget} g).` };
     }
   }
   if (rows.length === 0) {
@@ -164,8 +164,8 @@ function baseFacts(doc: ProfileDoc, now: number) {
   const protein = proteinFacts(doc, now);
   const targetBase = proteinTargetBase(doc);
   const proteinTarget = targetBase
-    ? `${Math.round(targetBase * 0.7)} to ${Math.round(targetBase)}g of protein a day (0.7 to 1g per lb of goal weight)`
-    : '0.7 to 1g of protein per lb of goal weight a day';
+    ? `${Math.round(targetBase * 0.7)} to ${Math.round(targetBase)} g of protein a day (0.7 to 1 g per lb of goal weight)`
+    : '0.7 to 1 g of protein per lb of goal weight a day';
   const flags = [...(doc.healthFlags || []), ...(doc.contraindications || [])].filter(Boolean);
   const healthLine = flags.length
     ? 'You have health flags on file. This is general coaching, not medical advice. If a health condition or medication could be part of this, check with your doctor and tell Derek what they say.'

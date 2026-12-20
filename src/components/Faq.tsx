@@ -31,7 +31,35 @@ const LOCAL_FAQS = [
   },
   {
     q: 'Does the app work without internet?',
-    a: 'Partly, and here is the honest line. After the app has loaded once with a connection, reopening it offline shows the app and your last saved copy on this device instead of an error page. Logging offline saves on this device and syncs to your account when the connection returns. Sign-in, messages to Derek, photo and video uploads, and anything Derek changed in Coach still need a connection, so reconnect before you rely on those.',
+    a: 'Partly, and here is the honest line. After the app has loaded once with a connection, reopening it offline shows the app and your last saved copy on this device instead of an error page. Logging offline saves on this device and syncs to your account when the connection returns. Sign-in, messages to Derek, photo and video uploads, exercise demo videos, and anything Derek changed in Coach still need a connection, so reconnect before you rely on those. The written steps for a move still show offline.',
+  },
+  {
+    q: 'How do I pick which spells I take into a boss round?',
+    a: 'In Gear, tap Customize guardian, then scroll to Equipped spells. Tap Equip spell on the ones you want, and tap an equipped one again to take it out. You start with 2 spell slots, a 3rd opens at Level 5, and a 4th at Level 9. Keep at least one spell equipped, and keep a cheap spell in the mix: big spells rest for full days between casts, and the card says how long. New spells unlock by level, badges, boss wins, and phase, and locked cards say how. Cast the equipped ones on Journey, in Combat. Spells never block a workout, quest, check-in, or retest.',
+  },
+  {
+    q: 'What do weapon stats and rarity mean?',
+    a: 'Rarity is how special a piece of gear or a spell is, from lowest to highest: Common, Rare, Epic, Legendary, Mythical. Higher rarity looks fancier and, for weapons, hits a little harder. Nothing is for sale: every piece is earned by training. Weapon stats apply to every cast while that weapon is in your hand: Power adds damage to every cast, Speed is how often a hit lands extra hard (a crit), Crit is how much extra damage a crit does, and Mana, when a weapon has it, comes back on your first cast each day. Your starter weapon always works, so an earned weapon is an upgrade, never something you need to keep up. See a weapon in Gear, under All gear, and equip it there.',
+  },
+  {
+    q: 'What do badges do for my guardian look?',
+    a: 'Every badge unlocks one look: a card frame, a title, an aura, a hair color, a cape pattern, a gem effect, an emote trail, or a pin. Pick them in Gear, tap Customize guardian, then open Badge cosmetics. You can pick one in each group, or none. These are looks only: they never change your XP, workouts, or boss damage. Locked ones say which badge earns them. The badge list itself is in Gear, under Badges, then All badges.',
+  },
+  {
+    q: 'Where is my gear, and why are the groups closed?',
+    a: 'In Gear. Your guardian and Customize guardian are at the top. Below that, Armor vault is the count, Wearing now is what your guardian has on, and All gear is everything grouped by type. Tap a group name to open or close it. Groups start closed so the list stays short on a phone, and groups with equipped gear start open. Inside All gear you can search, show only earned pieces, or open all groups at once. Legendary and Mythical pieces stay hidden as ??? until you earn them.',
+  },
+  {
+    q: 'Where are my messages with Derek?',
+    a: 'On Today, under Message Derek, or tap Need help? Message Derek at the bottom of any screen. It works like a text thread: your messages and Derek replies in order, with the day and time on each. Sent means it went, Seen means Derek opened it. It is not live chat and there are no push alerts, so check back here for his reply. Derek replies within one business day. Quick replies and guardian emotes are in the same card, under the thread.',
+  },
+  {
+    q: 'Where do I watch how a move looks?',
+    a: 'In Train, open your workout and tap the move. Watch how it looks is at the top of the move, above the written steps, and How to do it below it has the steps and an easier version. Most moves have a video. A few do not yet, and those say No video for this move yet: read the steps, and message Derek if the move is still unclear. Videos need an internet connection. Offline, the written steps still show.',
+  },
+  {
+    q: 'Do I need supplements?',
+    a: 'No. Food comes first, and none of them are required. General notes are in Health, under Nutrition, then Supplements, and that section only shows while Nutrition is turned on. Derek does not give supplement amounts or tell you to take one. If you take medication or have a health condition, ask your doctor before using any supplement.',
   },
   {
     q: 'Can I upload photos or videos in the app?',
@@ -50,8 +78,96 @@ const ANSWER_FIXES: Record<string, string> = {
   'Do I have to count calories?':
     'No. The app does not count calories by default. Eat whole foods, stop when you feel satisfied at about 80 percent full, and hit your protein target. A rough calorie estimate is available only if Derek turns it on for you, and it is a starting guess Derek adjusts as your weight changes.',
   'What do XP, mana, and HP mean?':
-    'XP means points, earned for showing up, and they raise your guardian level. Mana is the fuel for your spells (your game moves): you earn it from daily things and spend it to cast. HP is health: your guardian bar shows recovery from sleep, energy, and soreness, and low HP just points at rest or a lighter day, nothing is taken away. The boss bar drops when your spells land.',
+    'All three bars sit under your guardian at the top of every tab. XP means experience points, earned for showing up, and they raise your guardian level. Mana is the fuel for your spells (your game moves): it refills each day up to 10, daily things earn more, and you spend it to cast in Combat on Journey. Health (HP) shows recovery from sleep, energy, and soreness, and low HP just points at rest or a lighter day. Nothing is taken away. If it says Check in to see, do the daily check-in on Today. The boss has its own HP bar in Combat, and that one drops when your spells land.',
+  'How much protein should I eat?':
+    'A general starting point is 0.7 to 1 gram of protein per pound of goal body weight each day, spread across your meals. That is general coaching education, not a prescription for you. If you have a health condition or take medication, check with your doctor, and tell Derek so he can adjust the target with you. The day-to-day version is simpler: protein at every meal, in Health under Nutrition.',
 };
+
+// Questions grouped under plain headings (Dec 20, 2026 organization
+// audit): a flat list of 25 was a wall to scan for an older beginner.
+// Order inside Training and food puts pain first. Any question not
+// named here still shows, at the end of Training and food, so a new
+// FAQ in lib/data can never silently vanish from this screen.
+const ALL_FAQS = [...LOCAL_FAQS, ...FAQS.filter((f) => !LOCAL_FAQS.some((l) => l.q === f.q))];
+const pickFaqs = (qs: string[]) =>
+  qs.map((q) => ALL_FAQS.find((f) => f.q === q)).filter((f): f is (typeof ALL_FAQS)[number] => Boolean(f));
+const GROUPED_QS = new Set([
+  'When should I start the 14-day trial?',
+  'What happens when my trial or beta access ends?',
+  'How do I change my password or email?',
+  'Does the app work without internet?',
+  'Can I upload photos or videos in the app?',
+  'What do I do if a move hurts?',
+  'How many rest days do I need between strength days?',
+  'What if I miss a workout?',
+  'How much protein should I eat?',
+  'Do I have to count calories?',
+  'Do I need supplements?',
+  'What does tempo 4/2/1 mean?',
+  'What is a deload week?',
+  'What do Inhibit, Lengthen, Activation, and Integration mean?',
+  'What does provisional mean?',
+  'How do check-ins work?',
+  'How fast does Derek reply to check-ins?',
+  'Do I have to film myself for the assessment?',
+  'What do XP, mana, and HP mean?',
+  'How do I pick which spells I take into a boss round?',
+  'What do weapon stats and rarity mean?',
+  'What do badges do for my guardian look?',
+  'Where is my gear, and why are the groups closed?',
+  'Where are my messages with Derek?',
+  'Where do I watch how a move looks?',
+]);
+const FAQ_GROUPS = [
+  {
+    title: 'Your account, trial, and access',
+    questions: pickFaqs([
+      'When should I start the 14-day trial?',
+      'What happens when my trial or beta access ends?',
+      'How do I change my password or email?',
+      'Does the app work without internet?',
+      'Can I upload photos or videos in the app?',
+    ]),
+  },
+  {
+    title: 'Training and food',
+    questions: [
+      ...pickFaqs([
+        'What do I do if a move hurts?',
+        'How many rest days do I need between strength days?',
+        'What if I miss a workout?',
+        'How much protein should I eat?',
+        'Do I have to count calories?',
+        'Do I need supplements?',
+        'What does tempo 4/2/1 mean?',
+        'What is a deload week?',
+        'What do Inhibit, Lengthen, Activation, and Integration mean?',
+        'What does provisional mean?',
+        'How do check-ins work?',
+        'How fast does Derek reply to check-ins?',
+        'Do I have to film myself for the assessment?',
+      ]),
+      ...ALL_FAQS.filter((f) => !GROUPED_QS.has(f.q)),
+    ],
+  },
+  {
+    title: 'Your guardian, gear, and boss rounds',
+    questions: pickFaqs([
+      'What do XP, mana, and HP mean?',
+      'How do I pick which spells I take into a boss round?',
+      'What do weapon stats and rarity mean?',
+      'What do badges do for my guardian look?',
+      'Where is my gear, and why are the groups closed?',
+    ]),
+  },
+  {
+    title: 'Messages and videos',
+    questions: pickFaqs([
+      'Where are my messages with Derek?',
+      'Where do I watch how a move looks?',
+    ]),
+  },
+];
 
 // About, pricing, beta terms, privacy, and questions only. The
 // settings that used to sit in a card at the bottom of this file
@@ -70,7 +186,7 @@ export default function Faq({ ctx }: { ctx: Ctx }) {
     : '';
   return (
     <div>
-      <div className="card">
+      <div className="card" id="settings-pricing">
         <h2>About Derek, pricing, and the beta</h2>
         <p>
           <strong>Derek Hoffman</strong>, NASM Certified Personal Trainer (CPT), NASM Certified Nutrition Coach (CNC), and NASM Corrective Exercise Specialist (CES), in Centralia and Chehalis, Washington. Active Life Personal Training by Derek is online coaching only, with no in-person location for this app. Questions: <a href="mailto:activelifepersonal@gmail.com">activelifepersonal@gmail.com</a>.
@@ -101,11 +217,14 @@ export default function Faq({ ctx }: { ctx: Ctx }) {
         <p><strong>Scope.</strong> Derek cannot fix, treat, diagnose, or cure pain. This is general coaching education, not medical care. For pain or a health condition, see your doctor or physical therapist, and tell Derek so he can adjust your plan.</p>
         <p><strong>Deleting your information.</strong> Ask Derek at <a href="mailto:activelifepersonal@gmail.com">activelifepersonal@gmail.com</a> and he will delete your account information, plus any photo or video you emailed him. Deleting your whole account yourself is on this Settings screen, under Delete my account at the bottom. It asks you to confirm first, because it cannot be undone.</p>
       </div>
-      <div className="card">
+      <div className="card" id="settings-questions">
         <h2>Frequently asked questions</h2>
         <p className="small muted">Price, your trial or beta status, beta terms, and privacy are in the cards above. Tap a question below to open its answer. Tap it again to close it.</p>
-        {[...LOCAL_FAQS, ...FAQS.filter((f) => !LOCAL_FAQS.some((l) => l.q === f.q))].map((f, i) => (
-          <div key={i} style={{ borderTop: '1px solid #d7e3ee', padding: '10px 0' }}>
+        {FAQ_GROUPS.map((group) => (
+          <div key={group.title}>
+            <h3 style={{ margin: '18px 0 0' }}>{group.title}</h3>
+            {group.questions.map((f) => (
+          <div key={f.q} style={{ borderTop: '1px solid #d7e3ee', padding: '10px 0' }}>
             <button
               style={{ width: '100%', textAlign: 'left', border: 'none', background: 'none', padding: '12px 0', minHeight: 48, color: '#124571', fontWeight: 700, overflowWrap: 'anywhere' }}
               onClick={() => setOpen(open === f.q ? null : f.q)}
@@ -113,7 +232,9 @@ export default function Faq({ ctx }: { ctx: Ctx }) {
             >
               {open === f.q ? '- ' : '+ '}{f.q}
             </button>
-            {open === f.q && <p style={{ marginTop: 6 }}>{ANSWER_FIXES[f.q] || f.a}</p>}
+              {open === f.q && <p style={{ marginTop: 6 }}>{ANSWER_FIXES[f.q] || f.a}</p>}
+            </div>
+            ))}
           </div>
         ))}
       </div>

@@ -157,7 +157,7 @@ export default function GuidedToday({ ctx, steps }: { ctx: Ctx; steps: GuidedSte
                 <div style={{ marginTop: 8 }}>
                   <p className="small" style={{ margin: '0 0 8px' }}>
                     <strong>{SKIP_WARNING[step.id] || 'Skip this step today?'}</strong>{' '}
-                    Skipping only clears it for today. It comes back tomorrow, Undo skip brings it back today, and Derek can see that you skipped it.
+                    Skipping only clears it for today. It comes back tomorrow; Undo skip brings it back today, and Derek can see that you skipped it.
                   </p>
                   <div className="row">
                     <button type="button" className="primary" style={{ minHeight: 48 }} onClick={() => setConfirmSkipId(null)}>

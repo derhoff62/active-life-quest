@@ -19,12 +19,15 @@ import type { Ctx } from '../App';
 // switching sections does not lose typed work.
 export type HealthSection = 'strength' | 'balance' | 'cardio' | 'sleep' | 'food';
 
+// Logging first, in the order a day usually goes, reading last:
+// Cardio is the section Health opens on, so it is the first button,
+// not the third. Strength and Balance are reading only.
 const SECTIONS: { id: HealthSection; label: string }[] = [
-  { id: 'strength', label: 'Strength' },
-  { id: 'balance', label: 'Balance' },
   { id: 'cardio', label: 'Cardio' },
   { id: 'sleep', label: 'Sleep' },
   { id: 'food', label: 'Nutrition' },
+  { id: 'strength', label: 'Strength' },
+  { id: 'balance', label: 'Balance' },
 ];
 
 export default function Health({ ctx, section, onSection }: { ctx: Ctx; section: HealthSection; onSection: (s: HealthSection) => void }) {
@@ -39,7 +42,7 @@ export default function Health({ ctx, section, onSection }: { ctx: Ctx; section:
         <GuardianAvatar guardian={doc.guardian} backItemAllowed={assessmentApproved(doc)} level={level} size="large" face={autoMood(doc)?.face} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
         <AvatarBars doc={doc} />
       </div>
-      <p className="small muted">Strength, balance, cardio, sleep, and nutrition, in one place. Pick one below. XP means experience points, earned for showing up, and they raise your level.</p>
+      <p className="small muted">Cardio, sleep, and nutrition to log, plus strength and balance reading, in one place. Pick one below. XP means experience points, earned for showing up, and they raise your level.</p>
       <div className="row" role="group" aria-label="Daily habits">
         {SECTIONS.map((s) => (
           <button

@@ -220,7 +220,7 @@ export function goalMetricPlan(doc: ProfileDoc): GoalMetricPlan {
         core: [],
         optional: ['sleep', 'cardio'],
         hidden: ['weight', 'waist', 'chest', 'hips', 'arms', 'thighs', 'strength', 'steps'],
-        coreNote: 'Workouts finished per week and your check-in streak are shown in Per-goal progress.',
+        coreNote: 'Workouts finished per week and your check-in streak are shown in your progress for this goal.',
       };
     case 'sleep':
       return {

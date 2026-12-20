@@ -208,14 +208,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
             );
           })}
         </div>
-        <p className="small muted">Navy days are days you trained, green days are active rest days, and a half navy, half green day is both. The gold ring is today. {activeDays.size} active {activeDays.size === 1 ? 'day' : 'days'} logged all time, workouts, check-ins, and rest days together.</p>
-      </details>
-
-      {/* Community board: opt-in only, anonymous, ranked on showing up.
-          No new tab, it lives here in Progress. */}
-      <details className="card">
-        <summary>Community board</summary>
-        <Community ctx={ctx} />
+        <p className="small muted">Navy days are days you trained, green days are active rest days, and a half-navy, half-green day is both. The gold ring is today. {activeDays.size} active {activeDays.size === 1 ? 'day' : 'days'} logged all time, workouts, check-ins, and rest days together.</p>
       </details>
 
       <details className="card">
@@ -494,6 +487,12 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
         {prs.length > 1 && (
           <button onClick={() => setShowAllPrs((v) => !v)}>{showAllPrs ? 'Hide personal records' : 'Show all personal records'}</button>
         )}
+      </details>
+      {/* Community board last: opt-in only, anonymous, ranked on
+          showing up. Personal results come first on this tab. */}
+      <details className="card">
+        <summary>Community board</summary>
+        <Community ctx={ctx} />
       </details>
       <BackToTop />
     </div>

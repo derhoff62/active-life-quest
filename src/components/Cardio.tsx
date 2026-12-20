@@ -50,7 +50,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
 
   const weekTotal = cardioThisWeek(doc);
   const cardioMilestone =
-    weekTotal >= 300 ? '300 minute milestone done'
+    weekTotal >= 300 ? '300-minute milestone done'
     : weekTotal >= 200 ? '200 done, next is 300'
     : weekTotal >= 150 ? '150 done, next is 200'
     : 'Next milestone is 150';
@@ -67,7 +67,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
     const check = validateMinutes(cardioMin, 'cardioMinutes');
     const mins = check.value;
     if (!cardioMin.trim() || !check.ok || mins <= 0 || !Number.isInteger(mins)) {
-      setCardioMsg(!check.ok ? check.reason : 'Enter whole cardio minutes, from 1 to 600. For example, 20 for a 20 minute walk.');
+      setCardioMsg(!check.ok ? check.reason : 'Enter whole cardio minutes, from 1 to 600. For example, 20 for a 20-minute walk.');
       return;
     }
     // HIIT: hard interval minutes are required and cannot pass the
@@ -139,7 +139,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
         <p>The best type of cardio is the one you stick to.</p>
         <p>Endurance is your engine: how long you can keep going without fading. Cardio builds it, and it shows up everywhere, on stairs, on hills, and keeping up with family.</p>
         <p>Why it matters: a stronger engine means daily life costs less effort. General information: regular easy cardio supports heart health, steadier energy through the day, better sleep, and easier recovery between strength days. You do not need to run. Brisk walking counts.</p>
-        <p>{zone2Target.line} The long-term range is 150 to 300 minutes a week of Zone 2, easy enough to talk in full sentences. You build toward it a little at a time, you do not start there.</p>
+        <p>{zone2Target.line} The long-term range is 150 to 300 minutes a week of Zone 2, easy enough to talk in full sentences. You build toward it a little at a time; you do not start there.</p>
         <p>HIIT is locked until your base is built and Derek clears it. When it unlocks, only the hard interval minutes count double. Warm-up, easy recovery, and cool-down count once.</p>
         <p>{hiitGate.line}</p>
       </details>
@@ -151,12 +151,12 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
           <p>Zone 2 is steady cardio at an easy effort. You can talk in full sentences the whole time, and breathing through your nose still works.</p>
           <p>Brisk walking, easy cycling, and easy swimming all count.</p>
           <p>How to find it: use the talk test first. If you can talk in full sentences, you are in Zone 2.</p>
-          <p>If you can only get out a few words, you are going too hard for Zone 2, slow down.</p>
+          <p>If you can only get out a few words, you are going too hard for Zone 2; slow down.</p>
           <p>Effort is about 4 or 5 out of 10. Heart rate is only a rough guide.</p>
           <p>Heart rate: about 60 to 70 percent of your max heart rate (220 minus your age). Example, age 40: about 108 to 126 beats per minute.</p>
           <p>Max heart rate is a rough estimate, not exact. It is different for everyone, and a watch or monitor reading can be off.</p>
           <p>If the number and the talk test disagree, trust the talk test. If you do not have a watch, use the talk test instead.</p>
-          <p>{zone2Target.line} Short walks add up, ten minutes here and there still counts.</p>
+          <p>{zone2Target.line} Short walks add up; ten minutes here and there still counts.</p>
           <p>If you take a heart rate medicine like a beta blocker, your heart rate will read lower than the chart. Trust the talk test and effort, not the number.</p>
         </details>
         <details>
@@ -167,7 +167,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
           <p>{hiitGate.line}</p>
           <p>When to use it: only on non-strength days, or after a strength workout, 1 to 2 times a week at most, never every day.</p>
           <p>Always warm up for 5 minutes and cool down for 5 minutes.</p>
-          <p>Only the hard interval minutes count double toward your weekly total. A 20 minute session with 4 hard minutes credits 24 minutes, because the warm-up, easy recovery, and cool-down count once. Log your total minutes and your hard interval minutes, the app does the math.</p>
+          <p>Only the hard interval minutes count double toward your weekly total. A 20-minute session with 4 hard minutes credits 24 minutes, because the warm-up, easy recovery, and cool-down count once. Log your total minutes and your hard interval minutes; the app does the math.</p>
           <p>Stop if you feel sharp, new, or worsening pain, chest pain, or dizziness. See a doctor or physical therapist about it.</p>
           <p>If a move hurts your joints, swap to a joint-friendly option or back to Zone 2 cardio.</p>
           <h4>Examples</h4>
@@ -192,7 +192,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
         <ul>
           <li>Start where you are. {zone2Target.line} Ten extra minutes a week is real progress.</li>
           <li>Use the talk test to stay in Zone 2: full sentences, easy breathing, effort about 4 or 5 out of 10.</li>
-          <li>Short walks count. Three 10 minute walks build the same base as one 30 minute walk.</li>
+          <li>Short walks count. Three 10-minute walks build the same base as one 30-minute walk.</li>
           <li>HIIT comes later, on top of the base, 1 to 2 times a week at most, and only once it unlocks for you. You never need it to build endurance.</li>
         </ul>
         <p>The sign it is working: the same walk feels easier, hills flatten out, and you recover faster after effort.</p>
@@ -217,8 +217,8 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
       <details className="card">
         <summary>Common issues, and what helps</summary>
         <ul>
-          <li><strong>No time.</strong> Split the minutes across the day. Three 10 minute walks count the same as one 30 minute walk. Put one walk after a meal and the total adds up fast.</li>
-          <li><strong>Boredom.</strong> Change the activity, not the plan. Walk somewhere different, cycle instead of walking, or walk with someone. Music or a podcast helps, the minutes still count.</li>
+          <li><strong>No time.</strong> Split the minutes across the day. Three 10-minute walks count the same as one 30-minute walk. Put one walk after a meal and the total adds up fast.</li>
+          <li><strong>Boredom.</strong> Change the activity, not the plan. Walk somewhere different, cycle instead of walking, or walk with someone. Music or a podcast helps; the minutes still count.</li>
           <li><strong>Knees or joints hurt.</strong> Pick low impact options like walking, easy cycling, or swimming. Go easy enough to talk. Stop if you feel sharp, new, or worsening pain, and tell Derek in a check-in.</li>
           <li><strong>Not seeing progress.</strong> Cardio fitness builds slowly, over weeks, not days. Keep the weekly total steady and strength first. If the total keeps slipping, tell Derek in a check-in and he can adjust the plan.</li>
           <li><strong>HIIT feels too hard.</strong> You do not need HIIT. Zone 2 walking counts toward the same total. If you want HIIT later, start with one short session, 1 to 2 times a week at most, and build up slowly.</li>
@@ -233,7 +233,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
           is set. */}
       <details className="card" id="log-cardio">
         <summary>Log cardio {cardioIsCoreForGoal(doc) && !loggedToday(doc.cardio) && <AttentionBadge />}</summary>
-        <p><strong>{weekTotal} of {zone2Target.minutes} minutes in the last 7 days.</strong> {weekTotal >= zone2Target.minutes ? 'Current target done. Keep it steady, the target steps up a little at a time toward 150 to 300.' : zone2Target.line}</p>
+        <p><strong>{weekTotal} of {zone2Target.minutes} minutes in the last 7 days.</strong> {weekTotal >= zone2Target.minutes ? 'Current target done. Keep it steady; the target steps up a little at a time toward 150 to 300.' : zone2Target.line}</p>
         <div className="progress-bar" role="progressbar" aria-label="Cardio minutes in the last 7 days" aria-valuemin={0} aria-valuemax={zone2Target.minutes} aria-valuenow={Math.min(weekTotal, zone2Target.minutes)} aria-valuetext={`${weekTotal} of ${zone2Target.minutes} minutes in the last 7 days`}><div style={{ width: `${Math.min(100, (weekTotal / Math.max(1, zone2Target.minutes)) * 100)}%` }} /></div>
         <p className="small muted">Long-term milestones at 150, then 200, then 300 minutes. {cardioMilestone}. Your current target is {zone2Target.minutes} minutes. Zone 2 means easy enough to talk in full sentences.</p>
         <p className="small muted">{hiitGate.line}</p>
@@ -267,7 +267,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
             <input id="cardio-interval" inputMode="numeric" min={1} max={600} maxLength={3} value={intervalMin} onChange={(e) => { setIntervalMin(e.target.value); setCardioMsg(''); }} placeholder="e.g. 4" style={{ maxWidth: 190 }} aria-label="Hard interval minutes" />
           </div>
         )}
-        <p className="small muted">Log your actual total minutes. {effectiveZone === 'HIIT' ? 'Also log the hard interval minutes inside that total. Only the hard minutes count double, so a 20 minute session with 4 hard minutes credits 24. Warm-up, easy recovery, and cool-down count once.' : 'Zone 2 counts as logged.'}</p>
+        <p className="small muted">Log your actual total minutes. {effectiveZone === 'HIIT' ? 'Also log the hard interval minutes inside that total. Only the hard minutes count double, so a 20-minute session with 4 hard minutes credits 24. Warm-up, easy recovery, and cool-down count once.' : 'Zone 2 counts as logged.'}</p>
         {!hiitGate.unlocked && <p className="small muted">HIIT is locked for now, so Zone 2 is the pick. {hiitGate.line}</p>}
         <label htmlFor="cardio-date" style={{ margin: 0 }}>When did you do this cardio?</label>
         <input
@@ -279,7 +279,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
           onChange={(e) => { setCardioDate(e.target.value ? clampWorkoutDate(e.target.value) : ''); setCardioMsg(''); }}
           style={{ maxWidth: 170 }}
         />
-        <p className="small muted" style={{ margin: 0 }}>Pick today, or up to 7 days ago if you forgot to log it. Minutes from a past day count toward that week, but XP and mana are for today only. XP means experience points, earned for showing up. Mana is the fuel for your spells in a boss round, and HP is the boss health bar those spells bring down.</p>
+        <p className="small muted" style={{ margin: 0 }}>Pick today, or up to 7 days ago if you forgot to log it. Minutes from a past day count toward that week, but XP and mana are for today only. XP means experience points, earned for showing up. Mana is the fuel for your spells in a boss round. Your guardian Health (HP) bar shows recovery, and the boss HP bar is the one those spells bring down.</p>
         <p className="small muted" style={{ margin: 0 }}>{hiitGate.unlocked ? 'HIIT is unlocked for you. Keep it to 1 to 2 times a week at most, 4 to 6 repeats, and log the hard minutes honestly.' : 'New to training? Log Zone 2. HIIT unlocks later, once your easy base is built and Derek clears it.'}</p>
         <button className="primary" disabled={cardioBusy} onClick={logCardio}>
           {cardioBusy ? 'Saving…' : longArm ? 'Tap again to log this long cardio' : isPastDay ? 'Log cardio (no XP, past day)' : `Log cardio (+10 XP${metCompanionIds(doc).has('sylva') ? ', +5 from Sylva' : ''})`}

@@ -332,7 +332,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
     if (ageProblem) return { message: ageProblem, fieldId: 'a-age-main' };
     if (height.trim() && Number(height) > 0 && Number(height) <= 8) {
       return {
-        message: 'Height is in inches, not feet. For example, 5 foot 6 inches is 66. Type the inches, or clear the box.',
+        message: 'Height is in inches, not feet. For example, 5 feet 6 inches is 66. Type the inches, or clear the box.',
         fieldId: 'a-height',
       };
     }
@@ -576,7 +576,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
           {aStatus === 'pending' && (
             <p className="small muted">Nothing else is needed from you here. Derek reviews your assessment himself, and your workouts unlock once he approves it.</p>
           )}
-          <p className="muted small">Total time: 30 to 45 minutes, goals and history plus the movement screen. The first assessment earns 60 XP. XP means points that level up your guardian, your character in the game.</p>
+          <p className="muted small">Total time: 30 to 45 minutes, goals and history plus the movement screen. The first assessment earns 60 XP. XP means experience points, earned for showing up, and they raise your guardian level.</p>
           <p className="small muted">If Derek asks to see your movement, email is the way to send video: film your overhead squat and single-leg squat and email the video to <a href="mailto:activelifepersonal@gmail.com">activelifepersonal@gmail.com</a>. Put your name and the week in the subject, like: Your Name - Week 1 Assessment.</p>
           {result.findings.length === 0 && <p>Your screen was clean, meaning no movement patterns were flagged. No corrective work was added. Corrective work means gentle exercises that help you move better.</p>}
           {result.findings.length > 0 && <p>Movement patterns to work on: {result.findings.map((f) => FINDING_LABELS.find((x) => x.id === f)?.label).join(', ')}.</p>}
@@ -701,7 +701,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
             );
           })()}
           <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>Movement patterns you still notice</p>
-          <p className="small muted">This starts with the patterns from your last screen. Unpick any that look resolved, pick any new ones you notice. Corrective work for a pattern clears only when Derek approves a retest that no longer flags it. If you are not sure, leave it picked and Derek will check.</p>
+          <p className="small muted">This starts with the patterns from your last screen. Unpick any that look resolved; pick any new ones you notice. Corrective work for a pattern clears only when Derek approves a retest that no longer flags it. If you are not sure, leave it picked and Derek will check.</p>
           <div className="row">
             {FINDING_LABELS.map((f) => (
               <button
@@ -730,7 +730,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
           </div>
           <label style={{ display: 'flex', gap: 10, alignItems: 'center', fontWeight: 400, minHeight: 48 }}>
             <input type="checkbox" checked={retestClean && retestFindings.length === 0} disabled={retestFindings.length > 0} onChange={(e) => setRetestClean(e.target.checked)} />
-            I think my movement looks clean this time.{retestFindings.length > 0 ? ' (Unpick every pattern above first, clean means none flagged.)' : ''}
+            I think my movement looks clean this time.{retestFindings.length > 0 ? ' (Unpick every pattern above first; clean means none flagged.)' : ''}
           </label>
           <p className="small muted">That is your view, not the verdict. Derek reviews every retest, because you cannot always see your own imbalance. For sharp, new, or worsening pain, see a doctor or physical therapist.</p>
           <p className="small muted">If Derek asks to see your movement, email is the way to send video: film your overhead squat and single-leg squat and email the video to <a href="mailto:activelifepersonal@gmail.com">activelifepersonal@gmail.com</a>. Put your name and the week in the subject, like: Your Name - Week 4 Retest.</p>
@@ -897,7 +897,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
         {(week12Done || doc.week13Goal) && (
         <div className="card" id="week13-plan">
           <h3>Week 13: keep going</h3>
-          <p className="small muted">After Week 12, pick where to go next. Nothing resets. Your guardian (your character in the game), gear, and XP (your points) stay.</p>
+          <p className="small muted">After Week 12, pick where to go next. Nothing resets. Your guardian (your character in the game), gear, and XP (experience points) stay.</p>
           {week12Done && (
           <div className="row">
             {[1, 2, 3].map((ph) => (
@@ -1131,7 +1131,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
           <textarea maxLength={1000} id="a-history" rows={3} value={answers.healthAndTrainingHistory} onChange={(e) => setAnswer('healthAndTrainingHistory', e.target.value)} placeholder="Anything Derek should know about your health and what training you have done over the years." />
           <CharCount value={answers.healthAndTrainingHistory} max={1000} />
           <label htmlFor="a-age-main">Age (optional)</label>
-          <p className="small muted">Age helps Derek place you safely. Leave it blank if you prefer not to say, placement still works from your screen, balance, and health flags.</p>
+          <p className="small muted">Age helps Derek place you safely. Leave it blank if you prefer not to say; placement still works from your screen, balance, and health flags.</p>
           <input id="a-age-main" inputMode="numeric" value={age} onChange={(e) => { setAge(e.target.value); setStepError(''); }} placeholder="e.g. 45" maxLength={3} style={{ maxWidth: 160 }} />
           <label htmlFor="a-experience">Training experience</label>
           <select id="a-experience" value={experience} onChange={(e) => setExperience(e.target.value as never)}>
@@ -1344,7 +1344,7 @@ export default function Assessment({ ctx }: { ctx: Ctx }) {
             </div>
           </div>
           <h3 style={{ marginTop: 16 }}>Balance baseline (general check)</h3>
-          <p className="small muted">A baseline is your starting number, so you can see change later. Stand near something stable, eyes open, and lift one foot just off the floor. Time it with a phone stopwatch on a chair, ask someone to time you, or count seconds out loud: a close count is fine, this is a starting number, not a test you can fail. Stop the count when your foot touches down or you grab support, and stop at once if you feel unsteady. Leave a side blank if you did not measure it. Blank means not measured, not zero seconds, and it does not count against you or lock your workouts on its own.</p>
+          <p className="small muted">A baseline is your starting number, so you can see change later. Stand near something stable, eyes open, and lift one foot just off the floor. Time it with a phone stopwatch on a chair, ask someone to time you, or count seconds out loud: a close count is fine; this is a starting number, not a test you can fail. Stop the count when your foot touches down or you grab support, and stop at once if you feel unsteady. Leave a side blank if you did not measure it. Blank means not measured, not zero seconds, and it does not count against you or lock your workouts on its own.</p>
           <div className="grid2">
             <div>
               <label htmlFor="a-bal-l">Left leg (seconds)</label>

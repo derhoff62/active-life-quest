@@ -248,14 +248,6 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   // falls back to the picked mood. Computed once, used for the face
   // and for the caption under it.
   const moodToday = autoMood(doc);
-  // XP into the current level: thresholds are 100, 125, 150, ... per level.
-  let xpIntoLevel = doc.xp;
-  let needForNext = 100;
-  for (let l = 1; l < level; l += 1) {
-    xpIntoLevel -= 100 + (l - 1) * 25;
-  }
-  needForNext = 100 + (level - 1) * 25;
-  const xpPct = Math.min(100, Math.max(0, (xpIntoLevel / needForNext) * 100));
 
   const met = metCompanionIds(doc);
 
@@ -519,7 +511,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       {(!doc.tutorialDone || (!hintDismissedLocal && doc.workouts.length === 0)) && (
         <div className="card gold-frame">
           <h3 style={{ marginTop: 0 }}>New here? Start with Today</h3>
-          <p className="small">Today shows your next step each day. The tabs at the bottom are: <strong>Train</strong> for workouts and your assessment, <strong>Health</strong> for cardio, sleep, and food, <strong>Journey</strong> for your map and companions, <strong>Gear</strong> for your guardian look and badges, and <strong>Progress</strong> for your results.</p>
+          <p className="small">Today shows your next step each day. The tabs at the bottom are: <strong>Train</strong> for workouts and your assessment, <strong>Health</strong> for cardio, sleep, and food, <strong>Journey</strong> for your map, companions, and boss rounds, <strong>Gear</strong> for your guardian look, spells, gear, and badges, and <strong>Progress</strong> for your results.</p>
           <p className="small">Stuck on anything? Tap <strong>Need help? Message Derek</strong> at the bottom of any screen. Text size, reminders, privacy, pricing, and common questions are under <strong>Settings</strong>, also at the bottom of any screen.</p>
           <div className="row">
             <button
@@ -587,10 +579,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
             Your guardian looks {moodToday.label}. {moodToday.reason}.
           </p>
         )}
-        <div className="progress-bar xp-glow" role="progressbar" aria-valuenow={xpIntoLevel} aria-valuemin={0} aria-valuemax={needForNext} aria-label={`Level ${level}, ${xpIntoLevel} of ${needForNext} XP to Level ${level + 1}`}>
-          <div style={{ width: `${xpPct}%` }} />
-        </div>
-        <p className="small muted" style={{ textAlign: 'center' }}>{xpIntoLevel} of {needForNext} XP to Level {level + 1}</p>
+        {/* XP bar lives once, in AvatarBars under the guardian at the top of this tab. */}
         <p className="small muted" style={{ textAlign: 'center' }}>{JARGON_GLOSSES.xp}</p>
         <div className="creature">
           <div>
@@ -605,7 +594,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                   <li>Take a walk each day, at a pace where you can still talk in full sentences.</li>
                   <li>Practice your balance holding a counter or a sturdy chair, a few seconds on each foot.</li>
                   <li>Check in each day below. It builds your streak and helps Derek see how you are doing.</li>
-                  <li>Set up your training space and gear so day one is easy to start.</li>
+                  <li>Set up your training space and gear so Day 1 is easy to start.</li>
                 </ul>
               </div>
             )}
@@ -723,7 +712,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       )}
 
       {missedYesterday && (
-        <p className="notice">Missed yesterday? No problem, do today's check-in, don't try to catch up.</p>
+        <p className="notice">Missed yesterday? No problem. Do today's check-in; don't try to catch up.</p>
       )}
 
       <details className="card" id="today-checkin">
@@ -795,7 +784,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
             <p className="small muted" style={{ margin: '0 0 8px' }}>1 is very low energy. 10 is full of energy. Slide to the number that fits today.</p>
             <label htmlFor="ci-soreness">Soreness: {soreness} of 10</label>
             <input id="ci-soreness" type="range" min={1} max={10} step={1} value={soreness} aria-valuetext={`${soreness} of 10`} onChange={(e) => setSoreness(Number(e.target.value))} />
-            <p className="small muted" style={{ margin: '0 0 8px' }}>1 is no soreness. 10 is very sore. Sore muscles from training are normal. Sharp pain is different, see the note below.</p>
+            <p className="small muted" style={{ margin: '0 0 8px' }}>1 is no soreness. 10 is very sore. Sore muscles from training are normal. Sharp pain is different; see the note below.</p>
             <label htmlFor="ci-note">Anything to tell Derek? (optional)</label>
             <input id="ci-note" value={checkinNote} maxLength={500} onChange={(e) => setCheckinNote(e.target.value)} placeholder="Optional, in your own words" />
             <p className="small muted">If you have sharp, new, or worsening pain, write it in the note and see a doctor or physical therapist. {checkinNote.length} of 500 characters.</p>
@@ -926,7 +915,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           <strong>5-minute stretch</strong>
           {stretchAttention && <AttentionBadge />}
         </summary>
-        <p className="small muted">Five minutes of easy stretching, from your fix-up work or any stretch you know. Once a day. It earns 1 mana, which is one attack in the boss fight game. Tap the button only after you did it. {dailyUnlocked(doc, 'stretch') ? '' : `Unlocks at Level ${DAILY_UNLOCK_LEVELS.stretch}.`}</p>
+        <p className="small muted">Five minutes of easy stretching, from your fix-up work or any stretch you know. Once a day. It earns 1 mana, which is one attack in the boss round. Tap the button only after you did it. {dailyUnlocked(doc, 'stretch') ? '' : `Unlocks at Level ${DAILY_UNLOCK_LEVELS.stretch}.`}</p>
         {painFlag.active && <p className="notice">{painFlag.line}</p>}
         {(() => {
           const done = doc.quests.some((q) => q.kind === 'stretch-quest' && isTodayLocal(q.date));

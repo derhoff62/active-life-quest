@@ -76,7 +76,7 @@ export function avatarBarsForDoc(doc: ProfileDoc): AvatarBars {
   } else if (hp === null) {
     hpState = 'unknown';
     hpLabel = 'Check in to see';
-    hpGuidance = 'Do today\u2019s check-in and your health bar fills in from sleep, energy, and soreness.';
+    hpGuidance = 'Do today\'s check-in and your health bar fills in from sleep, energy, and soreness.';
   } else if (tier === 'bad') {
     hpState = 'rest';
     hpLabel = 'Rest day';

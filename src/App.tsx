@@ -1320,7 +1320,7 @@ export default function App() {
               Coach sign-in (Derek only){badges.coach?.count ? ` (${badges.coach.count})` : ''}
             </button>
             <button onClick={() => go('settings')} aria-current={tab === 'settings' ? 'page' : undefined}>
-              Settings
+              Settings and questions
             </button>
           </div>
           <p className="appfoot-line">

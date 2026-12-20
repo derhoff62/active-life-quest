@@ -7,17 +7,17 @@
 // Nov 25, 2026: 10 more bosses (one per later round) and 12 more
 // companions added, so every boss round and every companion has its own
 // picture. New images are 128px cutouts (white background removed),
-// optimised to ~3-7 kB each, so all 22 still fit the Workers limit.
+// optimized to ~3-7 kB each, so all 22 still fit the Workers limit.
 // v2 replaces the v1 flat-cartoon set: detailed epic fantasy style
 // (Lord of the Rings / God of War / Elden Ring / Eragon), weathered,
 // serious faces, realistic shading. Static images only: companions and
-// bosses need no customization, so there is no recolour, hair, armor, or
+// bosses need no customization, so there is no recolor, hair, armor, or
 // style picker for these, unlike the guardian. Each image is a
 // head-and-shoulders cutout of the generated figure on a plain white
 // background: near-white connected to the border was removed (PIL +
 // scipy), the figure trimmed, resized to a 400px longest side, and saved
 // as transparent WebP q70. The Mirror of Doubt is the exception: its
-// crop is the hooded figure inside the mirror, and the grey-blue mirror
+// crop is the hooded figure inside the mirror, and the gray-blue mirror
 // glass is kept opaque as its background. The Slump crop is wider so its
 // Z's and sleepy face both read at 56px. SVG portraits in
 // CompanionAvatar.tsx stay as the fallback for every companion and boss

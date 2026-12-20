@@ -137,7 +137,7 @@ const TERRAIN: Record<string, Omit<Terrain, 'land'>> = {
   'Sapphire Forest': { dailyId: 'balance', dailyLabel: 'a balance hold', line: 'The forest rewards steady feet.', damage: 2 },
   'Crystal Shores': { dailyId: 'walk', dailyLabel: 'a walk', line: 'The shore path is firm under your feet.', damage: 2 },
   'Navy Peaks': { dailyId: 'workout', dailyLabel: 'a workout', line: 'The peaks respect strong legs.', damage: 2 },
-  'Ember Highlands': { dailyId: 'cardio', dailyLabel: 'cardio', line: 'The highland air feeds your fire.', damage: 2 },
+  'Ember Highlands': { dailyId: 'cardio', dailyLabel: 'a cardio session', line: 'The highland air feeds your fire.', damage: 2 },
   'Storm Coast': { dailyId: 'sleep', dailyLabel: 'sleep logged', line: 'A rested guardian reads the storm.', damage: 2 },
   'Golden Summit': { dailyId: 'checkin', dailyLabel: 'a check-in', line: 'The summit rewards showing up.', damage: 2 },
 };

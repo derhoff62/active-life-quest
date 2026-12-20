@@ -436,7 +436,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
   if (step === 1) {
     return (
       <div className="card" ref={topRef}>
-        <p className="small muted" style={{ margin: '0 0 4px' }}>Step 1 of 2: your guardian</p>
+        <p className="small muted" style={{ margin: '0 0 4px' }}>Step 1 of 2: Your guardian</p>
         <h2>Pick your guardian</h2>
         <ol className="how-steps">
           <li>Pick your guardian look, or skip it and customize later in Gear.</li>
@@ -624,7 +624,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
 
   return (
     <div className="card" ref={topRef}>
-      <p className="small muted" style={{ margin: '0 0 4px' }}>Step 2 of 2: goal and equipment</p>
+      <p className="small muted" style={{ margin: '0 0 4px' }}>Step 2 of 2: Goal and equipment</p>
       <h2>Your goal and equipment</h2>
       {skippedLook && (
         <div className="notice">
@@ -748,7 +748,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
         </button>
         <button disabled={saving} onClick={() => setStep(1)} style={{ flex: '1 1 160px' }}>Back to Step 1: guardian</button>
       </div>
-      <p className="small muted">You earn 20 XP for picking your guardian. XP means points that level up your guardian, your character in the game.</p>
+      <p className="small muted">You earn 20 XP for picking your guardian. XP means experience points, earned for showing up, and they raise your guardian level.</p>
     </div>
   );
 }

@@ -231,5 +231,5 @@ export function expectedCastDamage(spell: Spell, stats: WeaponStats): number {
 }
 
 export function weaponStatsLine(stats: WeaponStats): string {
-  return `Power +${stats.power} · Speed ${stats.speed}% crit · Crit +${stats.crit}%${stats.mana ? ` · Mana +${stats.mana}/day` : ''}`;
+  return `Power +${stats.power} · Speed ${stats.speed}% crit chance · Crit +${stats.crit}%${stats.mana ? ` · Mana +${stats.mana}/day` : ''}`;
 }

@@ -131,7 +131,7 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
     push({
       id: 'corrective',
       title: 'Fix-up warm-up',
-      why: 'Done inside today\u2019s workout. Any separate fix-up work goes on a day between strength days, not after this workout.',
+      why: 'Done inside today\'s workout. Any separate fix-up work goes on a day between strength days, not after this workout.',
       minutes: 'Done today',
       done: true,
       action: { label: 'Open Train', tab: 'train' },
@@ -151,7 +151,7 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
       why: ctx.severeBlock
         ? 'Fix the weak spot first. This is the work that opens strength training.'
         : 'The fix-up moves that do not fit inside a workout, done on their own day.',
-      minutes: `About ${Math.max(1, mins)} minutes`,
+      minutes: `About ${Math.max(1, mins)} minute${Math.max(1, mins) === 1 ? '' : 's'}`,
       done: correctiveDone,
       blocked: ctx.painActive,
       note: ctx.painActive ? ctx.painLine : undefined,
@@ -171,11 +171,11 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
       id: 'corrective',
       title: 'Fix-up warm-up, inside your workout',
       why: 'These are the corrective moves from your assessment. They come first in the workout and are kept short so you still finish on time.',
-      minutes: `About ${Math.max(1, ctx.correctiveInWorkoutMinutes)} minutes, counted in your workout`,
+      minutes: `About ${Math.max(1, ctx.correctiveInWorkoutMinutes)} minute${Math.max(1, ctx.correctiveInWorkoutMinutes) === 1 ? '' : 's'}, counted in your workout`,
       done: workoutDone || correctiveDone,
       blocked: ctx.painActive,
       note: ctx.painActive ? ctx.painLine : ctx.correctiveSeparateMinutes > 0
-        ? `About ${ctx.correctiveSeparateMinutes} more minutes go on a separate fix-up day between strength days, not after this workout.`
+        ? `About ${ctx.correctiveSeparateMinutes} more minute${ctx.correctiveSeparateMinutes === 1 ? '' : 's'} go${ctx.correctiveSeparateMinutes === 1 ? 'es' : ''} on a separate fix-up day between strength days, not after this workout.`
         : undefined,
       action: { label: 'Open my workout in Train', tab: 'train' },
     });
@@ -236,7 +236,7 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
       id: 'main',
       title: ctx.workoutTitle ? `Workout: ${ctx.workoutTitle}` : 'Do your workout',
       why: ctx.recoveryTier === 'ok'
-        ? 'Adjusted for sleep and energy: the main lifts stay, the smaller moves drop some sets. It still counts in full.'
+        ? 'Adjusted for sleep and energy: the main lifts stay, the smaller moves do fewer sets. It still counts in full.'
         : 'Main lifts first after the warm-up, smaller moves after, core (stomach and back) last.',
       minutes: ctx.workoutMinutes ? `About ${ctx.workoutMinutes} minutes, warm-up and cool-down counted` : 'Inside your session pick',
       done: workoutDone,
@@ -304,7 +304,7 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
   push({
     id: 'winddown',
     title: 'Wind down for sleep',
-    why: 'Sleep tonight sets tomorrow\u2019s energy and recovery.',
+    why: 'Sleep tonight sets tomorrow\'s energy and recovery.',
     minutes: 'Tonight',
     note: !winddownDone && new Date().getHours() < 18
       ? 'This one is for tonight. Nothing to do now. It checks off when you log sleep this evening.'

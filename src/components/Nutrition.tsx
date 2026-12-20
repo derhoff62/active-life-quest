@@ -141,7 +141,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
       <details className="card" id="protein-water">
         <summary>Protein and water today {proteinIsCoreForGoal(doc) && todayProtein.length === 0 && <AttentionBadge />}</summary>
         <p className="small muted">Protein is optional. You do not need Nutrition on to log it. Tick each meal where you had protein.</p>
-        <p className="small muted">Each meal gives +1 mana, the fuel for your spells in a boss round. HP is the boss health bar those spells bring down. {proteinOpen ? '' : `Protein unlocks at Level ${DAILY_UNLOCK_LEVELS.protein}. `}{waterOpen ? '' : `Water unlocks at Level ${DAILY_UNLOCK_LEVELS.water}.`}</p>
+        <p className="small muted">Each meal gives +1 mana, the fuel for your spells in a boss round. Your guardian Health (HP) bar shows recovery, and the boss HP bar is the one those spells bring down. {proteinOpen ? '' : `Protein unlocks at Level ${DAILY_UNLOCK_LEVELS.protein}. `}{waterOpen ? '' : `Water unlocks at Level ${DAILY_UNLOCK_LEVELS.water}.`}</p>
         <p><strong>{todayProtein.length} of 4 meals today.</strong>{' '}
           {proteinGrams.total > 0 || proteinHigh
             ? proteinHigh

@@ -245,7 +245,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
     if (!update || !toast || stepsBusy) return;
     const check = sanityCheck('steps', stepsToday);
     if (!stepsToday.trim() || !check.ok || check.value < 1 || !Number.isInteger(check.value)) {
-      setStepsMsg(!check.ok && stepsToday.trim() ? check.reason : 'Enter your whole steps for today, 1 or more. For example, 6500. Zero steps earns nothing, so it does not log.');
+      setStepsMsg(!check.ok && stepsToday.trim() ? check.reason : 'Enter your whole steps for today, 1 or more. For example, 6500. Zero steps earns nothing, so it is not logged.');
       return;
     }
     if (check.value > 30000 && !stepsArm) {
@@ -483,7 +483,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
               </button>
             ))}
           </div>
-          <p className="small muted">Optional. No reminder for these, log them only if you want to.</p>
+          <p className="small muted">Optional. No reminder for these; log them only if you want to.</p>
         </details>
       )}
 
@@ -665,7 +665,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
             const confirming = undoArm === 'steps';
             return (
               <div className="row" style={{ marginTop: 8 }}>
-                <span className="small muted" style={{ flex: '1 1 12rem' }}>Wrong steps today? Undo the last entry, then log the right count. Logging again adds to today, it does not replace it.</span>
+                <span className="small muted" style={{ flex: '1 1 12rem' }}>Wrong steps today? Undo the last entry, then log the right count. Logging again adds to today; it does not replace it.</span>
                 <button type="button" onClick={() => {
                   if (!confirming) { setUndoArm('steps'); return; }
                   setUndoArm(null);

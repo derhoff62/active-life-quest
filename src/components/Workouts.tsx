@@ -921,7 +921,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     if (rest.blocked) return rest.line;
     if (w.phase > phase) return `Phase ${w.phase}. You are on Phase ${phase} right now.`;
     if (w.phase === 4 && !hasCleanApprovedRetestWeek(doc, 12)) return 'Locked until your Week 12 retest is approved with clean form.';
-    if (w.phase === 5 && !(hasCleanApprovedRetest(doc) && doc.phase5Approved)) return 'Locked until a clean form retest and Derek approval in Coach.';
+    if (w.phase === 5 && !(hasCleanApprovedRetest(doc) && doc.phase5Approved)) return 'Locked until your retest is clean and Derek approves it in Coach.';
     if (!full && w.id !== 'day1-first') return 'Week 2 and later workouts need the trial or beta access. Start the trial or enter your beta code on Today.';
     const unresolved = resolveSessionForDoc(w.exercises, doc).find((i) => i.resolved.unavailable);
     if (unresolved) {
@@ -1310,7 +1310,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     if (w.phase === 5) {
       const clean = hasCleanApprovedRetest(doc);
       if (!clean || !doc.phase5Approved) {
-        setNotice('Phase 5 is locked until a clean form retest AND Derek approves it in Coach.');
+        setNotice('Phase 5 is locked until a clean-form retest and Derek approves it in Coach.');
         return;
       }
     }
@@ -2468,7 +2468,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                   <button style={{ marginTop: 8 }} onClick={() => {
                     setEditingSet(null);
                     setDraft((d) => { const n = { ...d }; delete n[logKey]; return n; });
-                    toast('Editing cancelled. The logged set is unchanged.');
+                    toast('Editing canceled. The logged set is unchanged.');
                   }}>Cancel editing, keep the logged set</button>
                 )}
                 {doneSets.length > 0 && !confirmUndoSet && (
@@ -2570,8 +2570,8 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             {isLast && (
               <>
                 <div className="card gold-frame" style={{ marginTop: 12 }}>
-                  <h3>Cool down</h3>
-                  <p>{estFor(active) < 30 ? 2 : 5} minutes easy walk and stretching the tightest area. It is inside the about {estFor(active)} minute total, not added on top.</p>
+                  <h3>Cool-down</h3>
+                  <p>{estFor(active) < 30 ? 2 : 5} minutes easy walk and stretching the tightest area. It is inside the total of about {estFor(active)} minutes, not added on top.</p>
                   {cooldownDone ? (
                     <p className="small ok" style={{ margin: 0 }}>Cool-down done. <button onClick={() => setCooldownDone(false)}>Undo</button></p>
                   ) : (
@@ -2753,7 +2753,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         {assessmentPending(doc) ? (
           <p>This is a preview of Phase {phase}: {PHASES.find((p) => p.phase === phase)?.name}. These workouts unlock once Derek approves your assessment. Your first workout after he approves is {WORKOUTS.find((w) => w.id === 'day1-first')?.title || 'Your First Workout'}, about {(() => { const d1 = WORKOUTS.find((w) => w.id === 'day1-first'); return d1 ? estFor(d1) : 12; })()} minutes. The longer sessions below come after that first one.</p>
         ) : (
-          <p>Phase {phase}: {PHASES.find((p) => p.phase === phase)?.name}. {style === 'full-body' ? 'Take 1 to 2 rest days between strength days.' : 'Each muscle group rests before it trains hard again. Some overlap is normal, so keep a back to back day lighter if you are sore.'}</p>
+          <p>Phase {phase}: {PHASES.find((p) => p.phase === phase)?.name}. {style === 'full-body' ? 'Take 1 to 2 rest days between strength days.' : 'Each muscle group rests before it trains hard again. Some overlap is normal, so keep a back-to-back day lighter if you are sore.'}</p>
         )}
         <p className="small muted">{JARGON_GLOSSES.xp} {JARGON_GLOSSES.pr}</p>
         {doc.assessmentDone && (() => {
@@ -2925,7 +2925,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         {doc.assessmentDone && isRestDay && (
           <div>
             <p><strong>Today is an active rest day.</strong> {style === 'ppl' || style === 'upper-lower' ? 'You trained those same muscles yesterday, so they rest today. A different muscle group is next.' : 'You trained yesterday. Take 1 to 2 rest days between strength days.'}</p>
-            <p className="small muted">{painFlag.active ? 'Rest today. No balance hold, stretch quest, cardio, or corrective work while the pain flag is in force.' : 'Rest well today: a gentle walk, your 2-minute balance hold, and your stretches. No strength workout today. Training is the signal, rest is when your body builds on it.'}</p>
+            <p className="small muted">{painFlag.active ? 'Rest today. No balance hold, stretch quest, cardio, or corrective work while the pain flag is in force.' : 'Rest well today: a gentle walk, your 2-minute balance hold, and your stretches. No strength workout today. Training is the signal; rest is when your body builds on it.'}</p>
             {restLoggedToday ? (
               <div>
                 <p>Today is an active rest day, and you logged it. Walk, stretch, balance, and rest well.</p>
@@ -2946,10 +2946,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           <p><strong>Tomorrow is an active rest day.</strong> You trained today. Tomorrow, walk, stretch, and do your 2-minute balance hold. No strength workout tomorrow.</p>
         )}
         {!isRestDay && trainedToday && style !== 'full-body' && (
-          <p><strong>Tomorrow is {planned.name} in your split.</strong> {style === 'ppl' ? 'A different muscle group, so yesterday’s muscles keep resting.' : 'A short session. If you are sore or tired, take the day off instead.'}</p>
+          <p><strong>Tomorrow is {planned.name} in your split.</strong> {style === 'ppl' ? 'A different muscle group, so yesterday\'s muscles keep resting.' : 'A short session. If you are sore or tired, take the day off instead.'}</p>
         )}
         {!isRestDay && !trainedToday && trainedYesterday && style !== 'full-body' && (
-          <p><strong>Today is {planned.name}.</strong> A different muscle group from yesterday, so yesterday’s muscles keep resting. {style === 'short' ? 'A short session. If you are sore or tired, take the day off instead.' : ''}</p>
+          <p><strong>Today is {planned.name}.</strong> A different muscle group from yesterday, so yesterday's muscles keep resting. {style === 'short' ? 'A short session. If you are sore or tired, take the day off instead.' : ''}</p>
         )}
         {!trainedYesterday && !trainedToday && (
           <p>Rest days are active days. On a rest day, walk, stretch, and do your 2-minute balance hold. Take 1 to 2 rest days between strength days.</p>
@@ -3023,7 +3023,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         )}
         {showCustom && customOptions.length > 0 && (
           <div style={{ marginTop: 10 }}>
-            <p className="small muted">Fill one row per move. Sets and reps are needed. Weight can stay blank for bodyweight. Rows with no sets typed are ignored when you save, so the extra rows below do not need deleting. What you type is kept if you leave this tab and come back.</p>
+            <p className="small muted">Fill one row per move. Sets and reps are needed. Weight can stay blank for bodyweight. Rows with no sets typed are ignored when you save, so the extra rows below do not need to be deleted. What you type is kept if you leave this tab and come back.</p>
             {customRows.map((row) => {
               const opt = customOptions.find((o) => o.id === row.exerciseId);
               const used = new Set(customRows.map((r) => r.exerciseId));

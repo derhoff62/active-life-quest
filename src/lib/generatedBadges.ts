@@ -2,12 +2,12 @@
 // Epic fantasy style (Lord of the Rings / God of War / Elden Ring / Eragon),
 // round gold knotwork medallions, cut out from a plain white background
 // (near-white >238 connected to the border removed, 1px dilate, feather
-// sigma 0.8, longest side 256px, transparent WebP q65) — the same method
+// sigma 0.8, longest side 256px, transparent WebP q65), the same method
 // as the generated companions in generatedCompanions.ts.
 // Only the 6 earliest / most-seen badges have a generated image. Every
 // other badge uses a simple SVG medallion in Progress.tsx, so nothing here
 // grows the bundle by 24 images. Locked badges never show their image:
-// Progress.tsx shows "???" and a grey silhouette until the badge is earned,
+// Progress.tsx shows "???" and a gray silhouette until the badge is earned,
 // the same reveal rule as Legendary/Mythical gear in Armor.tsx.
 
 export const GENERATED_BADGES: Record<string, string> = {

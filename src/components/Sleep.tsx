@@ -74,24 +74,24 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
     if (hours >= 7 && hours <= 9) {
       return {
         short: `${fmtHours(hours)}, in range.`,
-        line: `Good night. ${fmtHours(hours)} is in the 7 to 9 hour range. Train as planned today.`,
+        line: `Good night. ${fmtHours(hours)} is in the 7-to-9-hour range. Train as planned today.`,
       };
     }
     if (hours >= 6 && hours < 7) {
       return {
         short: `${fmtHours(hours)}, a bit short.`,
-        line: `A bit short. ${fmtHours(hours)} is under the 7 to 9 hour range. With your check-in energy, today may be adjusted: the main lifts stay, the extra smaller moves trim back, and loads go lighter. The workout screen shows the adjusted plan. You do not need to work it out.`,
+        line: `A bit short. ${fmtHours(hours)} is under the 7-to-9-hour range. With your check-in energy, today may be adjusted: the main lifts stay, the extra smaller moves trim back, and loads go lighter. The workout screen shows the adjusted plan. You do not need to work it out.`,
       };
     }
     if (hours < 6) {
       return {
         short: `${fmtHours(hours)}, a short night.`,
-        line: `Short night. ${fmtHours(hours)} is well under the 7 to 9 hour range. With your check-in energy, today is adjusted, or a light day of movement practice, a walk, and balance. No personal record attempt today. A personal record means beating your all-time best. Keep a steady bedtime.`,
+        line: `Short night. ${fmtHours(hours)} is well under the 7-to-9-hour range. With your check-in energy, today is adjusted, or a light day of movement practice, a walk, and balance. No personal record attempt today. A personal record means beating your all-time best. Keep a steady bedtime.`,
       };
     }
     return {
       short: `${fmtHours(hours)}, a long night.`,
-      line: `Long night. ${fmtHours(hours)} is over the 7 to 9 hour range. That is fine on its own. If you feel groggy, or you sleep this long most nights, tell Derek in a check-in.`,
+      line: `Long night. ${fmtHours(hours)} is over the 7-to-9-hour range. That is fine on its own. If you feel groggy, or you sleep this long most nights, tell Derek in a check-in.`,
     };
   }
   const feedback = todaySleep ? sleepFeedback(Number(todaySleep.hours ?? 0)) : null;

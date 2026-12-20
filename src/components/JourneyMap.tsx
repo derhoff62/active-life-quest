@@ -660,15 +660,15 @@ export default function JourneyMap({
       </button>
       {showLegend && (
       <div className="map-legend">
-        <div><strong>Red line:</strong> the path you have travelled, bottom to top, step 1 to where you are now</div>
-        <div><strong>Grey line:</strong> the path ahead of you</div>
+        <div><strong>Red line:</strong> the path you have traveled, bottom to top, step 1 to where you are now</div>
+        <div><strong>Gray line:</strong> the path ahead of you</div>
         <div><strong>Arrows:</strong> follow the arrows up the trail, one step at a time, to the castle at the top</div>
         <div><strong>Castles:</strong> a castle stands at the end of each land, where the boss waits</div>
         <div><strong>Pictures:</strong> each step shows its land, its companions, and its boss on the trail</div>
         <div><strong>Red star:</strong> boss round, at Weeks 4, 8, and 12</div>
         <div><strong>Red bar:</strong> boss health. It drops every time you hit the boss with a spell, and hits 0 when you beat it</div>
         <div><strong>Name:</strong> a companion you met. A ? is someone you have not met yet</div>
-        <div><strong>Green tick:</strong> a step you have finished. You are here is the step with the gold border</div>
+        <div><strong>Green check:</strong> a step you have finished. "You are here" is the step with the gold border</div>
       </div>
       )}
     </div>
