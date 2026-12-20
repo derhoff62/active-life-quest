@@ -177,6 +177,80 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     return all.some((w) => w.phase === p && styleOf(w.id) === saved) ? saved : null;
   });
   const timerRef = useRef<number | null>(null);
+  // Rest done chime (Dec 19, 2026): the only signal was
+  // navigator.vibrate, which Safari on iPhone has never shipped, so
+  // Derek got no buzz at all and nothing if the screen locked during
+  // rest. A short two note chime now plays through WebAudio when the
+  // countdown reaches zero. iOS only lets audio start from a tap, so
+  // the context is created and resumed inside the taps that start or
+  // change a rest (Start, Log set, Resume, Add 30 seconds); by the
+  // time the timer hits zero it is already unlocked. Vibrate stays
+  // for Android. The chime only sounds while the app is open in
+  // front; a locked phone gets no alert from a web page.
+  const restAudioRef = useRef<AudioContext | null>(null);
+  // Which rest (by its endsAt time) already chimed, so the 250ms
+  // tick can never fire the chime or the buzz twice for one rest.
+  const restChimedForRef = useRef<number | null>(null);
+  function unlockRestAudio() {
+    try {
+      const AC = window.AudioContext
+        ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AC) return;
+      if (!restAudioRef.current || restAudioRef.current.state === 'closed') {
+        restAudioRef.current = new AC();
+        // One silent frame inside the tap, the old iOS unlock trick,
+        // so older Safari counts the context as user started.
+        const ctx = restAudioRef.current;
+        const source = ctx.createBufferSource();
+        source.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+        source.connect(ctx.destination);
+        source.start(0);
+      }
+      if (restAudioRef.current.state !== 'running') {
+        void restAudioRef.current.resume().catch(() => undefined);
+      }
+    } catch {
+      // No audio on this browser. The green Rest done card and the
+      // sticky header still show it. Never block a set over sound.
+    }
+  }
+  function playRestChime() {
+    const ctx = restAudioRef.current;
+    // Never unlocked by a tap (for example a rest restored after a
+    // reload that ends before any tap): stay silent rather than
+    // create a suspended context whose notes could sound late, on
+    // some later tap, long after the rest ended.
+    if (!ctx || ctx.state === 'closed') return;
+    const firedAt = Date.now();
+    const schedule = () => {
+      // If resuming took more than a few seconds, the moment has
+      // passed. A late chime on the next tap would only confuse.
+      if (ctx.state !== 'running' || Date.now() - firedAt > 3000) return;
+      try {
+        const t0 = ctx.currentTime;
+        // Two soft rising notes, E5 then A5, about a second total.
+        // Modest volume: easy to hear across a bench, not an alarm.
+        [659.25, 880].forEach((freq, i) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          const start = t0 + i * 0.18;
+          osc.type = 'sine';
+          osc.frequency.value = freq;
+          gain.gain.setValueAtTime(0, start);
+          gain.gain.linearRampToValueAtTime(0.2, start + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.55);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(start);
+          osc.stop(start + 0.6);
+        });
+      } catch {
+        // Sound failed. The Rest done card still shows.
+      }
+    };
+    if (ctx.state === 'running') schedule();
+    else void ctx.resume().then(schedule).catch(() => undefined);
+  }
 
   const phase = phaseForDoc(doc);
   // Check-in adaptive volume: today's workout follows the last
@@ -417,13 +491,28 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         setRestRunning(false);
         setRestEndsAt(null);
         setRestDone(true);
-        if (navigator.vibrate) navigator.vibrate(250);
+        // Chime and buzz once per rest. This tick is the only path
+        // that signals: Skip rest, Pause, Undo, and editing a set
+        // never reach it, so none of them makes a sound.
+        if (restChimedForRef.current !== restEndsAt) {
+          restChimedForRef.current = restEndsAt;
+          playRestChime();
+          if (navigator.vibrate) navigator.vibrate(250);
+        }
         update((d) => { if (d.sessions?.rest) { d.sessions.rest = { endsAt: null, left: 0, running: false, label: d.sessions.rest.label }; } });
       }
     };
     tick();
     timerRef.current = window.setInterval(tick, 250);
-    return () => { if (timerRef.current) window.clearInterval(timerRef.current); };
+    // Coming back to the tab ticks right away instead of waiting on
+    // a throttled interval, so a rest that ended while the phone was
+    // locked or the tab was hidden shows done and chimes at once.
+    const onVisible = () => { if (document.visibilityState === 'visible') tick(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      if (timerRef.current) window.clearInterval(timerRef.current);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [restRunning, restEndsAt]);
 
@@ -485,6 +574,66 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     return track ? { id: track.id, title: track.name, phase: track.phase ?? phase, day: 'Reference track', minutes: track.minutes, exercises: track.exercises, note: track.blurb } : undefined;
   }, [activeId, ALL_WORKOUTS, phase]);
 
+  // Keep the screen awake for the whole workout session (Dec 19,
+  // 2026), not just while rest runs: the phone sits propped up at
+  // the gym, and a screen that locks during a set or while reading
+  // the demo is the same annoyance as one that locks during rest,
+  // with the chime lost behind the lock screen. Session wide is
+  // also one request instead of one per rest. Released on Leave,
+  // on Finish, and when this tab unmounts; asked for again when
+  // the client comes back to the tab mid workout, because the
+  // browser drops the lock whenever the page hides. Browsers
+  // without the Wake Lock API (older iOS, and home screen apps
+  // before iOS 18.4) just keep the old behavior, silently. No copy
+  // promises the screen stays on, because it may not.
+  const sessionActive = !!active;
+  useEffect(() => {
+    if (!sessionActive) return undefined;
+    type WakeLockSentinelLike = {
+      released: boolean;
+      release: () => Promise<void>;
+      addEventListener: (type: 'release', listener: () => void) => void;
+    };
+    const wakeLock = (navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinelLike> };
+    }).wakeLock;
+    if (!wakeLock) return undefined;
+    let sentinel: WakeLockSentinelLike | null = null;
+    let requesting = false;
+    let cancelled = false;
+    const request = async () => {
+      if (cancelled || requesting || document.visibilityState !== 'visible') return;
+      if (sentinel && !sentinel.released) return;
+      sentinel = null;
+      requesting = true;
+      try {
+        const next = await wakeLock.request('screen');
+        if (cancelled) {
+          void next.release().catch(() => undefined);
+          return;
+        }
+        sentinel = next;
+        next.addEventListener('release', () => { if (sentinel === next) sentinel = null; });
+      } catch {
+        // Denied or unsupported right now (hidden page, low battery
+        // rules, older browser). Fail silently; the workout and the
+        // rest timer work exactly as before.
+      } finally {
+        requesting = false;
+      }
+    };
+    const onVisible = () => { if (document.visibilityState === 'visible') void request(); };
+    void request();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisible);
+      const held = sentinel;
+      sentinel = null;
+      if (held && !held.released) void held.release().catch(() => undefined);
+    };
+  }, [sessionActive]);
+
   function startWorkout(w: Workout, opts?: { shorten?: boolean }) {
     if (!doc.assessmentDone) {
       setNotice('Do the assessment first. It sets your starting phase.');
@@ -521,6 +670,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       setNotice('Week 2 and later workouts need the trial or beta access. Start the trial or enter your beta code on Today.');
       return;
     }
+    // Start and Resume are taps, so unlock the rest chime here too.
+    // That covers a restored rest that ends before the first set.
+    unlockRestAudio();
     setNotice('');
     setWarmupDone(false);
     setCooldownDone(false);
@@ -1238,6 +1390,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             const cur = draft[logKey] || prefill;
             const setCur = (patch: Partial<SetEntry>) => setDraft((d) => ({ ...d, [logKey]: { ...cur, ...patch } }));
             const logSet = () => {
+              // This tap starts the rest, so it is the tap that
+              // unlocks the chime for when the rest ends.
+              unlockRestAudio();
               if (cur.w) {
                 const wCheck = sanityCheck('weightLb', cur.w);
                 if (!wCheck.ok) { setNotice(`${ex.name}: ${wCheck.reason}`); return; }
@@ -1344,6 +1499,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                     <div className="row" style={{ justifyContent: 'center', marginTop: 8 }}>
                       {!restDone && (
                         <button onClick={() => {
+                          unlockRestAudio();
                           if (restRunning) {
                             setRestRunning(false);
                             setRestEndsAt(null);
@@ -1354,6 +1510,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                         }}>{restRunning ? 'Pause' : 'Resume'}</button>
                       )}
                       <button onClick={() => {
+                        unlockRestAudio();
                         if (restRunning && restEndsAt) {
                           const endsAt = restEndsAt + 30000;
                           setRestEndsAt(endsAt);
