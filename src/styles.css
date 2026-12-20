@@ -366,6 +366,29 @@ details summary {
   padding: 12px 2px; min-height: 48px;
   -webkit-tap-highlight-color: transparent; touch-action: manipulation;
 }
+/* Every top-level collapsible section is a white card (Derek,
+   Dec 20, 2026: some sections were missing the white). Sections
+   written without className="card" get the same card look here, so
+   no tab can drift again. Nested collapsibles inside a card stay
+   flat, and cards nested inside a collapsible flatten too, so
+   nothing double-boxes. */
+details:not(.card) {
+  background: #fff; border-radius: var(--radius); padding: 4px 16px 12px;
+  margin: 12px 0; box-shadow: 0 2px 10px rgba(18, 69, 113, 0.08);
+  border: 1px solid var(--line);
+}
+.card details:not(.card), details details:not(.card) {
+  background: transparent; border: 0; box-shadow: none;
+  margin: 4px 0; padding: 0;
+}
+details:not(.card) > .card {
+  background: transparent; border: 0; box-shadow: none;
+  margin: 8px 0; padding: 0;
+}
+details:not(.card) > .card.gold-frame {
+  background: #fffdf4; border: 2px solid var(--gold);
+  border-radius: var(--radius); padding: 16px;
+}
 /* Section attention badge (Derek, Nov 28, 2026): every section starts
  * closed, so a section that needs doing shows a small red dot plus
  * "Needs you" in its summary. Red, not the gold nav-tab badge, so it
