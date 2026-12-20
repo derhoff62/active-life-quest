@@ -400,6 +400,12 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
   for (const f of arrFields) {
     if (!Array.isArray((r as Record<string, unknown>)[f])) (out as unknown as Record<string, unknown>)[f] = [];
   }
+  // Drop null/non-object entries from object arrays: one bad entry
+  // (partial save, old shape) must never crash a tab reading .date.
+  for (const f of ['checkins', 'sleep', 'workouts', 'quests', 'retests', 'painReports', 'volumeChoices', 'balanceTests', 'cardio', 'measurements', 'messages', 'nudges', 'exerciseFeedback', 'goals', 'goalMetrics', 'prs', 'photos', 'progressPhotos', 'assessmentVideos', 'proteinMeals', 'steps'] as const) {
+    const v = (out as unknown as Record<string, unknown>)[f];
+    if (Array.isArray(v)) (out as unknown as Record<string, unknown>)[f] = v.filter((x) => x && typeof x === 'object');
+  }
   if (!Array.isArray((r as Record<string, unknown>).goalMetrics)) out.goalMetrics = [];
   // Migrate stored goal types (Derek, Nov 28, 2026): an older account
   // can hold a goal type that is not a current goal id, so every
@@ -1957,7 +1963,7 @@ export function volumeChoiceForDoc(doc: ProfileDoc, vol: VolumeAdjustment): Volu
   if (vol.tier !== 'ok' && vol.tier !== 'bad') return 'full-plan';
   const today = todayDayKey();
   const entries = (doc.volumeChoices || []).filter(
-    (e) => e.dayKey === today && e.checkinDate === vol.checkinDate && e.tier === vol.tier,
+    (e) => e && e.dayKey === today && e.checkinDate === vol.checkinDate && e.tier === vol.tier,
   );
   const last = entries[entries.length - 1];
   return last ? last.choice : 'adjusted';

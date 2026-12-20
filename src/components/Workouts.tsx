@@ -491,6 +491,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     </div>
   ) : null;
   const painFlag = painFlagOf(doc, vol.tier);
+  // Declared here, before lockReason/customLogBlockedReason and the
+  // Best useMemo below read them. They used to sit after that
+  // useMemo, so Train threw "Cannot access 'correctiveBlock' before
+  // initialization" on every load (Dec 19, 2026 crash).
+  const correctiveBlock = correctiveBlockActive(doc);
+  const correctivePlan = correctivePlanForDoc(doc, doc.sessionMinutes || 30);
   const contraLines = contraActionLines(doc);
   // Record a pain report on the doc (audit item 10). Written with
   // extra plain fields so Coach and painFlagForDoc can read it
@@ -905,9 +911,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   // True when the Best pick runs longer than the time cap, so the
   // player shortens it by 1 set on each move.
   const bestShortened = !!best && workoutTierMinutes(best) > bestCap;
-  const myTemplates = CES_TEMPLATES.filter((t) => doc.assessment?.findings.includes(t.id));
-  const correctiveBlock = correctiveBlockActive(doc);
-  const correctivePlan = correctivePlanForDoc(doc, doc.sessionMinutes || 30);
+  const myTemplates = CES_TEMPLATES.filter((t) => (doc.assessment?.findings || []).includes(t.id));
   const correctiveLoggedToday = doc.quests.some((q) => (q as { kind?: string }).kind === 'corrective-day' && String(q.date || '').slice(0, 10) === todayStr);
   function logCorrectiveDay() {
     if (painFlag.active) { setNotice(painFlag.line); return; }
