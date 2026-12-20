@@ -40,8 +40,9 @@ export default function Gear({ ctx }: { ctx: Ctx }) {
           aim at, and the full list all sit inside. */}
       <details className="card" id="badges">
         <summary>
-          <strong>Badges</strong>
+          <strong>Badges ({earnedCount} of {BADGES.length} earned)</strong>
         </summary>
+        <p className="small muted">Tap All badges below to see every badge and what to do to earn it.</p>
         <p>
           <strong>{earnedCount} of {BADGES.length} earned.</strong>
         </p>

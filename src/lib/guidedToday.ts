@@ -78,8 +78,8 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
   // 1. Check-in first: sleep and energy set how hard today should be.
   push({
     id: 'checkin',
-    title: 'Check in: sleep and energy',
-    why: 'Sleep and energy set how hard today should be.',
+    title: 'Check in: energy and soreness',
+    why: 'Energy and soreness set how hard today should be. Sleep comes from your sleep log in Health.',
     minutes: 'About 1 minute',
     done: loggedToday(doc.checkins),
     action: { label: 'Do my check-in', tab: 'today', anchor: 'today-checkin' },
@@ -91,7 +91,7 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
     push({
       id: 'corrective',
       title: 'Do your assessment',
-      why: 'It sets your starting phase and your corrective work.',
+      why: 'It sets your starting phase (your first step in the plan) and your fix-up moves.',
       minutes: '30 to 45 minutes',
       done: false,
       action: { label: 'Start the assessment', tab: 'train', anchor: 'assessment-retests' },
@@ -110,8 +110,8 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
   } else if (ctx.correctiveFullMinutes <= 0) {
     push({
       id: 'corrective',
-      title: 'Corrective warm-up',
-      why: 'Nothing was flagged in your assessment, so there is no corrective work today.',
+      title: 'Fix-up warm-up',
+      why: 'Nothing was flagged in your assessment, so there are no fix-up moves today.',
       minutes: 'No time needed',
       done: true,
       action: { label: 'Open Train', tab: 'train' },
@@ -120,28 +120,28 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
     const mins = ctx.severeBlock ? ctx.correctiveFullMinutes : Math.max(ctx.correctiveSeparateMinutes, ctx.severeBlock ? ctx.correctiveFullMinutes : 0);
     push({
       id: 'corrective',
-      title: 'Do your corrective day',
+      title: 'Do your fix-up day (corrective work)',
       why: ctx.severeBlock
-        ? 'Fix the imbalance first. This is the work that opens strength training.'
-        : 'The corrective steps that do not fit inside a workout, done on their own day.',
+        ? 'Fix the weak spot first. This is the work that opens strength training.'
+        : 'The fix-up moves that do not fit inside a workout, done on their own day.',
       minutes: `About ${Math.max(1, mins || ctx.correctiveSeparateMinutes || ctx.correctiveFullMinutes)} minutes`,
       done: correctiveDone,
       blocked: ctx.painActive,
       note: ctx.painActive ? ctx.painLine : undefined,
-      action: { label: 'Open my corrective day', tab: 'train' },
+      action: { label: 'Open my fix-up day in Train', tab: 'train' },
     });
   } else {
     push({
       id: 'corrective',
-      title: 'Corrective warm-up, inside your workout',
-      why: 'It comes first in the workout, time-boxed so you still finish on time.',
+      title: 'Fix-up warm-up, inside your workout',
+      why: 'These are the corrective moves from your assessment. They come first in the workout and are kept short so you still finish on time.',
       minutes: `About ${Math.max(1, ctx.correctiveInWorkoutMinutes)} minutes, counted in your workout`,
       done: workoutDone || correctiveDone,
       blocked: ctx.painActive,
       note: ctx.painActive ? ctx.painLine : ctx.correctiveSeparateMinutes > 0
-        ? `About ${ctx.correctiveSeparateMinutes} more minutes go on a separate corrective day.`
+        ? `About ${ctx.correctiveSeparateMinutes} more minutes go on a separate fix-up day.`
         : undefined,
-      action: { label: 'Open Train', tab: 'train' },
+      action: { label: 'Open my workout in Train', tab: 'train' },
     });
   }
 
@@ -150,7 +150,7 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
     push({
       id: 'main',
       title: 'Rest and tell Derek',
-      why: 'Pain today means no workout, cardio, quest, or corrective work.',
+      why: 'Pain today means no workout, cardio, quest, or fix-up work. Rest is the plan today.',
       minutes: 'Rest today',
       done: false,
       blocked: true,
@@ -172,7 +172,7 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
     push({
       id: 'main',
       title: 'Walk and practice balance',
-      why: 'Strength stays locked until a retest improves or Derek approves. Walking and balance stay open.',
+      why: 'Strength stays locked until a retest (a repeat movement check) improves or Derek approves. Walking and balance stay open.',
       minutes: '10 to 30 minutes',
       done: cardioDone || balanceDone,
       action: { label: 'Log a walk', tab: 'health', section: 'cardio' },
@@ -190,7 +190,7 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
     push({
       id: 'main',
       title: 'Light day: walk and balance',
-      why: 'Sleep, energy, or recovery is very low. Light work today, strength stays available in Train with the warning.',
+      why: 'Sleep, energy, or recovery is very low, so light work is the plan today. You can still pick strength in Train, but the warning there applies.',
       minutes: '10 to 30 minutes',
       done: cardioDone || balanceDone || correctiveDone,
       action: { label: 'Log a walk', tab: 'health', section: 'cardio' },
@@ -200,8 +200,8 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
       id: 'main',
       title: ctx.workoutTitle ? `Workout: ${ctx.workoutTitle}` : 'Do your workout',
       why: ctx.recoveryTier === 'ok'
-        ? 'Adjusted for sleep and energy: compounds stay, accessory sets drop. It still counts in full.'
-        : 'Compound lifts first after the warm-up, accessories after, core last.',
+        ? 'Adjusted for sleep and energy: the main lifts stay, the smaller moves drop some sets. It still counts in full.'
+        : 'Main lifts first after the warm-up, smaller moves after, core (stomach and back) last.',
       minutes: ctx.workoutMinutes ? `About ${ctx.workoutMinutes} minutes, warm-up and cool-down counted` : 'Inside your session pick',
       done: workoutDone,
       action: { label: workoutDone ? 'Open Train' : 'Start my workout', tab: 'train' },
@@ -227,13 +227,15 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
     || questToday(doc, 'water') || balanceDone || questToday(doc, 'stretch-quest') || questToday(doc, 'food-quest');
   push({
     id: 'daily',
-    title: 'Steps, water, or today\u2019s quest',
-    why: 'Small daily things add up and earn boss attacks.',
+    title: 'Balance quest, steps, or water',
+    why: 'One small daily thing. The balance quest below counts, and so do steps or water logged in Health.',
     minutes: '2 to 5 minutes',
     done: dailyDone,
     blocked: ctx.painActive,
-    note: ctx.painActive ? 'Quests stay blocked while the pain flag is in force. Water and rest are fine.' : undefined,
-    action: { label: 'Open today\u2019s quest', tab: 'today', anchor: 'today-balance' },
+    note: ctx.painActive ? 'Quests stay blocked while pain is flagged. Water and rest are fine.' : undefined,
+    action: ctx.painActive
+      ? { label: 'Message Derek', tab: 'today', anchor: 'today-messages' }
+      : { label: 'Open the balance quest', tab: 'today', anchor: 'today-balance' },
   });
 
   // 6. Wind down. Sleep logged this evening counts; a morning sleep
@@ -248,6 +250,9 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
     title: 'Wind down for sleep',
     why: 'Sleep tonight sets tomorrow\u2019s energy and recovery.',
     minutes: 'Tonight',
+    note: !winddownDone && new Date().getHours() < 18
+      ? 'This one is for tonight. Nothing to do now. It checks off when you log sleep this evening.'
+      : undefined,
     done: winddownDone,
     action: { label: 'Open sleep', tab: 'health', section: 'sleep' },
   });

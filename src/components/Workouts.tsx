@@ -289,6 +289,19 @@ function entryFromSets(sets: SetEntry[], restSec: number): LogEntry {
   return { w: best?.w || '', s: String(sets.length), r: best?.r || '', rest: String(restSec), sets };
 }
 
+function readSessionDraft<T>(key: string): T | null {
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch { return null; }
+}
+function writeSessionDraft(key: string, value: unknown) {
+  try {
+    if (value === null) window.sessionStorage.removeItem(key);
+    else window.sessionStorage.setItem(key, JSON.stringify(value));
+  } catch { /* Draft saving is a nicety. Never block logging. */ }
+}
+
 export default function Workouts({ ctx }: { ctx: Ctx }) {
   const { doc, update, toast, go } = ctx;
   const [activeId, setActiveId] = useState<string | null>(doc.sessions?.workoutId || null);
@@ -298,7 +311,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   );
   // Draft weight and reps for the next set, per exercise. Prefilled
   // in the player from the last set logged, last time, or the plan.
-  const [draft, setDraft] = useState<Record<string, SetEntry>>({});
+  const [draft, setDraft] = useState<Record<string, SetEntry>>(
+    () => readSessionDraft<Record<string, SetEntry>>('workout-set-draft') || {},
+  );
   // Editing a logged set: which exercise and which set number.
   const [editingSet, setEditingSet] = useState<{ key: string; index: number } | null>(null);
   // Rest timer, restored from the saved session so leaving and
@@ -315,7 +330,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const [restDone, setRestDone] = useState(() => !!(savedRest && !savedRest.running && savedRest.left === 0 && savedRest.label));
   const [restLabel, setRestLabel] = useState(savedRest?.label || '');
   const [showHow, setShowHow] = useState<string | null>(null);
-  const [finishMinutes, setFinishMinutes] = useState('');
+  const [finishMinutes, setFinishMinutes] = useState(() => readSessionDraft<string>('workout-finish-minutes') || '');
   // Backdating (Derek, Nov 25, 2026): the day the workout was done,
   // default today. Up to 7 days back if they forgot to log it.
   // Local date, not UTC: at 9:56 PM PST the UTC date is already
@@ -326,12 +341,14 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   // weight, sets, reps, and rest between sets. Date uses the same
   // backdating window as a planned workout.
   const [showCustom, setShowCustom] = useState(false);
-  const [customRows, setCustomRows] = useState<{ key: number; exerciseId: string; w: string; s: string; r: string; rest: string }[]>([]);
+  const [customRows, setCustomRows] = useState<{ key: number; exerciseId: string; w: string; s: string; r: string; rest: string }[]>(
+    () => readSessionDraft<{ key: number; exerciseId: string; w: string; s: string; r: string; rest: string }[]>('workout-custom-rows') || [],
+  );
   // Search text per custom row, by row key. Filters the move picker so a
   // long list does not have to be scrolled. The picked move always stays
   // in the list, even when it does not match the search text.
   const [customSearch, setCustomSearch] = useState<Record<number, string>>({});
-  const [customMinutes, setCustomMinutes] = useState('');
+  const [customMinutes, setCustomMinutes] = useState(() => readSessionDraft<string>('workout-custom-minutes') || '');
   const [customDate, setCustomDate] = useState(() => todayDayKey());
   // Shortened Best workout (Dec 5, 2026): when the Best workout is the
   // client's own-phase workout but longer than the time they picked,
@@ -344,17 +361,35 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const [timeMin, setTimeMin] = useState<15 | 30 | 45 | 60>(doc.sessionMinutes || 30);
   const [editId, setEditId] = useState<string | null>(null);
   const [editMinutes, setEditMinutes] = useState('');
-  const [regressionPick, setRegressionPick] = useState<Record<string, string>>({});
-  const [finisherDone, setFinisherDone] = useState(false);
-  const [warmupDone, setWarmupDone] = useState(false);
-  const [cooldownDone, setCooldownDone] = useState(false);
+  const [regressionPick, setRegressionPick] = useState<Record<string, string>>(() => {
+    const t = readSessionDraft<{ id: string; regressions: Record<string, string> }>('workout-ticks');
+    return t && doc.sessions?.workoutId && t.id === doc.sessions.workoutId ? t.regressions || {} : {};
+  });
+  const savedTicks = readSessionDraft<{ id: string; finisher: boolean; warmup: boolean; cooldown: boolean; swaps: Record<string, string>; regressions: Record<string, string> }>('workout-ticks');
+  const ticksForSaved = savedTicks && doc.sessions?.workoutId && savedTicks.id === doc.sessions.workoutId ? savedTicks : null;
+  const [finisherDone, setFinisherDone] = useState(!!ticksForSaved?.finisher);
+  const [warmupDone, setWarmupDone] = useState(!!ticksForSaved?.warmup);
+  const [cooldownDone, setCooldownDone] = useState(!!ticksForSaved?.cooldown);
   // "This hurts" shows the resolved replacement right away (see the
   // player below). "Just for today" swaps a move for this session only,
   // without flagging it, and the move is back next time.
   const [hurtsReplacement, setHurtsReplacement] = useState<{ name: string; replacement: string } | null>(null);
-  const [todayOnlySwap, setTodayOnlySwap] = useState<Record<string, string>>({});
+  const [todayOnlySwap, setTodayOnlySwap] = useState<Record<string, string>>(ticksForSaved?.swaps || {});
   const [correctivePain, setCorrectivePain] = useState<Record<string, string>>({});
   const [feedbackFor, setFeedbackFor] = useState<{ kind: 'dislike' | 'hurts'; exerciseId: string; exerciseName: string } | null>(null);
+  const [confirmUndoSet, setConfirmUndoSet] = useState(false);
+  const [confirmSkipStep, setConfirmSkipStep] = useState<number | null>(null);
+  const [confirmFinish, setConfirmFinish] = useState(false);
+  const [pendingStart, setPendingStart] = useState<{ workout: Workout; shorten: boolean } | null>(null);
+  const [confirmCustomCancel, setConfirmCustomCancel] = useState(false);
+  const [confirmRemoveRow, setConfirmRemoveRow] = useState<number | null>(null);
+  const [confirmDiscardResume, setConfirmDiscardResume] = useState(false);
+  const [confirmCorrectivePain, setConfirmCorrectivePain] = useState<string | null>(null);
+  const [confirmUnflagId, setConfirmUnflagId] = useState<string | null>(null);
+  const [confirmUndoDay, setConfirmUndoDay] = useState<string | null>(null);
+  const [historyMsg, setHistoryMsg] = useState('');
+  const saveBusyRef = useRef(false);
+  const logSetBusyRef = useRef(0);
   const [muscleFilter, setMuscleFilter] = useState<'all' | FilterGroup>('all');
   const [equipFilter, setEquipFilter] = useState<string>('all');
   // "Workouts for Phase {phase}" (Derek, Nov 28, 2026): style tabs, no
@@ -380,6 +415,18 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const all = dedupeWorkoutsById([...WORKOUTS, ...PPL_WORKOUTS, ...UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT]);
     return all.some((w) => w.phase === p && styleOf(w.id) === saved) ? saved : null;
   });
+  useEffect(() => { writeSessionDraft('workout-set-draft', Object.keys(draft).length ? draft : null); }, [draft]);
+  useEffect(() => { writeSessionDraft('workout-finish-minutes', finishMinutes || null); }, [finishMinutes]);
+  useEffect(() => { writeSessionDraft('workout-custom-rows', customRows.length ? customRows : null); }, [customRows]);
+  useEffect(() => { writeSessionDraft('workout-custom-minutes', customMinutes || null); }, [customMinutes]);
+  useEffect(() => {
+    if (activeId) {
+      writeSessionDraft('workout-ticks', {
+        id: activeId, finisher: finisherDone, warmup: warmupDone, cooldown: cooldownDone,
+        swaps: todayOnlySwap, regressions: regressionPick,
+      });
+    }
+  }, [activeId, finisherDone, warmupDone, cooldownDone, todayOnlySwap, regressionPick]);
   const timerRef = useRef<number | null>(null);
   // Rest done chime (Dec 19, 2026): the only signal was
   // navigator.vibrate, which Safari on iPhone has never shipped, so
@@ -468,6 +515,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const volChoice = volumeChoiceForDoc(doc, vol);
   const recordVolumeChoice = (choice: 'adjusted' | 'full-plan' | 'light-day') => {
     if (vol.tier !== 'ok' && vol.tier !== 'bad') return;
+    if (choice === volChoice) {
+      toast(choice === 'full-plan' ? 'Full plan is already picked for today.' : choice === 'light-day' ? 'Light day is already picked for today.' : 'Adjusted workout is already picked for today.');
+      return;
+    }
     update((d) => {
       d.volumeChoices = [...(d.volumeChoices || []), makeVolumeChoiceEntry(vol, choice)].slice(-60);
     });
@@ -480,12 +531,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const volumeChoiceButtons = (vol.tier === 'ok' || vol.tier === 'bad') && !painFlagOf(doc, vol.tier).active ? (
     <div>
       <p className="small"><strong>{vol.line}</strong></p>
-      <p className="small muted">Today: {volChoice === 'full-plan' ? 'full plan, your override.' : volChoice === 'light-day' ? 'light day, corrective work, a walk, and balance practice. Strength is still there below if you change your mind.' : 'adjusted workout, compounds kept, accessory and core trimmed.'} Weekly sets may land under target after an adjusted day. That is honest, not a missed target to make up. Do not add the trimmed sets back later in the week.</p>
+      <p className="small muted">Today: {volChoice === 'full-plan' ? 'full plan, your override.' : volChoice === 'light-day' ? 'light day, corrective work, a walk, and balance practice. Strength is still there below if you change your mind.' : 'adjusted workout, main lifts kept, smaller moves and core trimmed.'} Weekly sets may land under target after an adjusted day. That is honest, not a missed target to make up. Do not add the trimmed sets back later in the week.</p>
       <div className="row">
-        <button className={volChoice === 'adjusted' ? 'primary' : ''} onClick={() => recordVolumeChoice('adjusted')}>Use adjusted workout</button>
-        <button className={volChoice === 'full-plan' ? 'primary' : ''} onClick={() => recordVolumeChoice('full-plan')}>Do full plan instead</button>
+        <button aria-pressed={volChoice === 'adjusted'} style={{ maxWidth: '100%', overflowWrap: 'anywhere' }} className={volChoice === 'adjusted' ? 'primary' : ''} onClick={() => recordVolumeChoice('adjusted')}>Use adjusted workout{volChoice === 'adjusted' ? ' (picked)' : ''}</button>
+        <button aria-pressed={volChoice === 'full-plan'} style={{ maxWidth: '100%', overflowWrap: 'anywhere' }} className={volChoice === 'full-plan' ? 'primary' : ''} onClick={() => recordVolumeChoice('full-plan')}>Do full plan instead{volChoice === 'full-plan' ? ' (picked)' : ''}</button>
         {vol.tier === 'bad' && (
-          <button className={volChoice === 'light-day' ? 'primary' : ''} onClick={() => recordVolumeChoice('light-day')}>Corrective, walk, balance instead</button>
+          <button aria-pressed={volChoice === 'light-day'} style={{ maxWidth: '100%', overflowWrap: 'anywhere' }} className={volChoice === 'light-day' ? 'primary' : ''} onClick={() => recordVolumeChoice('light-day')}>Fix-up work, walk, balance instead{volChoice === 'light-day' ? ' (picked)' : ''}</button>
         )}
       </div>
     </div>
@@ -556,7 +607,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           const floorStep = /floor|lying|lie on|hands and knees|on your back|on your stomach/i.test(text);
           return (
             <div key={step} style={{ margin: '6px 0' }}>
-              <p style={{ margin: '2px 0' }}><strong>{step[0].toUpperCase() + step.slice(1)}:</strong> {text}</p>
+              <p style={{ margin: '2px 0' }}><strong>{{ inhibit: 'Release tight spots', lengthen: 'Stretch', activation: 'Wake up the weak muscle', integration: 'Practice the pattern' }[step] || step} ({step}):</strong> {text}</p>
               {floorStep && (
                 <p className="small muted" style={{ margin: '2px 0' }}>
                   Hard to get down to the floor or back up? Do this step seated in a sturdy chair or standing holding a counter, same muscles, smaller range. Never force a floor transfer.
@@ -566,9 +617,13 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                 <p className="notice" style={{ margin: '4px 0' }}>
                   Stop that step. {correctivePain[key]} {DOCTOR_LINE}
                 </p>
-              ) : (
-                <button
+              ) : confirmCorrectivePain === key ? (
+                <span className="row" style={{ marginTop: 4 }}>
+                  <span>Record that this step hurts? Derek sees it, and pain can block workouts until he clears it.</span>
+                  <button className="primary" onClick={() => setConfirmCorrectivePain(null)}>It does not hurt, keep going</button>
+                  <button
                   onClick={() => {
+                    setConfirmCorrectivePain(null);
                     recordPain({
                       exerciseName: `${t.plainName} ${step}`,
                       move: `${t.plainName} ${step}`,
@@ -581,6 +636,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                     toast('Pain recorded. Tell Derek what happened.');
                   }}
                 >
+                  Yes, this step hurts
+                </button>
+                </span>
+              ) : (
+                <button onClick={() => setConfirmCorrectivePain(key)}>
                   This step hurts
                 </button>
               )}
@@ -770,6 +830,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     if (m.has('tilda')) { xp += 5; names.push('Tilda'); }
     if (m.has('miso')) { xp += 5; names.push('Miso'); }
     update((d) => {
+      if ((d.quests || []).some((q) => (q as { kind?: string }).kind === 'rest-day' && String(q.date || '').slice(0, 10) === todayDayKey())) return;
       // Stamped at midday UTC on the local day, like a workout date,
       // so "rest logged today" reads the local day, not the UTC date.
       d.quests.push({ id: `q${Date.now()}`, date: workoutDateIso(todayDayKey()), kind: 'rest-day' });
@@ -788,7 +849,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const mainGoal = doc.goals[0];
   const goalLabel = mainGoal?.label || doc.mainGoal || 'your goal';
   const goalNote =
-    mainGoal?.type === 'stronger' ? 'Compound lifts first, then the rest.'
+    mainGoal?.type === 'stronger' ? 'Main lifts first, then the smaller moves.'
     : mainGoal?.type === 'weight-loss' ? 'Strength first, then log cardio after.'
     : mainGoal?.type === 'move-better' || mainGoal?.type === 'balance' ? 'Starts with your movement warm-up.'
     : mainGoal?.type === 'cardio' || mainGoal?.type === 'endurance' ? 'Then log your cardio minutes after.'
@@ -915,15 +976,44 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const correctiveLoggedToday = doc.quests.some((q) => (q as { kind?: string }).kind === 'corrective-day' && String(q.date || '').slice(0, 10) === todayStr);
   function logCorrectiveDay() {
     if (painFlag.active) { setNotice(painFlag.line); return; }
-    if (correctiveLoggedToday) { setNotice('Corrective day already logged today.'); return; }
+    if (correctiveLoggedToday) { setNotice('Fix-up day already logged today.'); return; }
     update((d) => {
+      if ((d.quests || []).some((q) => (q as { kind?: string }).kind === 'corrective-day' && String(q.date || '').slice(0, 10) === todayDayKey())) return;
       d.quests.push({ id: `q${Date.now()}`, date: workoutDateIso(todayDayKey()), kind: 'corrective-day', minutes: correctivePlan.separateDayMinutes || correctivePlan.fullMinutes });
       d.xp += 10;
       d.mana = Math.min(10, d.mana + 1);
     });
-    setNotice('Corrective day logged. +10 XP. It does not count as a strength workout, so your rest days still count.');
-    toast('Corrective day logged.');
+    setNotice('Fix-up day logged. +10 XP. It does not count as a strength workout, so your rest days still count.');
+    toast('Fix-up day logged.');
   }
+  // Mistap remedy for rest day and fix-up day logs.
+  function undoDayLog(kind: 'rest-day' | 'corrective-day', xp: number, label: string) {
+    update((d) => {
+      const idx = [...(d.quests || [])].map((q, i) => ({ q, i }))
+        .filter(({ q }) => (q as { kind?: string }).kind === kind && String(q.date || '').slice(0, 10) === todayDayKey())
+        .pop()?.i;
+      if (idx === undefined) return;
+      d.quests.splice(idx, 1);
+      d.xp = Math.max(0, d.xp - xp);
+      d.mana = Math.max(0, d.mana - 1);
+    });
+    setConfirmUndoDay(null);
+    setNotice(`${label} undone. You can log it again today.`);
+    toast(`${label} undone.`);
+  }
+  const undoDayBlock = (kind: 'rest-day' | 'corrective-day', xp: number, label: string) => (
+    confirmUndoDay === kind ? (
+      <span className="row" style={{ marginTop: 8 }}>
+        <span>Undo {label}? The XP comes back off.</span>
+        <button className="primary" onClick={() => setConfirmUndoDay(null)}>Keep it logged</button>
+        <button onClick={() => undoDayLog(kind, xp, label)}>Yes, undo it</button>
+      </span>
+    ) : (
+      <div style={{ marginTop: 8 }}>
+        <button onClick={() => setConfirmUndoDay(kind)}>Tapped by mistake? Undo {label}</button>
+      </div>
+    )
+  );
   const startedAt = useRef(Date.now());
 
   useEffect(() => {
@@ -1078,7 +1168,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     };
   }, [sessionActive]);
 
-  function startWorkout(w: Workout, opts?: { shorten?: boolean }) {
+  function startWorkout(w: Workout, opts?: { shorten?: boolean; force?: boolean }) {
     if (!doc.assessmentDone) {
       setNotice('Do the assessment first. It sets your starting phase.');
       return;
@@ -1123,12 +1213,24 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       setNotice('Week 2 and later workouts need the trial or beta access. Start the trial or enter your beta code on Today.');
       return;
     }
+    // Starting a different workout must not silently throw away a
+    // partway workout and its logged sets. Ask first, in the list.
+    const savedOther = doc.sessions && doc.sessions.workoutId !== w.id ? doc.sessions : null;
+    const savedOtherHasWork = !!savedOther && ((savedOther.step || 0) > 0 || Object.keys(savedOther.log || {}).length > 0);
+    if (savedOtherHasWork && !opts?.force) {
+      setPendingStart({ workout: w, shorten: !!opts?.shorten });
+      setNotice('You have a workout partway. Starting a different one throws away your spot and logged sets in it. Pick below.');
+      return;
+    }
+    setPendingStart(null);
+    saveBusyRef.current = false;
     // Start and Resume are taps, so unlock the rest chime here too.
     // That covers a restored rest that ends before the first set.
     unlockRestAudio();
     setNotice('');
-    setWarmupDone(false);
-    setCooldownDone(false);
+    setConfirmFinish(false);
+    setConfirmUndoSet(false);
+    setConfirmSkipStep(null);
     setHurtsReplacement(null);
     // Shortened Best pick: the player drops 1 set on each move.
     // Every other start runs the workout as written.
@@ -1136,12 +1238,22 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     // Resume where the client left off: keep the saved step and the
     // weights and reps already logged, instead of starting over.
     const saved = doc.sessions?.workoutId === w.id ? doc.sessions : null;
+    if (!saved) {
+      // A fresh start clears the last workout's ticks, swaps, and
+      // typed-but-not-logged numbers. A resume keeps all of them.
+      setWarmupDone(false);
+      setCooldownDone(false);
+      setFinisherDone(false);
+      setTodayOnlySwap({});
+      setRegressionPick({});
+      setDraft({});
+      setFinishMinutes('');
+      writeSessionDraft('workout-ticks', null);
+    }
     setActiveId(w.id);
     setWorkoutDate(todayDayKey());
-    setFinisherDone(false);
     setStep(saved ? saved.step : 0);
     setLog((saved?.log as Record<string, LogEntry>) || {});
-    setDraft({});
     const sr = saved?.rest || null;
     if (sr?.running && sr.endsAt && sr.endsAt > Date.now()) {
       setRestEndsAt(sr.endsAt);
@@ -1163,7 +1275,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   }
 
   function completeWorkout(minutesOverride?: number) {
-    if (!active) return;
+    if (!active || saveBusyRef.current) return;
+    const dateRange = workoutDateRange();
+    if (!workoutDate || workoutDate < dateRange.min || workoutDate > dateRange.max) {
+      setNotice('Pick the day you did this workout: today, or up to 7 days ago. Then tap Finish workout again. Your logged sets are still saved.');
+      return;
+    }
     // Backdating: the workout counts on the day it was done, not the
     // day it was logged. Clamped to today back to 7 days ago, no future
     // dates, no older dates. Stamped at midday UTC so the day never
@@ -1177,7 +1294,16 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     // still recorded, but the level reward comes once a day.
     const alreadyTrainedToday = (doc.workouts || []).some((w) => localDayKeyOf(String(w.date)) === todayDayKey());
     const earnsXp = !backdated && !alreadyTrainedToday;
-    const minutes = minutesOverride ?? Math.max(1, Math.round((Date.now() - startedAt.current) / 60000));
+    const elapsedMinutes = Math.round((Date.now() - startedAt.current) / 60000);
+    // Blank minutes: use the clock when it makes sense. A workout
+    // resumed the next day would read as many hours, so fall back to
+    // the plan estimate and say so in the saved message.
+    const minutesEstimated = minutesOverride === undefined && (elapsedMinutes < 1 || elapsedMinutes > 180);
+    const minutes = minutesOverride ?? (minutesEstimated ? estFor(active) : elapsedMinutes);
+    if (!Number.isInteger(minutes)) {
+      setNotice('Enter how long the workout took in whole minutes, like 30. Then tap Finish workout again.');
+      return;
+    }
     // Sanity caps (audit item 9): a typo like 999 lb or 999 minutes is
     // stopped here with a plain reason, before anything saves, so the
     // client can fix the number instead of losing the log.
@@ -1258,6 +1384,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       minutesFull: finishDose.estFull,
       minutesAdjusted: finishDose.est,
     } : undefined;
+    saveBusyRef.current = true;
     update((d) => {
       d.workouts.push({
         id: `w${Date.now()}`,
@@ -1283,8 +1410,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     });
     setActiveId(null);
     setActiveShortened(false);
+    setConfirmFinish(false);
     setLog({});
     setDraft({});
+    setFinishMinutes('');
+    writeSessionDraft('workout-ticks', null);
     setRestLeft(0);
     setRestRunning(false);
     setRestEndsAt(null);
@@ -1312,7 +1442,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         : recoveryAdjustment && recoveryAdjustment.choice === 'full-plan'
           ? ' Full plan done on a low sleep, energy, or recovery day. Derek sees the choice.'
           : '';
-    const savedText = `Workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} ${minuteWord}, +${xpEarned} XP.${adjustedText}${earnsXp ? `${xpParts.length ? ` Includes ${xpParts.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''}${manaAwarded ? ` Mana +${manaAwarded}.` : ''}` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}${baselineText}`;
+    const savedText = `Workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} ${minuteWord}${minutesEstimated ? ' (estimated from the plan, edit it in Workout history below if it was different)' : ''}, +${xpEarned} XP.${adjustedText}${earnsXp ? `${xpParts.length ? ` Includes ${xpParts.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''}${manaAwarded ? ` Mana +${manaAwarded}.` : ''}` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}${baselineText}`;
     setNotice(savedText);
     toast(`Workout saved. ${minutes} ${minuteWord}.`);
   }
@@ -1376,7 +1506,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     }
     setShowCustom(true);
     setCustomDate(todayDayKey());
-    if (customRows.length > 0) return;
+    saveBusyRef.current = false;
+    if (customRows.length > 0) {
+      if (customRows.some((r) => r.w || r.s || r.r)) setNotice('Your half-typed workout is still here. Finish it below, or tap Cancel to throw it away.');
+      return;
+    }
     const used = new Set<string>();
     const rows: { key: number; exerciseId: string; w: string; s: string; r: string; rest: string }[] = [];
     const firstOpt = (() => {
@@ -1421,13 +1555,50 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     }
     // Only rows with a move picked and at least 1 set count. Weight may
     // be blank for bodyweight moves; rest defaults to the move's rest.
+    if (saveBusyRef.current) return;
+    const customRange = workoutDateRange();
+    if (!customDate || customDate < customRange.min || customDate > customRange.max) {
+      setNotice('Pick the day you did this workout: today, or up to 7 days ago. Then tap Save my workout again. Nothing you typed is lost.');
+      return;
+    }
     const rows = customRows.filter((r) => r.exerciseId && (Number(r.s) || 0) > 0);
     if (rows.length === 0) {
-      setNotice('Add at least one move with sets to save your workout.');
+      setNotice('Add at least one move with sets done to save your workout. Type the sets on a row below, then tap Save my workout.');
       return;
+    }
+    const seenMoves = new Set<string>();
+    for (const r of rows) {
+      const name = customOptions.find((o) => o.id === r.exerciseId)?.name || r.exerciseId;
+      if (seenMoves.has(r.exerciseId)) {
+        setNotice(`${name} is on two rows. Put all its sets on one row, and remove the other row.`);
+        return;
+      }
+      seenMoves.add(r.exerciseId);
+      if (!r.r.trim()) {
+        setNotice(`Add reps done for ${name}, or remove that row. Then tap Save my workout again.`);
+        return;
+      }
+      for (const [value, label] of [[r.s, 'sets'], [r.r, 'reps']] as const) {
+        if (!/^\d+$/.test(value.trim())) {
+          setNotice(`${name} ${label}: enter a whole number, like 3. Then tap Save my workout again.`);
+          return;
+        }
+      }
+      if (r.rest.trim() && (!/^\d+$/.test(r.rest.trim()) || Number(r.rest) > 600)) {
+        setNotice(`${name} rest: enter seconds between sets as a whole number up to 600, like 60. Or leave it blank.`);
+        return;
+      }
+      if (r.w.trim() && Number(r.w) === 0) {
+        setNotice(`${name} weight: 0 does not count. Leave weight blank for a bodyweight move, or enter the weight in pounds.`);
+        return;
+      }
     }
     // Sanity caps, same as a planned workout: stop a typo with a plain
     // reason before anything saves.
+    if (customMinutes && !/^\d+$/.test(customMinutes.trim())) {
+      setNotice('Enter how long the workout took in whole minutes, like 30. Or leave it blank and it counts as 30 minutes.');
+      return;
+    }
     if (customMinutes) {
       const mCheck = sanityCheck('sessionMinutes', customMinutes);
       if (!mCheck.ok || Number(customMinutes) <= 0) {
@@ -1495,6 +1666,8 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     }
     const prCount = prNames.length;
     if (met.has('ansel') && prCount > 0) { bonus += 5; bonusNames.push('Ansel'); }
+    saveBusyRef.current = true;
+    const hadUnfinished = !!doc.sessions;
     update((d) => {
       d.workouts.push({
         id: `w${Date.now()}`,
@@ -1509,7 +1682,8 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         // tells Derek at a glance what the workout was.
         customGroups: customGroupsForLog(log),
       });
-      d.sessions = null;
+      // An unfinished planned workout keeps its spot. Logging a
+      // custom workout must not throw it away.
       d.lastWorkoutDate = latestWorkoutDate(d);
       if (earnsXp) d.mana = Math.min(10, d.mana + 2);
       for (const pr of prEntries) d.prs.push(pr);
@@ -1537,7 +1711,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         ? ` Light day picked, strength done anyway${earnsXp ? ', full XP, no penalty' : ''}. No PR counted today. Derek sees the choice.`
         : ` Adjusted for sleep, energy, and recovery${earnsXp ? ', full XP, no penalty' : ''}. No PR counted today.`
       : '';
-    const savedText = `My workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} ${minuteWord}, +${xpEarned} XP.${adjustedText}${earnsXp ? `${bonusNames.length ? ` Includes +5 XP from ${bonusNames.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''}${manaAwarded ? ` Mana +${manaAwarded}.` : ''}` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}${baselineText}`;
+    const savedText = `My workout saved${backdated ? ` for ${new Date(chosenIso).toLocaleDateString()}` : ''}. ${minutes} ${minuteWord}${customMinutes ? '' : ' (blank counted as 30 minutes, edit it in Workout history below if it was different)'}, +${xpEarned} XP.${hadUnfinished ? ' Your unfinished planned workout is still saved where you left it.' : ''}${adjustedText}${earnsXp ? `${bonusNames.length ? ` Includes +5 XP from ${bonusNames.join(' and ')}.` : ''}${prCount ? ` New PR${prCount === 1 ? '' : 's'}: ${prNames.join(', ')} (+10 XP each).` : ''}${manaAwarded ? ` Mana +${manaAwarded}.` : ''}` : `${noXpWhy}${prCount ? ` New PR${prCount === 1 ? '' : 's'} recorded: ${prNames.join(', ')}.` : ''}`}${baselineText}`;
     setNotice(savedText);
     toast(`My workout saved. ${minutes} ${minuteWord}.`);
   }
@@ -1627,6 +1801,19 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       : restRunning || restLeft > 0
         ? `Rest ${Math.floor(restLeft / 60)}:${String(restLeft % 60).padStart(2, '0')}${restRunning ? '' : ' paused'}`
         : null;
+    const leaveWorkout = () => {
+      persistSession(log, step, restRunning && restEndsAt
+        ? { endsAt: restEndsAt, left: restLeft, running: true, label: restLabel }
+        : restLeft > 0 || restDone
+          ? { endsAt: null, left: restLeft, running: false, label: restLabel }
+          : null);
+      setActiveId(null);
+      setActiveShortened(false);
+      setConfirmFinish(false);
+      toast('Spot saved. Resume this workout in Train or on Today when you are ready.');
+    };
+    const totalPlannedSets = sessionExercises.reduce((t, item) => t + item.resolved.exercise.sets, 0);
+    const totalLoggedSets = sessionExercises.reduce((t, item) => t + setsOf(log[item.planned.id]).length, 0);
     return (
       <div>
         <div className="session-sticky-header">
@@ -1634,13 +1821,22 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           <h2 className="session-sticky-title">{ex.name}</h2>
           <div className="session-sticky-meta">
             <span className="session-sticky-set">{headerSetLine}</span>
+            <button type="button" onClick={leaveWorkout} style={{ minHeight: 48, maxWidth: '100%', overflowWrap: 'anywhere' }}>
+              Leave, spot saved
+            </button>
             {headerRestLine && (
               <span className={`session-sticky-rest${restDone ? ' done' : ''}`} aria-hidden="true">{headerRestLine}</span>
             )}
           </div>
         </div>
+        {notice && (
+          <div className="notice" role="alert" style={{ marginTop: 10 }}>
+            {notice}
+          </div>
+        )}
         <div className="card">
           <h2>{active.title}</h2>
+          <p className="small muted">One exercise at a time. Log each set below, rest when the timer shows, then tap Next exercise. Leaving saves your spot and logged sets.</p>
           <p className="muted small">
             Exercise {step + 1} of {sessionExercises.length} · About {playerDose.est} minutes · {active.note || ''}
           </p>
@@ -1700,7 +1896,8 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                     key={item.planned.id}
                     className={i === step ? 'primary' : ''}
                     aria-current={i === step ? 'step' : undefined}
-                    onClick={() => goToStep(i)}
+                    style={{ maxWidth: '100%', overflowWrap: 'anywhere', textAlign: 'left' }}
+                    onClick={() => { setConfirmSkipStep(null); goToStep(i); }}
                   >
                     {i + 1}. {item.resolved.exercise.name}{n > 0 ? ` (${n} set${n === 1 ? '' : 's'} logged)` : ''}
                   </button>
@@ -1764,7 +1961,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             <p>Warm up first. {estFor(active) < 30 ? 2 : 5} minutes easy movement{myTemplates.length > 0 ? ', and your corrective work above counts as part of this warm-up, not extra time on top' : ''}, then 1 light set of your first move. Then start your working sets.</p>
             <p className="small">First move: {warmupFirstName}. Use a light weight you could lift for 3 more reps.</p>
             {warmupDone ? (
-              <p className="small ok" style={{ margin: 0 }}>Warm-up done.</p>
+              <p className="small ok" style={{ margin: 0 }}>Warm-up done. <button onClick={() => setWarmupDone(false)}>Undo</button></p>
             ) : (
               <button className="primary" onClick={() => setWarmupDone(true)}>I did the warm-up</button>
             )}
@@ -1850,7 +2047,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           {feedbackFor && feedbackFor.exerciseId === rawEx.id && (
             <div className="card gold-frame" style={{ marginTop: 10 }}>
               <h4 style={{ margin: '0 0 4px' }}>Why {feedbackFor.kind === 'hurts' ? 'does it hurt' : "don't you like it"}?</h4>
-              <p className="small muted">Derek sees your reason, so he can fix the plan. The move is still swapped out from now on.</p>
+              <p className="small muted">Derek sees your reason, so he can fix the plan. <strong>Tapping a reason swaps this move out from now on.</strong> If you only want it gone today, tap Just for today instead. Tap Cancel to keep the move.</p>
               <div className="row">
                 {([
                   ['too-hard', 'Too hard'],
@@ -1905,7 +2102,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                   </button>
                 ))}
               </div>
-              <button style={{ marginTop: 8 }} onClick={() => setFeedbackFor(null)}>Cancel</button>
+              <button style={{ marginTop: 8 }} onClick={() => setFeedbackFor(null)}>Cancel, keep this move</button>
               <button
                 style={{ marginTop: 8 }}
                 onClick={() => {
@@ -1956,23 +2153,35 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             const cur = draft[logKey] || prefill;
             const setCur = (patch: Partial<SetEntry>) => setDraft((d) => ({ ...d, [logKey]: { ...cur, ...patch } }));
             const logSet = () => {
+              // A fast double-tap must not log the same set twice.
+              const nowTap = Date.now();
+              if (nowTap - logSetBusyRef.current < 700) return;
               // This tap starts the rest, so it is the tap that
               // unlocks the chime for when the rest ends.
               unlockRestAudio();
-              if (cur.w) {
-                const wCheck = sanityCheck('weightLb', cur.w);
-                if (!wCheck.ok) { setNotice(`${ex.name}: ${wCheck.reason}`); return; }
-              }
-              if (cur.r) {
-                const rCheck = sanityCheck('reps', cur.r);
-                if (!rCheck.ok) { setNotice(`${ex.name}: ${rCheck.reason}`); return; }
-              }
-              if (!cur.w && !cur.r) {
-                setNotice('Add the weight or the reps first, then tap Log set. Bodyweight moves only need reps.');
+              const wText = cur.w.trim();
+              const rText = cur.r.trim();
+              if (wText && Number(wText) === 0) {
+                setNotice(`${ex.name}: weight 0 does not count. Leave weight blank for a bodyweight move, or enter the weight in pounds. Then tap Log set again.`);
                 return;
               }
+              if (wText) {
+                const wCheck = sanityCheck('weightLb', wText);
+                if (!wCheck.ok) { setNotice(`${ex.name}: ${wCheck.reason} Fix the weight, then tap Log set again.`); return; }
+              }
+              if (!rText) {
+                setNotice(`${ex.name}: add reps done first, how many you just did. For a timed move, enter the seconds. Then tap Log set.`);
+                return;
+              }
+              if (!/^\d+$/.test(rText) || Number(rText) < 1) {
+                setNotice(`${ex.name}: reps must be a whole number of 1 or more, like 8. Fix the reps, then tap Log set again.`);
+                return;
+              }
+              const rCheck = sanityCheck('reps', rText);
+              if (!rCheck.ok) { setNotice(`${ex.name}: ${rCheck.reason} Fix the reps, then tap Log set again.`); return; }
+              logSetBusyRef.current = nowTap;
               if (editingSet && editingSet.key === logKey) {
-                const sets = doneSets.map((st, i) => (i === editingSet.index ? { w: cur.w.trim(), r: cur.r.trim() } : st));
+                const sets = doneSets.map((st, i) => (i === editingSet.index ? { w: wText, r: rText } : st));
                 const nextLog = { ...log, [logKey]: entryFromSets(sets, ex.restSec) };
                 setLog(nextLog);
                 setEditingSet(null);
@@ -1985,7 +2194,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                 toast(`Set ${editingSet.index + 1} updated.`);
                 return;
               }
-              const sets = [...doneSets, { w: cur.w.trim(), r: cur.r.trim() }];
+              const sets = [...doneSets, { w: wText, r: rText }];
               const nextLog = { ...log, [logKey]: entryFromSets(sets, ex.restSec) };
               setLog(nextLog);
               setNotice('');
@@ -2035,23 +2244,37 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                 <div className="grid2" style={{ marginTop: 10 }}>
                   <div>
                     <label htmlFor={`w-${logKey}`}>Weight (lb)</label>
-                    <input id={`w-${logKey}`} inputMode="decimal" value={cur.w} onChange={(e) => setCur({ w: e.target.value })} placeholder={last?.w ? `Last: ${last.w} lb` : 'lb, blank if bodyweight'} />
+                    <input id={`w-${logKey}`} inputMode="decimal" autoComplete="off" maxLength={7} value={cur.w} onChange={(e) => setCur({ w: e.target.value })} placeholder={last?.w ? `Last: ${last.w} lb` : 'lb, blank if bodyweight'} />
                   </div>
                   <div>
                     <label htmlFor={`r-${logKey}`}>Reps done</label>
-                    <input id={`r-${logKey}`} inputMode="numeric" value={cur.r} onChange={(e) => setCur({ r: e.target.value })} placeholder={ex.reps} />
+                    <input id={`r-${logKey}`} inputMode="numeric" autoComplete="off" maxLength={4} value={cur.r} onChange={(e) => setCur({ r: e.target.value })} placeholder={ex.reps} />
                   </div>
                 </div>
-                <button className="primary log-set-btn" onClick={logSet}>
-                  {editingSet && editingSet.key === logKey
-                    ? `Save set ${editingSet.index + 1}`
-                    : allDone ? 'Log extra set' : `Log set ${nextSet}`}
+                <p className="small muted" style={{ margin: '8px 0 0' }}>Weight in pounds, blank for bodyweight. Reps done is how many you just did. Typed numbers are kept if you leave and come back.</p>
+                <button className="primary log-set-btn" disabled={painFlag.active} onClick={logSet}>
+                  {painFlag.active
+                    ? 'Logging blocked by pain, leave and message Derek'
+                    : editingSet && editingSet.key === logKey
+                      ? `Save set ${editingSet.index + 1}`
+                      : allDone ? 'Log extra set' : `Log set ${nextSet}`}
                 </button>
                 {editingSet && editingSet.key === logKey && (
-                  <button style={{ marginTop: 8 }} onClick={() => setEditingSet(null)}>Cancel editing</button>
+                  <button style={{ marginTop: 8 }} onClick={() => {
+                    setEditingSet(null);
+                    setDraft((d) => { const n = { ...d }; delete n[logKey]; return n; });
+                    toast('Editing cancelled. The logged set is unchanged.');
+                  }}>Cancel editing, keep the logged set</button>
                 )}
-                {doneSets.length > 0 && (
-                  <button style={{ marginTop: 8 }} onClick={undoSet}>Undo last set</button>
+                {doneSets.length > 0 && !confirmUndoSet && (
+                  <button style={{ marginTop: 8 }} onClick={() => setConfirmUndoSet(true)}>Undo last set</button>
+                )}
+                {doneSets.length > 0 && confirmUndoSet && (
+                  <span className="row" style={{ marginTop: 8 }}>
+                    <span>Remove set {doneSets.length} from this exercise?</span>
+                    <button className="primary" onClick={() => setConfirmUndoSet(false)}>Keep the set</button>
+                    <button onClick={() => { setConfirmUndoSet(false); undoSet(); }}>Yes, remove it</button>
+                  </span>
                 )}
                 {restVisible && (
                   <div className={`card rest-card${restDone ? ' done' : ''}`} style={{ marginTop: 12 }}>
@@ -2107,13 +2330,31 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             );
           })()}
           <div className="row" style={{ marginTop: 12 }}>
-            <button disabled={step === 0} onClick={() => goToStep(step - 1)}>
-              Previous exercise
-            </button>
-            {!isLast && (
-              <button className="primary" onClick={() => goToStep(step + 1)}>
+            {step > 0 ? (
+              <button onClick={() => { setConfirmSkipStep(null); goToStep(step - 1); }}>
+                Previous exercise
+              </button>
+            ) : (
+              <span className="small muted">First exercise, nothing before this.</span>
+            )}
+            {!isLast && confirmSkipStep !== step && (
+              <button
+                className="primary"
+                style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }}
+                onClick={() => {
+                  if (setsOf(log[logKey]).length === 0) setConfirmSkipStep(step);
+                  else goToStep(step + 1);
+                }}
+              >
                 Next exercise
               </button>
+            )}
+            {!isLast && confirmSkipStep === step && (
+              <span className="row">
+                <span>No sets logged for {ex.name} yet. Skip it for now? You can come back with Previous exercise.</span>
+                <button className="primary" onClick={() => setConfirmSkipStep(null)}>Stay and log a set</button>
+                <button onClick={() => { setConfirmSkipStep(null); goToStep(step + 1); }}>Yes, skip for now</button>
+              </span>
             )}
             {isLast && (
               <>
@@ -2121,7 +2362,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                   <h3>Cool down</h3>
                   <p>{estFor(active) < 30 ? 2 : 5} minutes easy walk and stretching the tightest area. It is inside the about {estFor(active)} minute total, not added on top.</p>
                   {cooldownDone ? (
-                    <p className="small ok" style={{ margin: 0 }}>Cool-down done.</p>
+                    <p className="small ok" style={{ margin: 0 }}>Cool-down done. <button onClick={() => setCooldownDone(false)}>Undo</button></p>
                   ) : (
                     <button className="primary" onClick={() => setCooldownDone(true)}>I did the cool-down</button>
                   )}
@@ -2133,7 +2374,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                     <>
                       <p className="small" style={{ margin: 0 }}>Goal finisher: {finisher.name} (+5 XP). {finisher.text}</p>
                       {finisherDone ? (
-                        <p className="small ok" style={{ margin: 0 }}>Finisher done. It counts when the workout saves.</p>
+                        <p className="small ok" style={{ margin: 0 }}>Finisher done. It counts when the workout saves. <button onClick={() => setFinisherDone(false)}>Undo</button></p>
                       ) : (
                         <button
                           className="primary"
@@ -2147,8 +2388,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                     </>
                   );
                 })()}
-                <label htmlFor="fin-min" style={{ margin: 0 }}>How long did this workout take? (minutes)</label>
-                <input id="fin-min" inputMode="numeric" value={finishMinutes} onChange={(e) => setFinishMinutes(e.target.value)} placeholder={String(estFor(active))} style={{ maxWidth: 120 }} />
+                <label htmlFor="fin-min" style={{ margin: 0 }}>How long did this workout take? (whole minutes)</label>
+                <input id="fin-min" inputMode="numeric" autoComplete="off" maxLength={4} value={finishMinutes} onChange={(e) => { setFinishMinutes(e.target.value); setConfirmFinish(false); }} placeholder={String(estFor(active))} style={{ maxWidth: 160 }} />
+                <p className="small muted" style={{ margin: 0 }}>Leave it blank and the app uses the time since you started, or about {estFor(active)} minutes if that does not make sense. You can fix the time later in Workout history.</p>
                 <label htmlFor="fin-date" style={{ margin: 0 }}>When did you do this workout?</label>
                 <input
                   id="fin-date"
@@ -2156,25 +2398,37 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                   value={workoutDate}
                   min={workoutDateRange().min}
                   max={workoutDateRange().max}
-                  onChange={(e) => setWorkoutDate(e.target.value)}
-                  style={{ maxWidth: 170 }}
+                  onChange={(e) => { setWorkoutDate(e.target.value); setConfirmFinish(false); }}
+                  style={{ maxWidth: 200 }}
                 />
-                <p className="small muted" style={{ margin: 0 }}>Pick today, or up to 7 days ago if you forgot to log it.</p>
-                <button className="primary" onClick={() => completeWorkout(finishMinutes ? Number(finishMinutes) : undefined)}>Finish workout</button>
+                <p className="small muted" style={{ margin: 0 }}>Pick today, or up to 7 days ago if you forgot to log it. A past day earns no XP.</p>
+                {!confirmFinish ? (
+                  <button className="primary" style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} onClick={() => setConfirmFinish(true)}>
+                    Finish workout
+                  </button>
+                ) : (
+                  <div className="card gold-frame" style={{ marginTop: 8 }}>
+                    <p style={{ margin: '0 0 8px' }}>
+                      <strong>{totalLoggedSets < totalPlannedSets ? 'Finish early?' : 'Finish this workout?'}</strong>{' '}
+                      You logged {totalLoggedSets} of {totalPlannedSets} planned sets
+                      {finishMinutes ? `, ${finishMinutes} minutes` : ''}, for {workoutDate === todayDayKey() ? 'today' : workoutDate || 'a day you still need to pick above'}.
+                      {totalLoggedSets === 0 ? ' No sets are logged, so this saves an empty workout.' : ''}
+                      {' '}Saving cannot be undone here, but the time can be fixed later in Workout history.
+                    </p>
+                    <div className="row">
+                      <button className="primary" style={{ minHeight: 56 }} onClick={() => setConfirmFinish(false)}>
+                        Keep going
+                      </button>
+                      <button style={{ minHeight: 56 }} onClick={() => completeWorkout(finishMinutes.trim() ? Number(finishMinutes) : undefined)}>
+                        Yes, finish and save
+                      </button>
+                    </div>
+                  </div>
+                )}
               </>
             )}
-            <button
-              onClick={() => {
-                persistSession(log, step, restRunning && restEndsAt
-                  ? { endsAt: restEndsAt, left: restLeft, running: true, label: restLabel }
-                  : restLeft > 0 || restDone
-                    ? { endsAt: null, left: restLeft, running: false, label: restLabel }
-                    : null);
-                setActiveId(null);
-                setActiveShortened(false);
-              }}
-            >
-              Leave (saves your spot)
+            <button onClick={leaveWorkout}>
+              Leave, spot and sets saved
             </button>
           </div>
         </div>
@@ -2239,17 +2493,26 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           </p>
         )}
         {flagged.length > 0 && flagged.map((e) => (
-          <p key={e.id} className="small" style={{ margin: '4px 0' }}>
-            You flagged {e.name} ({(doc.hurtExercises || []).includes(e.id) ? 'hurts' : 'do not like'}). It is swapped out.
-            {' '}
-            <button onClick={() => unflagExercise(e.id)}>Unflag</button>
-          </p>
+          <div key={e.id} className="small" style={{ margin: '4px 0' }}>
+            <p style={{ margin: '2px 0' }}>
+              You flagged {e.name} ({(doc.hurtExercises || []).includes(e.id) ? 'hurts' : 'do not like'}). It is swapped out.
+            </p>
+            {confirmUnflagId === e.id ? (
+              <span className="row">
+                <span>Bring {e.name} back into your workouts?</span>
+                <button className="primary" onClick={() => setConfirmUnflagId(null)}>Keep it swapped out</button>
+                <button onClick={() => { setConfirmUnflagId(null); unflagExercise(e.id); }}>Yes, bring it back</button>
+              </span>
+            ) : (
+              <button onClick={() => setConfirmUnflagId(e.id)}>Bring this move back</button>
+            )}
+          </div>
         ))}
         {classFocus && focusFor(w) && (
           <p className="small"><strong>{classFocus.line}</strong></p>
         )}
         <details>
-          <summary>Regressions: easier versions</summary>
+          <summary>Easier versions of each move</summary>
           {w.exercises.map((e) => (
             <p key={e.id} className="small" style={{ margin: '4px 0' }}>
               <strong>{e.name}:</strong> {e.regression}
@@ -2257,8 +2520,8 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           ))}
           <p className="small muted">In the workout, tap "Use the easier version" on any move to switch to it. Tap "I don&apos;t like this move" or "This hurts" and it is swapped out from now on.</p>
         </details>
-        <button className="primary" disabled={!!reason} onClick={() => startWorkout(w)}>
-          {reason ? 'Locked' : 'Start workout'}
+        <button className="primary" disabled={!!reason} style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} onClick={() => startWorkout(w)}>
+          {reason ? 'Locked, see why below' : `Start ${w.title}`}
         </button>
         {reason && <p className="small muted">{reason}</p>}
       </div>
@@ -2296,8 +2559,35 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         })()}
         {!doc.assessmentDone && <div className="notice">Do the assessment first. It sets your starting phase.</div>}
         {assessmentPending(doc) && <div className="notice">Assessment waiting for Derek to review. Your workouts unlock once he approves it.</div>}
+        {pendingStart && (
+          <div className="card gold-frame" role="alert">
+            <h3 style={{ margin: '0 0 4px' }}>You have a workout partway</h3>
+            <p className="small" style={{ margin: '0 0 8px' }}>
+              Starting {pendingStart.workout.title} throws away your spot and logged sets in the partway workout. That cannot be undone.
+            </p>
+            <div className="row">
+              <button className="primary" style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} onClick={() => {
+                const sid = doc.sessions?.workoutId || '';
+                const resumeW = ALL_WORKOUTS.find((x) => x.id === resolveWorkoutId(sid));
+                setPendingStart(null);
+                if (resumeW) startWorkout(resumeW);
+                else setNotice('That partway workout is no longer available. Discard it on Today, then start this one.');
+              }}>
+                Resume my partway workout
+              </button>
+              <button style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} onClick={() => {
+                const next = pendingStart;
+                setPendingStart(null);
+                startWorkout(next.workout, { shorten: next.shorten, force: true });
+              }}>
+                Yes, throw it away and start {pendingStart.workout.title}
+              </button>
+              <button onClick={() => { setPendingStart(null); setNotice(''); }}>Cancel</button>
+            </div>
+          </div>
+        )}
         {notice && (
-          <div className="notice">
+          <div className="notice" role="alert">
             {notice}
             {!doc.assessmentDone && (
               <div style={{ marginTop: 8 }}>
@@ -2338,7 +2628,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
 
       {myTemplates.length > 0 && assessmentApproved(doc) && (correctivePlan.needsSeparateDay || correctiveBlock) && (
         <div className="card">
-          <h3>Separate corrective day</h3>
+          <h3>Separate fix-up day (corrective work)</h3>
           <p>{correctiveBlock ? `About ${correctivePlan.fullMinutes} minutes for the full corrective work. ` : ''}{correctivePlan.separateDayLine}</p>
           {((correctivePlan as unknown as { contraindicationNotes?: string[] }).contraindicationNotes || []).map((note) => <p key={note} className="small">{note}</p>)}
           {correctivePlan.templates.map((plan) => (
@@ -2348,9 +2638,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             </details>
           ))}
           <p className="small muted">Corrective work is not a strength workout. It does not replace your rest days, and it does not move your phase forward on its own. A retest that improves, or Derek approving it in Coach, does that.</p>
-          <button className="primary" disabled={correctiveLoggedToday || painFlag.active} onClick={logCorrectiveDay}>
-            {painFlag.active ? 'Corrective day blocked by pain' : correctiveLoggedToday ? 'Corrective day logged today' : 'Log corrective day (+10 XP)'}
+          <button className="primary" disabled={correctiveLoggedToday || painFlag.active} style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} onClick={logCorrectiveDay}>
+            {painFlag.active ? 'Fix-up day blocked by pain' : correctiveLoggedToday ? 'Fix-up day logged today' : 'I did my fix-up day (+10 XP)'}
           </button>
+          <p className="small muted">Tap only after you did the moves above.</p>
+          {correctiveLoggedToday && undoDayBlock('corrective-day', 10, 'the fix-up day')}
           {painFlag.active && <p className="small muted">{painFlag.line}</p>}
         </div>
       )}
@@ -2359,6 +2651,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <summary>
           <strong>Your equipment</strong>
         </summary>
+        {effectiveEquipment(doc.equipment).length === 0 && (
+          <p>No equipment saved yet. Bodyweight moves are shown until you add gear in the assessment.</p>
+        )}
         <div className="equip-list">
           {effectiveEquipment(doc.equipment).map((e) => (
             <label key={e}>
@@ -2383,15 +2678,16 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           {([15, 30, 45, 60] as const).map((t) => (
             <button
               key={t}
+              aria-pressed={timeMin === t}
               onClick={() => setTimeMin(t)}
               style={timeMin === t ? { background: '#124571', color: '#fff' } : {}}
             >
-              {t === 45 ? '45+ min' : `${t} min`}
+              {t === 45 ? '45+ min' : `${t} min`}{timeMin === t ? ' (picked)' : ''}
             </button>
           ))}
         </div>
         <p className="small muted">
-          {timeMin === 15 && '15 min pick for today: a shortened session, accessory and core sets trimmed first so it fits.'}
+          {timeMin === 15 && '15 min pick for today: a shortened session, smaller-move and core sets trimmed first so it fits.'}
           {timeMin === 30 && '30 min pick: sessions fit 30 minutes, warm-up, corrective work, and cool-down counted. Shorter sessions mean more days a week to hit the same weekly sets.'}
           {timeMin === 45 && '45 min pick: sessions fit 45 minutes, warm-up, corrective work, and cool-down counted.'}
           {timeMin === 60 && '60 min pick: sessions fit 60 minutes, warm-up, corrective work, and cool-down counted. Longer sessions mean fewer days a week.'}
@@ -2405,13 +2701,19 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         {doc.assessmentDone && isRestDay && (
           <div>
             <p><strong>Today is an active rest day.</strong> {style === 'ppl' || style === 'upper-lower' ? 'You trained those same muscles yesterday, so they rest today. A different muscle group is next.' : 'You trained yesterday. Take 1 to 2 rest days between strength days.'}</p>
-            <p className="small muted">{painFlag.active ? 'Rest today. No balance hold, stretch quest, cardio, or corrective work while the pain flag is in force.' : 'Rest well today: a gentle walk, your 2-minute balance hold, and your stretches. No strength workout today. The gym gives the stimulus, recovery builds on it.'}</p>
+            <p className="small muted">{painFlag.active ? 'Rest today. No balance hold, stretch quest, cardio, or corrective work while the pain flag is in force.' : 'Rest well today: a gentle walk, your 2-minute balance hold, and your stretches. No strength workout today. Training is the signal, rest is when your body builds on it.'}</p>
             {restLoggedToday ? (
-              <p>Today is an active rest day, and you logged it. Walk, stretch, balance, and rest well.</p>
+              <div>
+                <p>Today is an active rest day, and you logged it. Walk, stretch, balance, and rest well.</p>
+                {undoDayBlock('rest-day', 5 + (metCompanionIds(doc).has('tilda') ? 5 : 0) + (metCompanionIds(doc).has('miso') ? 5 : 0), 'the rest day')}
+              </div>
             ) : (
-              <button onClick={logRestDay}>
-                Log my rest day (+5 XP)
-              </button>
+              <div>
+                <button className="primary" style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} onClick={logRestDay}>
+                  Log my rest day (+5 XP)
+                </button>
+                <p className="small muted">This says today is a rest day. It does not block a walk or balance practice.</p>
+              </div>
             )}
             {notice && <p className="notice" style={{ marginTop: 8 }}>{notice}</p>}
           </div>
@@ -2434,7 +2736,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         {doc.assessmentDone && best && (
           <div>
             <p><strong>{best.title}</strong> · Phase {best.phase} · about {estFor(best)} minutes{assessmentPending(doc) ? ' (preview, unlocks after Derek approves)' : ''}</p>
-            {bestShortened && <p className="small"><strong>Shortened to fit {bestCap} minutes today:</strong> accessory and core sets are trimmed first, compound lifts stay. The dose below runs about {doseFor(best, bestCap).est} minutes with warm-up, corrective work, and cool-down counted.</p>}
+            {bestShortened && <p className="small"><strong>Shortened to fit {bestCap} minutes today:</strong> smaller-move and core sets are trimmed first, main lifts stay. The dose below runs about {doseFor(best, bestCap).est} minutes with warm-up, corrective work, and cool-down counted.</p>}
             <p className="small muted">{splitLineFor(best)}</p>
             {myTemplates.length > 0 && <p className="small">{correctivePlanForDoc(doc, best.minutes).line}</p>}
             <p className="small">Picked for your goal ({goalLabel}), your gear ({effectiveEquipment(doc.equipment).join(', ')}), and {timeMin} minutes. {goalNote}</p>
@@ -2463,7 +2765,16 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           <p><strong>{painFlag.line}</strong></p>
         )}
         {doc.assessmentDone && !isRestDay && !best && !painFlag.active && (
-          <p>No workout fits right now. Pick one from the list below.</p>
+          <div>
+            <p>No workout fits right now. Pick one from the workout list, or log a walk in Health.</p>
+            <div className="row">
+              <button className="primary" onClick={() => {
+                const el = document.getElementById('phase-workouts');
+                if (el) { (el as HTMLDetailsElement).open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+              }}>Open the workout list</button>
+              <button onClick={() => go('health', 'cardio')}>Log a walk in Health</button>
+            </div>
+          </div>
         )}
       </details>
 
@@ -2480,8 +2791,15 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             {customLogBlockedReason() && <p className="small muted">{customLogBlockedReason()}</p>}
           </>
         )}
-        {showCustom && (
+        {showCustom && customOptions.length === 0 && (
           <div style={{ marginTop: 10 }}>
+            <p>No moves fit your gear and health flags right now, so there is nothing to log here. Tell Derek, and check your equipment in the assessment.</p>
+            <button className="primary" onClick={() => ctx.go('train', undefined, 'assessment-retests')}>Check my equipment</button>
+          </div>
+        )}
+        {showCustom && customOptions.length > 0 && (
+          <div style={{ marginTop: 10 }}>
+            <p className="small muted">Fill one row per move. Sets and reps are needed. Weight can stay blank for bodyweight. What you type is kept if you leave this tab and come back.</p>
             {customRows.map((row) => {
               const opt = customOptions.find((o) => o.id === row.exerciseId);
               const used = new Set(customRows.map((r) => r.exerciseId));
@@ -2505,6 +2823,9 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                       placeholder="Type a move, like squat or row"
                     />
                     <p className="small muted" style={{ margin: '2px 0 0' }}>{visibleOptions.length} of {customOptions.length} moves</p>
+                    {q && visibleOptions.length <= 1 && (
+                      <p className="small muted" style={{ margin: '2px 0 0' }}>No other move matches that search. Clear the search to see every move. The picked move stays picked.</p>
+                    )}
                   </div>
                   <div className="row">
                     <div style={{ flex: 1 }}>
@@ -2523,12 +2844,23 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                         ))}
                       </select>
                     </div>
-                    <button
-                      onClick={() => setCustomRows((rows) => rows.filter((r) => r.key !== row.key))}
-                      disabled={customRows.length <= 1}
-                    >
-                      Remove
-                    </button>
+                    {(row.w || row.s || row.r) && confirmRemoveRow === row.key ? (
+                      <span className="row">
+                        <span>Remove this row and what you typed?</span>
+                        <button className="primary" onClick={() => setConfirmRemoveRow(null)}>Keep the row</button>
+                        <button onClick={() => { setConfirmRemoveRow(null); setCustomRows((rows) => rows.filter((r) => r.key !== row.key)); }}>Yes, remove it</button>
+                      </span>
+                    ) : (
+                      <button
+                        onClick={() => {
+                          if (row.w || row.s || row.r) setConfirmRemoveRow(row.key);
+                          else setCustomRows((rows) => rows.filter((r) => r.key !== row.key));
+                        }}
+                        disabled={customRows.length <= 1}
+                      >
+                        {customRows.length <= 1 ? 'Remove (keep at least one row)' : 'Remove this row'}
+                      </button>
+                    )}
                   </div>
                   {opt?.swappedFrom && (
                     <p className="small muted" style={{ margin: '4px 0' }}>Swapped in: {opt.name} instead of {opt.swappedFrom}, because you do not have the gear for it.</p>
@@ -2537,19 +2869,19 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                   <div className="grid2" style={{ marginTop: 6 }}>
                     <div>
                       <label htmlFor={`cu-w-${row.key}`}>Weight (lb)</label>
-                      <input id={`cu-w-${row.key}`} inputMode="decimal" value={row.w} onChange={(e) => setCustomRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, w: e.target.value } : r)))} placeholder={last?.w ? `Last: ${last.w} lb` : 'lb'} />
+                      <input id={`cu-w-${row.key}`} autoComplete="off" maxLength={7} inputMode="decimal" value={row.w} onChange={(e) => setCustomRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, w: e.target.value } : r)))} placeholder={last?.w ? `Last: ${last.w} lb` : 'lb'} />
                     </div>
                     <div>
                       <label htmlFor={`cu-s-${row.key}`}>Sets done</label>
-                      <input id={`cu-s-${row.key}`} inputMode="numeric" value={row.s} onChange={(e) => setCustomRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, s: e.target.value } : r)))} placeholder="Sets" />
+                      <input id={`cu-s-${row.key}`} autoComplete="off" maxLength={3} inputMode="numeric" value={row.s} onChange={(e) => setCustomRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, s: e.target.value } : r)))} placeholder="Sets" />
                     </div>
                     <div>
                       <label htmlFor={`cu-r-${row.key}`}>Reps done</label>
-                      <input id={`cu-r-${row.key}`} inputMode="numeric" value={row.r} onChange={(e) => setCustomRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, r: e.target.value } : r)))} placeholder="Reps" />
+                      <input id={`cu-r-${row.key}`} autoComplete="off" maxLength={4} inputMode="numeric" value={row.r} onChange={(e) => setCustomRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, r: e.target.value } : r)))} placeholder="Reps" />
                     </div>
                     <div>
                       <label htmlFor={`cu-rest-${row.key}`}>Rest between sets (seconds)</label>
-                      <input id={`cu-rest-${row.key}`} inputMode="numeric" value={row.rest} onChange={(e) => setCustomRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, rest: e.target.value } : r)))} placeholder="Seconds" />
+                      <input id={`cu-rest-${row.key}`} autoComplete="off" maxLength={4} inputMode="numeric" value={row.rest} onChange={(e) => setCustomRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, rest: e.target.value } : r)))} placeholder="Seconds" />
                     </div>
                   </div>
                 </div>
@@ -2557,11 +2889,15 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             })}
             <div className="row" style={{ marginTop: 8 }}>
               <button onClick={addCustomRow} disabled={customRows.length >= customOptions.length}>Add a move</button>
+              {customRows.length >= customOptions.length && (
+                <span className="small muted">Every move that fits your gear is already on a row.</span>
+              )}
             </div>
             <div className="row" style={{ marginTop: 8 }}>
               <div>
-                <label htmlFor="cu-min" style={{ margin: 0 }}>How long did it take? (minutes)</label>
-                <input id="cu-min" inputMode="numeric" value={customMinutes} onChange={(e) => setCustomMinutes(e.target.value)} placeholder="30" style={{ maxWidth: 120 }} />
+                <label htmlFor="cu-min" style={{ margin: 0 }}>How long did it take? (whole minutes)</label>
+                <input id="cu-min" inputMode="numeric" autoComplete="off" maxLength={4} value={customMinutes} onChange={(e) => setCustomMinutes(e.target.value)} placeholder="30" style={{ maxWidth: 160 }} />
+                <p className="small muted" style={{ margin: 0 }}>Blank counts as 30 minutes.</p>
               </div>
               <div>
                 <label htmlFor="cu-date" style={{ margin: 0 }}>When did you do this workout?</label>
@@ -2574,13 +2910,27 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                   onChange={(e) => setCustomDate(e.target.value)}
                   style={{ maxWidth: 170 }}
                 />
-                <p className="small muted" style={{ margin: 0 }}>Pick today, or up to 7 days ago if you forgot to log it.</p>
+                <p className="small muted" style={{ margin: 0 }}>Pick today, or up to 7 days ago if you forgot to log it. A past day earns no XP.</p>
               </div>
             </div>
-            <div className="row" style={{ marginTop: 8 }}>
-              <button className="primary" onClick={saveCustomWorkout}>Save my workout</button>
-              <button onClick={() => { setShowCustom(false); setCustomRows([]); setCustomSearch({}); }}>Cancel</button>
-            </div>
+            {notice && <div className="notice" role="alert" style={{ marginTop: 10 }}>{notice}</div>}
+            {!confirmCustomCancel ? (
+              <div className="row" style={{ marginTop: 8 }}>
+                <button className="primary" style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} onClick={saveCustomWorkout}>Save my workout</button>
+                <button onClick={() => {
+                  if (customRows.some((r) => r.w || r.s || r.r) || customMinutes) setConfirmCustomCancel(true);
+                  else { setShowCustom(false); setCustomRows([]); setCustomSearch({}); }
+                }}>Cancel</button>
+              </div>
+            ) : (
+              <div style={{ marginTop: 8 }}>
+                <p className="small" style={{ margin: '0 0 8px' }}>Throw away this half-typed workout? It has not been saved.</p>
+                <div className="row">
+                  <button className="primary" onClick={() => setConfirmCustomCancel(false)}>Keep typing</button>
+                  <button onClick={() => { setConfirmCustomCancel(false); setShowCustom(false); setCustomRows([]); setCustomSearch({}); setCustomMinutes(''); }}>Yes, throw it away</button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </details>
@@ -2597,14 +2947,35 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           <div className="card">
             <h3>Resume your workout</h3>
             <p>You left {resumeW ? resumeW.title : 'a workout'} partway.{resumeW ? ` The full session runs about ${estFor(resumeW)} minutes.` : ''}</p>
-            <button
-              className="primary"
-              disabled={!!resumeReason || !resumeW}
-              onClick={() => { if (resumeW) startWorkout(resumeW); }}
-            >
-              {resumeReason ? 'Locked' : 'Resume'}
-            </button>
-            {resumeReason && <p className="small muted">{resumeReason}</p>}
+            <div className="row">
+              <button
+                className="primary"
+                style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }}
+                disabled={!!resumeReason || !resumeW}
+                onClick={() => { if (resumeW) startWorkout(resumeW); }}
+              >
+                {resumeReason ? 'Locked, see why below' : 'Resume this workout'}
+              </button>
+              {!confirmDiscardResume && (
+                <button onClick={() => setConfirmDiscardResume(true)}>Discard it</button>
+              )}
+            </div>
+            {confirmDiscardResume && (
+              <div style={{ marginTop: 8 }}>
+                <p className="small" style={{ margin: '0 0 8px' }}>Discard this partway workout and lose your spot and logged sets? This cannot be undone.</p>
+                <div className="row">
+                  <button className="primary" onClick={() => setConfirmDiscardResume(false)}>Keep it</button>
+                  <button onClick={() => {
+                    update((d) => { d.sessions = null; });
+                    setConfirmDiscardResume(false);
+                    setActiveId(null);
+                    writeSessionDraft('workout-ticks', null);
+                    toast('Unfinished workout discarded.');
+                  }}>Yes, discard it</button>
+                </div>
+              </div>
+            )}
+            {resumeReason && <p className="small muted">{resumeReason} Your spot stays saved until you can resume, or discard it above.</p>}
           </div>
         );
       })()}
@@ -2688,17 +3059,18 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
 
       <details className="card">
         <summary>
-          <strong>My week: training days and splits</strong>
+          <strong>My week: training days and workout rotation</strong>
         </summary>
-        <p className="small">How long is each session?</p>
+        <p className="small">How long is each session? Tapping a pick saves it right away and rebuilds your week to fit.</p>
         <div className="row">
           {([30, 45, 60] as const).map((m) => (
             <button
               key={m}
+              aria-pressed={pickMinutes === m}
               onClick={() => choosePlan(daysPerWeek, savedStyle, m)}
               style={pickMinutes === m ? { background: '#124571', color: '#fff' } : {}}
             >
-              {m} minutes
+              {m} minutes{pickMinutes === m ? ' (picked)' : ''}
             </button>
           ))}
         </div>
@@ -2708,10 +3080,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           {[2, 3, 4, 5, 6].map((d) => (
             <button
               key={d}
+              aria-pressed={plan.days === d}
               onClick={() => choosePlan(d, savedStyle, pickMinutes)}
               style={plan.days === d ? { background: '#124571', color: '#fff' } : {}}
             >
-              {d} days
+              {d} days{plan.days === d ? ' (picked)' : ''}
             </button>
           ))}
         </div>
@@ -2720,10 +3093,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           {TRAINING_STYLES.map((s) => (
             <button
               key={s.id}
+              aria-pressed={style === s.id}
               onClick={() => choosePlan(daysPerWeek, s.id, pickMinutes)}
-              style={style === s.id ? { background: '#124571', color: '#fff' } : {}}
+              style={style === s.id ? { background: '#124571', color: '#fff', maxWidth: '100%', overflowWrap: 'anywhere' } : { maxWidth: '100%', overflowWrap: 'anywhere' }}
             >
-              {s.name}
+              {s.name}{style === s.id ? ' (picked)' : ''}
             </button>
           ))}
         </div>
@@ -2764,8 +3138,8 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                 {resolveSessionForDoc(t.exercises, doc).filter((i) => i.resolved.swappedFrom).map((i) => (
                   <p key={i.planned.id} className="small muted">Swapped: {i.resolved.exercise.name} in for {i.resolved.swappedFrom} ({swapBecause(i.resolved)}).</p>
                 ))}
-                <button className="primary" disabled={!!trackReason} onClick={() => startWorkout(trackWorkout)}>
-                  {trackReason ? 'Locked' : 'Start this track'}
+                <button className="primary" disabled={!!trackReason} style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} onClick={() => startWorkout(trackWorkout)}>
+                  {trackReason ? 'Locked, see why below' : `Start ${t.name}`}
                 </button>
                 {trackReason && <p className="small muted">{trackReason}</p>}
                 {!trackReason && t.locked && <p className="small muted">{t.locked}</p>}
@@ -2818,7 +3192,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         )}
       </details>
 
-      <details>
+      <details id="phase-workouts">
         <summary>
           <strong>Workouts for Phase {phase}{assessmentPending(doc) ? ' (preview)' : ''}</strong>
           {workoutAttention && <AttentionBadge />}
@@ -2828,6 +3202,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           {listStyles.map((s) => (
             <button
               key={s.id}
+              aria-pressed={effectiveListStyle === s.id}
               onClick={() => setListStyle(effectiveListStyle === s.id ? null : s.id)}
               style={effectiveListStyle === s.id
                 ? { background: '#124571', color: '#fff' }
@@ -2835,15 +3210,24 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                   ? { border: '2px solid #124571' }
                   : {}}
             >
-              {s.name}
+              {s.name}{effectiveListStyle === s.id ? ' (showing)' : ''}
             </button>
           ))}
         </div>
+        {phaseListWorkouts.length === 0 && (
+          <div>
+            <p>No Phase {phase} workout matches the Find a workout filters above.</p>
+            <button className="primary" onClick={() => { setMuscleFilter('all'); setEquipFilter('all'); }}>Clear filters and show workouts</button>
+          </div>
+        )}
         {effectiveListStyle && (
           <p className="small muted">{TRAINING_STYLES.find((s) => s.id === effectiveListStyle)?.blurb}</p>
         )}
-        {!effectiveListStyle && (
-          <p className="small muted">No workouts shown until you pick a style above.</p>
+        {!effectiveListStyle && phaseListWorkouts.length > 0 && (
+          <p className="small muted">Tap a style above to see its workouts. Your saved style is outlined.</p>
+        )}
+        {effectiveListStyle && shownListWorkouts.length === 0 && (
+          <p>No workout in this style matches the filters. Clear the filters in Find a workout above.</p>
         )}
         {shownListWorkouts.map(workoutCard)}
       </details>
@@ -2852,22 +3236,36 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <summary>
           <strong>Workout history</strong>
         </summary>
-        {doc.workouts.length === 0 && <p className="muted">No workouts logged yet.</p>}
+        {doc.workouts.length === 0 && (
+          <div>
+            <p className="muted">No workouts logged yet. Your first finished workout will show here.</p>
+            <button className="primary" onClick={() => {
+              const el = document.getElementById('best-workout');
+              if (el) { (el as HTMLDetailsElement).open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+            }}>Go to Best for you today</button>
+          </div>
+        )}
+        {historyMsg && <p className="notice" role="alert">{historyMsg}</p>}
         {[...doc.workouts].reverse().slice(0, 10).map((w) => (
           <div key={w.id as string} style={{ borderTop: '1px solid #d7e3ee', padding: '8px 0' }}>
             <div className="row space">
               <span><strong>{String(w.title || w.workoutId)}</strong> · {new Date(String(w.date)).toLocaleDateString()} · {Number(w.minutes || w.duration_minutes || 0)} min</span>
-              <button onClick={() => { setEditId(w.id as string); setEditMinutes(String(w.minutes || w.duration_minutes || '')); }}>Edit time</button>
+              <button onClick={() => { setHistoryMsg(''); setEditId(w.id as string); setEditMinutes(String(w.minutes || w.duration_minutes || '')); }}>Edit time</button>
             </div>
             {editId === w.id && (
               <div className="row" style={{ marginTop: 6 }}>
-                <input inputMode="numeric" value={editMinutes} onChange={(e) => setEditMinutes(e.target.value)} style={{ maxWidth: 120 }} aria-label="Workout minutes" />
+                <label htmlFor={`edit-min-${String(w.id)}`} style={{ margin: 0 }}>Minutes</label>
+                <input id={`edit-min-${String(w.id)}`} inputMode="numeric" autoComplete="off" maxLength={4} value={editMinutes} onChange={(e) => setEditMinutes(e.target.value)} style={{ maxWidth: 160 }} />
                 <button
                   className="primary"
                   onClick={() => {
+                    if (!/^\d+$/.test(editMinutes.trim()) || Number(editMinutes) <= 0) {
+                      setHistoryMsg('Enter the workout time in whole minutes above 0, like 30. Then tap Save time again.');
+                      return;
+                    }
                     const check = sanityCheck('sessionMinutes', editMinutes);
-                    if (!check.ok || Number(editMinutes) <= 0) {
-                      toast(Number(editMinutes) <= 0 ? 'Enter minutes above 0.' : check.reason);
+                    if (!check.ok) {
+                      setHistoryMsg(`${check.reason} Then tap Save time again.`);
                       return;
                     }
                     update((d) => {
@@ -2875,11 +3273,13 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                       if (x) { x.minutes = Number(editMinutes); x.duration_minutes = Number(editMinutes); }
                     });
                     setEditId(null);
+                    setHistoryMsg('');
                     toast('Workout time saved.');
                   }}
                 >
                   Save time
                 </button>
+                <button onClick={() => { setEditId(null); setHistoryMsg(''); }}>Cancel, keep the old time</button>
               </div>
             )}
           </div>

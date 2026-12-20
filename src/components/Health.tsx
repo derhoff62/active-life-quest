@@ -13,8 +13,9 @@ import type { Ctx } from '../App';
 // Food. Strength and Balance are education sections (Derek, Dec 18,
 // 2026); the workouts live in Train. Cardio carries the weekly
 // target. Food is optional and off by default, same as before.
-// Note: switching sections unmounts the other log forms, the same as
-// switching tabs did before, so a half-typed log does not carry over.
+// Note: switching sections unmounts the other log forms. Cardio,
+// Sleep, and Nutrition keep half-typed drafts in session storage, so
+// switching sections does not lose typed work.
 export type HealthSection = 'strength' | 'balance' | 'cardio' | 'sleep' | 'food';
 
 const SECTIONS: { id: HealthSection; label: string }[] = [
@@ -37,18 +38,27 @@ export default function Health({ ctx, section, onSection }: { ctx: Ctx; section:
         <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={autoMood(doc)?.face} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
       </div>
       <p className="small muted">Strength, balance, cardio, sleep, and nutrition, in one place. Pick one below. XP means experience points, earned for showing up, and they raise your level.</p>
-      <div className="row" role="tablist" aria-label="Daily habits">
+      <div className="row" role="group" aria-label="Daily habits">
         {SECTIONS.map((s) => (
           <button
             key={s.id}
             className={section === s.id ? 'primary' : ''}
             onClick={() => onSection(s.id)}
+            aria-pressed={section === s.id}
             aria-current={section === s.id ? 'true' : undefined}
+            style={{ flex: '1 1 30%', minWidth: 0, paddingLeft: 8, paddingRight: 8 }}
           >
             {s.label}
           </button>
         ))}
       </div>
+      <p className="small" aria-live="polite">
+        {section === 'strength' && 'Strength is reading only. Your workouts are in Train, at the bottom of the screen.'}
+        {section === 'balance' && 'Balance is reading and practice tips. Balance work itself is built into your workouts in Train.'}
+        {section === 'cardio' && 'Next step: open Log cardio below and enter the minutes you did. The reading cards above it are optional.'}
+        {section === 'sleep' && 'Next step: open Log sleep below and enter last night. The reading cards are optional.'}
+        {section === 'food' && 'Nutrition is optional. Protein and water can be logged even while Nutrition is off.'}
+      </p>
       {section === 'strength' && <Strength ctx={ctx} />}
       {section === 'balance' && <Balance ctx={ctx} />}
       {section === 'cardio' && <Cardio ctx={ctx} />}

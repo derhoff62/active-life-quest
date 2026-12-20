@@ -39,6 +39,34 @@ const LOCAL_FAQS = [
 export default function Faq({ ctx }: { ctx: Ctx }) {
   const { doc, update, toast } = ctx;
   const [open, setOpen] = useState<string | null>(null);
+  // Reminder contact is typed locally and saved when the field is
+  // left, not on every keystroke with a toast each time.
+  const [reminderEmail, setReminderEmail] = useState(doc.reminderEmail || '');
+  const [reminderPhone, setReminderPhone] = useState(doc.reminderPhone || '');
+  const [reminderMsg, setReminderMsg] = useState('');
+  const emailLooksValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reminderEmail.trim());
+  const saveReminderEmail = () => {
+    const value = reminderEmail.trim();
+    if (value && !emailLooksValid) {
+      setReminderMsg('That email does not look complete. Check it, like name@example.com. It was not saved.');
+      return;
+    }
+    if (value === (doc.reminderEmail || '')) return;
+    update((d) => { d.reminderEmail = value; if (!value) d.reminderEmailOk = false; });
+    setReminderMsg(value ? 'Reminder email saved.' : 'Reminder email cleared. Email reminders are off.');
+    toast('Reminder contact saved.');
+  };
+  const saveReminderPhone = () => {
+    const value = reminderPhone.trim();
+    if (value && value.replace(/\D/g, '').length < 7) {
+      setReminderMsg('That phone number looks too short. Check it. It was not saved.');
+      return;
+    }
+    if (value === (doc.reminderPhone || '')) return;
+    update((d) => { d.reminderPhone = value; if (!value) d.reminderTextOk = false; });
+    setReminderMsg(value ? 'Reminder phone saved.' : 'Reminder phone cleared. Text reminders are off.');
+    toast('Reminder contact saved.');
+  };
   const trialEnd = trialEndsAt(doc);
   const trialEndDate = trialEnd ? new Date(trialEnd) : null;
   const trialActive = trialEndDate !== null && trialEndDate.getTime() > Date.now();
@@ -47,7 +75,7 @@ export default function Faq({ ctx }: { ctx: Ctx }) {
       <div className="card">
         <h2>About Derek, pricing, and the beta</h2>
         <p>
-          <strong>Derek Hoffman</strong>, NASM certified personal trainer, certified nutrition coach, and corrective exercise specialist, in Centralia and Chehalis, Washington. Active Life Personal Training by Derek is online coaching only, with no in-person location for this app. Questions: activelifepersonal@gmail.com.
+          <strong>Derek Hoffman</strong>, NASM certified personal trainer, certified nutrition coach, and corrective exercise specialist, in Centralia and Chehalis, Washington. Active Life Personal Training by Derek is online coaching only, with no in-person location for this app. Questions: <a href="mailto:activelifepersonal@gmail.com">activelifepersonal@gmail.com</a>.
         </p>
         <p>
           <strong>Price after the beta:</strong> $150 a month, $420 for 3 months, $810 for 6 months, or $1,530 for 12 months. Two people in one household are $135 a month each.
@@ -71,17 +99,19 @@ export default function Faq({ ctx }: { ctx: Ctx }) {
         <p><strong>Photos and videos stay private.</strong> Only you and Derek see a photo or video you send him. Posting one anywhere else takes your separate permission first. To have one deleted, ask Derek. Filming is always optional.</p>
         <p><strong>The board is the one public place.</strong> It is off unless you turn it on. Your guardian name is public there, so do not use your real name as your guardian name if you want to stay anonymous. Your real name, email, weight, measurements, and photos are never on the board.</p>
         <p><strong>Scope.</strong> Derek cannot fix, treat, diagnose, or cure pain. This is general coaching education, not medical care. For pain or a health condition, see your doctor or physical therapist, and tell Derek so he can adjust your plan.</p>
-        <p><strong>Deleting your information.</strong> Ask Derek at activelifepersonal@gmail.com and he will delete your account information, plus any photo or video you emailed him.</p>
+        <p><strong>Deleting your information.</strong> Ask Derek at <a href="mailto:activelifepersonal@gmail.com">activelifepersonal@gmail.com</a> and he will delete your account information, plus any photo or video you emailed him. Deleting your whole account yourself is at the bottom of the app, under Delete my account. It asks you to confirm first, because it cannot be undone.</p>
       </div>
       <div className="card">
         <h2>Frequently asked questions</h2>
+        <p className="small muted">Tap a question to open its answer. Tap it again to close it.</p>
         {[...LOCAL_FAQS, ...FAQS].map((f, i) => (
           <div key={i} style={{ borderTop: '1px solid #d7e3ee', padding: '10px 0' }}>
             <button
-              style={{ width: '100%', textAlign: 'left', border: 'none', background: 'none', padding: 0, minHeight: 0, color: '#124571', fontWeight: 700 }}
+              style={{ width: '100%', textAlign: 'left', border: 'none', background: 'none', padding: '12px 0', minHeight: 48, color: '#124571', fontWeight: 700, overflowWrap: 'anywhere' }}
               onClick={() => setOpen(open === f.q ? null : f.q)}
+              aria-expanded={open === f.q}
             >
-              {f.q}
+              {open === f.q ? 'Close: ' : 'Open: '}{f.q}
             </button>
             {open === f.q && <p style={{ marginTop: 6 }}>{f.a}</p>}
           </div>
@@ -96,14 +126,14 @@ export default function Faq({ ctx }: { ctx: Ctx }) {
             style={!doc.largeText ? { background: '#124571', color: '#fff' } : {}}
             aria-pressed={!doc.largeText}
           >
-            Standard
+            Standard{!doc.largeText ? ' (current)' : ''}
           </button>
           <button
             onClick={() => { if (!doc.largeText) { update((d) => { d.largeText = true; }); toast('Text size set to Large.'); } }}
             style={doc.largeText ? { background: '#124571', color: '#fff', fontSize: '1.15rem' } : { fontSize: '1.15rem' }}
             aria-pressed={doc.largeText}
           >
-            Large
+            Large{doc.largeText ? ' (current)' : ''}
           </button>
         </div>
         <div className="switch-row">
@@ -121,18 +151,21 @@ export default function Faq({ ctx }: { ctx: Ctx }) {
         <h4>Reminders</h4>
         <p>Email and phone for reminders if you forget to log in. We only use them to remind you, never to share them.</p>
         <label htmlFor="reminder-email">Email for reminders</label>
-        <input id="reminder-email" type="email" value={doc.reminderEmail || ''} onChange={(e) => { update((d) => { d.reminderEmail = e.target.value; }); toast('Reminder contact saved.'); }} />
+        <input id="reminder-email" type="email" autoComplete="email" placeholder="e.g. name@example.com" value={reminderEmail} onChange={(e) => setReminderEmail(e.target.value)} onBlur={saveReminderEmail} />
         <label htmlFor="reminder-phone">Phone for reminders</label>
-        <input id="reminder-phone" type="tel" value={doc.reminderPhone || ''} onChange={(e) => { update((d) => { d.reminderPhone = e.target.value; if (!e.target.value.trim()) d.reminderTextOk = false; }); toast('Reminder contact saved.'); }} />
+        <input id="reminder-phone" type="tel" autoComplete="tel" placeholder="e.g. 360-555-0123" value={reminderPhone} onChange={(e) => setReminderPhone(e.target.value)} onBlur={saveReminderPhone} />
+        <p className="small muted">Tap outside the box to save. Nothing is saved while you are still typing.</p>
+        {reminderMsg && <p className={reminderMsg.includes('not saved') ? 'error' : 'ok'}>{reminderMsg}</p>}
         <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: 0 }}>
-          <input type="checkbox" checked={doc.reminderEmailOk === true} onChange={(e) => { update((d) => { d.reminderEmailOk = e.target.checked; }); toast('Reminder contact saved.'); }} style={{ width: 'auto', minHeight: 0 }} />
+          <input type="checkbox" checked={doc.reminderEmailOk === true} disabled={!emailLooksValid} onChange={(e) => { saveReminderEmail(); update((d) => { d.reminderEmailOk = e.target.checked; }); toast(e.target.checked ? 'Email reminders on.' : 'Email reminders off.'); }} style={{ width: 'auto', minHeight: 0 }} />
           <span>Email me a reminder if I forget to log in or check in.</span>
         </label>
         <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: 0 }}>
-          <input type="checkbox" checked={doc.reminderTextOk === true} disabled={!(doc.reminderPhone || '').trim()} onChange={(e) => { update((d) => { d.reminderTextOk = e.target.checked; }); toast('Reminder contact saved.'); }} style={{ width: 'auto', minHeight: 0 }} />
+          <input type="checkbox" checked={doc.reminderTextOk === true} disabled={!reminderPhone.trim()} onChange={(e) => { saveReminderPhone(); update((d) => { d.reminderTextOk = e.target.checked; }); toast(e.target.checked ? 'Text reminders on.' : 'Text reminders off.'); }} style={{ width: 'auto', minHeight: 0 }} />
           <span>Text me a reminder if I forget to log in or check in.</span>
         </label>
-        {!(doc.reminderPhone || '').trim() && <p className="small muted">Add a phone number above to turn this on.</p>}
+        {!emailLooksValid && <p className="small muted">Add a complete email above to turn email reminders on.</p>}
+        {!reminderPhone.trim() && <p className="small muted">Add a phone number above to turn text reminders on.</p>}
         <p className="small muted">No reminders are sent yet, so nothing will arrive by email or text for now. Derek will turn them on later. Your email and phone here are only for reminders, never shared.</p>
       </div>
     </div>

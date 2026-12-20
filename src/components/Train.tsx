@@ -16,7 +16,7 @@ import { nextRetestDueWeek } from '../lib/badges';
 // retest week) instead of starting open. Nothing is removed: the old
 // Assessment tab lives here, whole.
 export default function Train({ ctx }: { ctx: Ctx }) {
-  const { doc } = ctx;
+  const { doc, go } = ctx;
   const level = levelForXp(doc.xp);
   const retestDue = nextRetestDueWeek(doc) !== null;
   const needsAssessment = !doc.assessmentDone || assessmentPending(doc) || retestDue;
@@ -32,7 +32,29 @@ export default function Train({ ctx }: { ctx: Ctx }) {
         <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={autoMood(doc)?.face} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
       </div>
       <p className="small" style={{ textAlign: 'center' }}>Your goal: <strong>{goalLabel}</strong> · Phase {phase}{phaseName ? ` (${phaseName})` : ''}{assessmentPending(doc) ? ', provisional (not final yet) until Derek approves your assessment' : ''}</p>
-      <p className="small muted" style={{ textAlign: 'center' }}>A phase is one step in your training plan. Each step builds on the last, and a retest checks your movement before you move up. XP means experience points, earned for showing up.</p>
+      <p className="small muted" style={{ textAlign: 'center' }}>A phase is one step in your training plan. Each step builds on the last, and a retest (a repeat movement check) checks your movement before you move up. XP means experience points, earned for showing up.</p>
+      {needsAssessment && (
+        <div className="card gold-frame">
+          <h3 style={{ margin: '0 0 4px' }}>
+            {!doc.assessmentDone ? 'Start here: your assessment' : assessmentPending(doc) ? 'Your assessment is with Derek' : 'A retest is due'}
+          </h3>
+          <p className="small" style={{ margin: '0 0 8px' }}>
+            {!doc.assessmentDone
+              ? 'Workouts below stay locked until the assessment sets your starting phase. It takes 30 to 45 minutes.'
+              : assessmentPending(doc)
+                ? 'Workouts unlock once Derek approves it. You can look at your answers below. Nothing else is needed from you right now.'
+                : 'The retest checks your movement again before your phase moves up. Derek reviews it first.'}
+          </p>
+          <button
+            type="button"
+            className="primary"
+            style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }}
+            onClick={() => go('train', undefined, 'assessment-retests')}
+          >
+            {!doc.assessmentDone ? 'Start the assessment' : assessmentPending(doc) ? 'See my assessment' : 'Open the retest'}
+          </button>
+        </div>
+      )}
       <Workouts ctx={ctx} />
       <details className="card" id="assessment-retests">
         <summary>

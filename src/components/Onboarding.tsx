@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Ctx } from '../App';
-import { CLASSES, CLASS_GOOD_FOR, CLASS_SUGGESTED_GOALS, DEFAULT_EQUIPMENT, EQUIPMENT_NOTES, EQUIPMENT_OPTIONS, GOAL_TYPES, SPELLS } from '../lib/data';
+import { CLASS_GOOD_FOR, CLASS_SUGGESTED_GOALS, CLASSES, EQUIPMENT_NOTES, EQUIPMENT_OPTIONS, GOAL_TYPES, SPELLS } from '../lib/data';
 import { checkinFrequenciesForMode, normalizeCheckinFrequency } from '../lib/store';
 import type { ClassId } from '../lib/types';
 import GuardianAvatar from './GuardianAvatar';
@@ -18,29 +18,153 @@ import {
 const COLORS = [...GUARDIAN_COLORS];
 const GEMS = [...GUARDIAN_GEMS];
 
+type CheckinFrequency = 'daily' | '1x-month' | '2x-month' | '3x-month' | '4x-month';
+
+// Picks save on this device as they are made, keyed to the signed-in
+// email. Leaving, refreshing, or tapping another tab used to throw
+// every pick away. The draft clears once the save lands.
+interface OnboardingDraft {
+  step: number;
+  name: string;
+  classId: ClassId;
+  color: string;
+  gem: string;
+  cape: boolean;
+  look: 'Female' | 'Male';
+  hair: string;
+  build: 'Slim' | 'Athletic' | 'Strong';
+  skinColor: string;
+  bodyColor: string;
+  armColor: string;
+  legColor: string;
+  capeColor: string;
+  skippedLook: boolean;
+  goal: string;
+  goalTouched: boolean;
+  why: string;
+  equipment: string[];
+  checkinMode: 'text' | 'live-call';
+  checkinFrequency: CheckinFrequency;
+  reminderPhone: string;
+  reminderEmailOk: boolean;
+  reminderTextOk: boolean;
+}
+
+function draftKey(email: string): string {
+  return `active-life-quest-onboarding-draft-v1:${encodeURIComponent((email || 'local').toLowerCase())}`;
+}
+
+function loadDraft(email: string): Partial<OnboardingDraft> | null {
+  try {
+    const raw = localStorage.getItem(draftKey(email));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<OnboardingDraft>;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+// "Bodyweight only" and a list of gear cannot both be true. Picking
+// gear unpicks Bodyweight only, and picking Bodyweight only clears
+// the gear, so Derek never sees a contradictory list.
+function toggleEquipment(prev: string[], item: string): string[] {
+  if (prev.includes(item)) return prev.filter((x) => x !== item);
+  if (item === 'Bodyweight only') return ['Bodyweight only'];
+  return [...prev.filter((x) => x !== 'Bodyweight only'), item];
+}
+
+const SELECTED = { background: '#124571', color: '#fff' } as const;
+
 export default function Onboarding({ ctx }: { ctx: Ctx }) {
-  const { update, go } = ctx;
-  const [step, setStep] = useState(1);
-  const [name, setName] = useState('');
-  const [classId, setClassId] = useState<ClassId>('Guardian');
-  const [color, setColor] = useState('Navy');
-  const [gem, setGem] = useState('Sapphire');
-  const [cape, setCape] = useState(true);
-  const [look, setLook] = useState<'Female' | 'Male'>('Female');
-  const [hair, setHair] = useState('Long');
-  const [build, setBuild] = useState<'Slim' | 'Athletic' | 'Strong'>('Athletic');
-  const [skinColor, setSkinColor] = useState('Light');
-  const [bodyColor, setBodyColor] = useState('Navy');
-  const [armColor, setArmColor] = useState('Navy');
-  const [legColor, setLegColor] = useState('Navy');
-  const [capeColor, setCapeColor] = useState('Crimson');
+  const { doc, update, go } = ctx;
+  const [draft] = useState<Partial<OnboardingDraft> | null>(() => loadDraft(doc.email));
+  const [step, setStep] = useState(draft?.step === 2 ? 2 : 1);
+  const [name, setName] = useState(draft?.name || '');
+  const [classId, setClassId] = useState<ClassId>(draft?.classId || 'Guardian');
+  const [color, setColor] = useState(draft?.color || 'Navy');
+  const [gem, setGem] = useState(draft?.gem || 'Sapphire');
+  const [cape, setCape] = useState(draft?.cape ?? true);
+  const [look, setLook] = useState<'Female' | 'Male'>(draft?.look || 'Female');
+  const [hair, setHair] = useState(draft?.hair || 'Long');
+  // Remember the hair picked for each look, so toggling Female/Male
+  // and back does not throw the first pick away.
+  const [hairByLook, setHairByLook] = useState<Record<'Female' | 'Male', string>>({
+    Female: draft?.look === 'Male' ? DEFAULT_HAIR.Female : draft?.hair || DEFAULT_HAIR.Female,
+    Male: draft?.look === 'Male' ? draft?.hair || DEFAULT_HAIR.Male : DEFAULT_HAIR.Male,
+  });
+  const [build, setBuild] = useState<'Slim' | 'Athletic' | 'Strong'>(draft?.build || 'Athletic');
+  const [skinColor, setSkinColor] = useState(draft?.skinColor || 'Light');
+  const [bodyColor, setBodyColor] = useState(draft?.bodyColor || 'Navy');
+  const [armColor, setArmColor] = useState(draft?.armColor || 'Navy');
+  const [legColor, setLegColor] = useState(draft?.legColor || 'Navy');
+  const [capeColor, setCapeColor] = useState(draft?.capeColor || 'Crimson');
   const [showPartColors, setShowPartColors] = useState(false);
-  const [skippedLook, setSkippedLook] = useState(false);
+  const [skippedLook, setSkippedLook] = useState(Boolean(draft?.skippedLook));
+  const [confirmSkip, setConfirmSkip] = useState(false);
+  // Snapshot of the picks a skip replaced, so Skip can be undone.
+  const [preSkip, setPreSkip] = useState<Partial<OnboardingDraft> | null>(null);
+  const [nameError, setNameError] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const nameRef = useRef<HTMLInputElement | null>(null);
+  const phoneRef = useRef<HTMLInputElement | null>(null);
+  const equipmentRef = useRef<HTMLDivElement | null>(null);
+  const topRef = useRef<HTMLDivElement | null>(null);
+  const prevStep = useRef(step);
+
   const CLASS_PALETTES: Record<ClassId, { color: string; body: string; arm: string; leg: string; cape: string }> = {
     Guardian: { color: 'Navy', body: 'Navy', arm: 'Navy', leg: 'Navy', cape: 'Crimson' },
     Ranger: { color: 'Forest', body: 'Forest', arm: 'Forest', leg: 'Brown', cape: 'Forest' },
     Spellweaver: { color: 'Purple', body: 'Purple', arm: 'Purple', leg: 'Purple', cape: 'Purple' },
   };
+
+  const [goal, setGoal] = useState(draft?.goal || CLASS_SUGGESTED_GOALS[draft?.classId || 'Guardian']?.[0] || 'weight-loss');
+  const [goalTouched, setGoalTouched] = useState(Boolean(draft?.goalTouched));
+  const [why, setWhy] = useState(draft?.why || '');
+  // Start honest: bodyweight only. Dumbbells used to come pre-picked,
+  // so a beginner with no dumbbells got dumbbell moves in the plan.
+  const [equipment, setEquipment] = useState<string[]>(
+    Array.isArray(draft?.equipment) ? draft.equipment
+      : doc.equipment && doc.equipment.length > 0 ? doc.equipment
+        : ['Bodyweight only'],
+  );
+  const [checkinMode, setCheckinMode] = useState<'text' | 'live-call'>(draft?.checkinMode || 'text');
+  const [checkinFrequency, setCheckinFrequency] = useState<CheckinFrequency>(draft?.checkinFrequency || 'daily');
+  // Remember the live-call pick across a toggle to text and back.
+  const [liveFrequency, setLiveFrequency] = useState<CheckinFrequency>(
+    draft?.checkinFrequency && draft.checkinFrequency !== 'daily' ? draft.checkinFrequency : '1x-month',
+  );
+  const [reminderPhone, setReminderPhone] = useState(draft?.reminderPhone || '');
+  const [reminderEmailOk, setReminderEmailOk] = useState(Boolean(draft?.reminderEmailOk));
+  const [reminderTextOk, setReminderTextOk] = useState(Boolean(draft?.reminderTextOk));
+
+  // Step changes land at the top of the new step. Next and Back sit
+  // at the bottom, so without this the new step opened mid-scroll
+  // and the first question was easy to miss.
+  useEffect(() => {
+    if (prevStep.current !== step) {
+      prevStep.current = step;
+      topRef.current?.scrollIntoView({ block: 'start' });
+    }
+  }, [step]);
+
+  useEffect(() => {
+    if (savingRef.current) return;
+    const next: OnboardingDraft = {
+      step, name, classId, color, gem, cape, look, hair, build, skinColor,
+      bodyColor, armColor, legColor, capeColor, skippedLook, goal, goalTouched,
+      why, equipment, checkinMode, checkinFrequency, reminderPhone,
+      reminderEmailOk, reminderTextOk,
+    };
+    try {
+      localStorage.setItem(draftKey(doc.email), JSON.stringify(next));
+    } catch {
+      /* storage full or unavailable: the form still works this visit */
+    }
+  }, [doc.email, step, name, classId, color, gem, cape, look, hair, build, skinColor, bodyColor, armColor, legColor, capeColor, skippedLook, goal, goalTouched, why, equipment, checkinMode, checkinFrequency, reminderPhone, reminderEmailOk, reminderTextOk]);
+
   const pickClass = (id: ClassId) => {
     const cur = CLASS_PALETTES[classId];
     const untouched = color === cur.color && bodyColor === cur.body && armColor === cur.arm && legColor === cur.leg && capeColor === cur.cape;
@@ -49,6 +173,10 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
       const next = CLASS_PALETTES[id];
       setColor(next.color); setBodyColor(next.body); setArmColor(next.arm); setLegColor(next.leg); setCapeColor(next.cape);
     }
+    // Suggest the new class goal only until the client picks a goal
+    // themselves. Going Back and tapping Next used to reset a goal
+    // they had already chosen.
+    if (!goalTouched) setGoal(CLASS_SUGGESTED_GOALS[id]?.[0] || 'weight-loss');
   };
   const setOverallColor = (c: string) => {
     setColor(c);
@@ -57,20 +185,117 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
     setLegColor(c);
     setCapeColor(c);
   };
-  const [goal, setGoal] = useState('weight-loss');
-  const [why, setWhy] = useState('');
-  const [equipment, setEquipment] = useState<string[]>([...DEFAULT_EQUIPMENT]);
-  const [checkinMode, setCheckinMode] = useState<'text' | 'live-call'>('text');
-  const [checkinFrequency, setCheckinFrequency] = useState<'daily' | '1x-month' | '2x-month' | '3x-month' | '4x-month'>('daily');
-  const [reminderPhone, setReminderPhone] = useState('');
-  const [reminderEmailOk, setReminderEmailOk] = useState(false);
-  const [reminderTextOk, setReminderTextOk] = useState(false);
 
-  const EQUIP = EQUIPMENT_OPTIONS;
+  const lookTouched =
+    name.trim() !== '' || classId !== 'Guardian' || color !== 'Navy' || gem !== 'Sapphire'
+    || !cape || look !== 'Female' || hair !== 'Long' || build !== 'Athletic'
+    || skinColor !== 'Light' || bodyColor !== 'Navy' || armColor !== 'Navy'
+    || legColor !== 'Navy' || capeColor !== 'Crimson';
+
+  function doSkip() {
+    setPreSkip({
+      name, classId, color, gem, cape, look, hair, build, skinColor,
+      bodyColor, armColor, legColor, capeColor,
+    });
+    setConfirmSkip(false);
+    setSkippedLook(true);
+    setName('Brave Beginner');
+    setClassId('Guardian');
+    setColor('Navy'); setBodyColor('Navy'); setArmColor('Navy'); setLegColor('Navy'); setCapeColor('Crimson');
+    setGem('Sapphire'); setCape(true); setLook('Female'); setHair('Long'); setBuild('Athletic'); setSkinColor('Light');
+    if (!goalTouched) setGoal(CLASS_SUGGESTED_GOALS.Guardian?.[0] || 'weight-loss');
+    setStep(2);
+  }
+
+  function undoSkip() {
+    if (!preSkip) return;
+    setName(preSkip.name || '');
+    setClassId(preSkip.classId || 'Guardian');
+    setColor(preSkip.color || 'Navy');
+    setGem(preSkip.gem || 'Sapphire');
+    setCape(preSkip.cape ?? true);
+    setLook(preSkip.look || 'Female');
+    setHair(preSkip.hair || 'Long');
+    setBuild(preSkip.build || 'Athletic');
+    setSkinColor(preSkip.skinColor || 'Light');
+    setBodyColor(preSkip.bodyColor || 'Navy');
+    setArmColor(preSkip.armColor || 'Navy');
+    setLegColor(preSkip.legColor || 'Navy');
+    setCapeColor(preSkip.capeColor || 'Crimson');
+    setSkippedLook(false);
+    setPreSkip(null);
+    setStep(1);
+  }
+
+  function nextFromLook() {
+    const clean = name.trim();
+    if (!clean) {
+      setNameError('Your guardian needs a name first. Type one in the Guardian name box above, or tap "Skip the look for now" below and start as Brave Beginner.');
+      nameRef.current?.focus();
+      nameRef.current?.scrollIntoView({ block: 'center' });
+      return;
+    }
+    if (!/[a-z0-9]/i.test(clean)) {
+      setNameError('That name is only symbols. Use at least one letter or number, for example Brave Beginner.');
+      nameRef.current?.focus();
+      return;
+    }
+    setNameError('');
+    setSkippedLook(false);
+    setStep(2);
+  }
+
+  function saveAndGo() {
+    if (savingRef.current) return;
+    if (equipment.length === 0) {
+      setSaveError('Pick at least one equipment option above. If you have no gear, pick "Bodyweight only". Derek builds your workouts around what you pick here.');
+      equipmentRef.current?.scrollIntoView({ block: 'start' });
+      return;
+    }
+    const phone = reminderPhone.trim();
+    if (phone) {
+      const digits = phone.replace(/\D/g, '');
+      if (!/^[+()\-.\s\d]+$/.test(phone) || digits.length < 7 || digits.length > 15) {
+        setSaveError('That phone number does not look complete. Check it and fix it, or clear the box to skip phone reminders. Nothing is saved yet.');
+        phoneRef.current?.focus();
+        return;
+      }
+    }
+    setSaveError('');
+    // One save only: a double tap used to add the 20 XP twice.
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      localStorage.removeItem(draftKey(doc.email));
+    } catch {
+      /* ignore */
+    }
+    update((d) => {
+      d.guardian = { name: name.trim() || 'Brave Beginner', classId, color, gem, cape, look, hair, build, skinColor, bodyColor, armColor, legColor, capeColor };
+      d.guardianPicked = true;
+      d.tutorialDone = true;
+      d.equipment = equipment;
+      d.checkinMode = checkinMode;
+      d.checkinFrequency = checkinFrequency;
+      d.reminderPhone = phone;
+      d.reminderEmailOk = reminderEmailOk;
+      d.reminderTextOk = phone ? reminderTextOk : false;
+      if (phone && !(d.reminderEmail || '').trim() && (d.email || '').trim()) d.reminderEmail = d.email.trim();
+      const gt = GOAL_TYPES.find((g) => g.id === goal);
+      d.goals = [{ type: goal as never, label: gt?.label || 'My goal', why: why.trim(), started: new Date().toISOString() }];
+      d.mainGoal = gt?.label || '';
+      d.xp += 20;
+    });
+    // Land on the assessment itself, opened. Plain go('train') left
+    // people at the top of Train with the assessment collapsed at
+    // the bottom, under the workouts.
+    go('train', undefined, 'assessment-retests');
+  }
 
   if (step === 1) {
     return (
-      <div className="card">
+      <div className="card" ref={topRef}>
+        <p className="small muted" style={{ margin: '0 0 4px' }}>Step 1 of 2: your guardian</p>
         <h2>Pick your guardian</h2>
         <ol className="how-steps">
           <li>Pick your guardian look, or skip it and customize later in Gear.</li>
@@ -79,16 +304,16 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
           <li>Derek reviews every assessment himself before your workouts unlock.</li>
           <li>After Derek approves it, find your next step on Today and start your first workout.</li>
         </ol>
-        <p className="small muted">Nothing here is a test you can fail. The assessment finds where to start, so the plan fits you.</p>
-        <p>Your guardian walks the journey with you. Pick a class, then give them a name. You can customize later in Gear, so this does not have to be perfect.</p>
+        <p className="small muted">Nothing here is a test you can fail. The assessment finds where to start, so the plan fits you. Your picks save on this device as you go, so you can leave and come back.</p>
+        <p>Your guardian is your character in the game. They walk the journey with you. Pick a class, then give them a name. You can customize later in Gear, so this does not have to be perfect.</p>
         {CLASSES.map((c) => (
-          <div key={c.id} className="card" style={{ margin: '8px 0' }}>
+          <div key={c.id} className="card" style={{ margin: '8px 0', ...(classId === c.id ? { borderColor: '#124571', borderWidth: 2 } : {}) }}>
             <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: 0 }}>
-              <input type="radio" name="class" checked={classId === c.id} onChange={() => pickClass(c.id)} style={{ width: 'auto', minHeight: 0 }} />
-              <span>
-                <strong>{c.name}</strong>: {c.description}
+              <input type="radio" name="class" checked={classId === c.id} onChange={() => pickClass(c.id)} style={{ marginTop: 2 }} />
+              <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                <strong>{c.name}</strong>{classId === c.id ? ' (picked)' : ''}: {c.description}
                 <br /><span className="small">{CLASS_GOOD_FOR[c.id] || ''}</span>
-                <br /><span className="small muted">Starting spells: {c.spells.map((id) => SPELLS.find((sp) => sp.id === id)?.name || id).join(' and ')}</span>
+                <br /><span className="small muted">Starting game moves: {c.spells.map((id) => SPELLS.find((sp) => sp.id === id)?.name || id).join(' and ')}</span>
               </span>
             </label>
           </div>
@@ -96,60 +321,82 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
         <div className="guardian-sticky-preview">
           <GuardianAvatar guardian={{ name: name.trim() || 'Your guardian', classId, color, gem, cape, look, hair, build, skinColor, bodyColor, armColor, legColor, capeColor }} level={1} size="compact" label={`${name.trim() || 'Your guardian'} the ${classId} · Level 1`} />
           <div className="guardian-preview-text">
-            <strong>{name.trim() || 'Your guardian'} the {classId}</strong>
+            <strong style={{ overflowWrap: 'anywhere' }}>{name.trim() || 'Your guardian'} the {classId}</strong>
             <p className="small muted" style={{ margin: '2px 0 0' }}>Level 1 · {look} · {HAIR_LABELS[hair] || hair}</p>
           </div>
         </div>
-        <label>Guardian look</label>
-        <div className="row">
+        <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>Guardian look</p>
+        <div className="row" role="group" aria-label="Guardian look">
           {(['Female', 'Male'] as const).map((l) => (
-            <button key={l} type="button" onClick={() => { setLook(l); setHair(DEFAULT_HAIR[l]); }} style={look === l ? { background: '#124571', color: '#fff' } : {}}>
-              {l}
+            <button
+              key={l}
+              type="button"
+              aria-pressed={look === l}
+              onClick={() => { setLook(l); setHair(hairByLook[l]); }}
+              style={{ flex: '1 1 120px', ...(look === l ? SELECTED : {}) }}
+            >
+              {look === l ? '✓ ' : ''}{l}
             </button>
           ))}
         </div>
-        <label>Hair style</label>
-        <div className="row">
+        <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>Hair style</p>
+        <div className="row" role="group" aria-label="Hair style">
           {HAIR_OPTIONS[look].map((h) => (
-            <button key={h} type="button" onClick={() => setHair(h)} style={hair === h ? { background: '#124571', color: '#fff' } : {}}>
-              {HAIR_LABELS[h] || h}
+            <button
+              key={h}
+              type="button"
+              aria-pressed={hair === h}
+              onClick={() => { setHair(h); setHairByLook((prev) => ({ ...prev, [look]: h })); }}
+              style={hair === h ? SELECTED : {}}
+            >
+              {hair === h ? '✓ ' : ''}{HAIR_LABELS[h] || h}
             </button>
           ))}
         </div>
-        <label>Skin color</label>
-        <div className="row">
+        <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>Skin color</p>
+        <div className="row" role="group" aria-label="Skin color">
           {SKIN_TONES.map((s) => (
             <button
               key={s}
               type="button"
               onClick={() => setSkinColor(s)}
-              style={skinColor === s ? { background: '#124571', color: '#fff', borderColor: '#c9a227', borderWidth: 2 } : {}}
+              style={skinColor === s ? { ...SELECTED, borderColor: '#c9a227', borderWidth: 2 } : {}}
               aria-pressed={skinColor === s}
             >
               <span aria-hidden style={{ display: 'inline-block', width: 14, height: 14, borderRadius: '50%', background: SKIN_HEX[s], marginRight: 6, verticalAlign: 'middle', border: '1px solid #5b6b7a' }} />
-              {s}
+              {skinColor === s ? '✓ ' : ''}{s}
             </button>
           ))}
         </div>
-        <label>Build</label>
-        <div className="row">
+        <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>Build</p>
+        <div className="row" role="group" aria-label="Build">
           {BUILD_OPTIONS.map((b) => (
-            <button key={b} type="button" onClick={() => setBuild(b)} style={build === b ? { background: '#124571', color: '#fff' } : {}}>
-              {b}
+            <button key={b} type="button" aria-pressed={build === b} onClick={() => setBuild(b)} style={{ flex: '1 1 100px', ...(build === b ? SELECTED : {}) }}>
+              {build === b ? '✓ ' : ''}{b}
             </button>
           ))}
         </div>
         <label htmlFor="g-name">Guardian name</label>
-        <input id="g-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Brave Beginner" />
+        <input
+          id="g-name"
+          ref={nameRef}
+          value={name}
+          onChange={(e) => { setName(e.target.value); setNameError(''); }}
+          placeholder="e.g. Brave Beginner"
+          maxLength={40}
+          autoComplete="off"
+        />
+        <p className="small muted">This is your character's name, not yours. It can be anything you like.</p>
         <div className="grid2">
           <div>
             <label htmlFor="g-color">Overall color</label>
             <select id="g-color" value={color} onChange={(e) => setOverallColor(e.target.value)}>
               {COLORS.map((c) => <option key={c}>{c}</option>)}
             </select>
+            <p className="small muted">Changing this sets the body, arms, legs, and cape to match.</p>
           </div>
           <div>
-            <label htmlFor="g-gem">Gem</label>
+            <label htmlFor="g-gem">Gem color</label>
             <select id="g-gem" value={gem} onChange={(e) => setGem(e.target.value)}>
               {GEMS.map((g) => <option key={g}>{g}</option>)}
             </select>
@@ -182,26 +429,33 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
             </div>
           </>
         )}
-        <label style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <input type="checkbox" checked={cape} onChange={(e) => setCape(e.target.checked)} style={{ width: 'auto', minHeight: 0 }} /> Cape
+        <label style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: 48 }}>
+          <input type="checkbox" checked={cape} onChange={(e) => setCape(e.target.checked)} /> Wear a cape
         </label>
+        {nameError && <div className="error" role="alert">{nameError}</div>}
         <div className="row" style={{ marginTop: 12 }}>
-          <button className="primary" disabled={!name.trim()} onClick={() => { setSkippedLook(false); setGoal(CLASS_SUGGESTED_GOALS[classId]?.[0] || 'weight-loss'); setStep(2); }}>Next: my goal</button>
+          <button className="primary" onClick={nextFromLook} style={{ flex: '1 1 220px', minHeight: 56 }}>Next: my goal and equipment</button>
         </div>
+        {!name.trim() && (
+          <p className="small muted" style={{ marginTop: 8 }}>Type a guardian name above to use Next, or skip the look below.</p>
+        )}
         <p className="small muted" style={{ marginTop: 10 }}>
           In a hurry? Skip the look and start as Brave Beginner, a Guardian with the standard look. You can customize later in Gear. You will still pick your goal and equipment next, so Derek can build the right plan.
         </p>
-        <p>
-          <button onClick={() => {
-            setSkippedLook(true);
-            setName('Brave Beginner');
-            setClassId('Guardian');
-            setColor('Navy'); setBodyColor('Navy'); setArmColor('Navy'); setLegColor('Navy'); setCapeColor('Crimson');
-            setGem('Sapphire'); setCape(true); setLook('Female'); setHair('Long'); setBuild('Athletic'); setSkinColor('Light');
-            setGoal(CLASS_SUGGESTED_GOALS.Guardian?.[0] || 'weight-loss');
-            setStep(2);
-          }}>Skip the look for now</button>
-        </p>
+        {!confirmSkip && (
+          <p>
+            <button onClick={() => (lookTouched ? setConfirmSkip(true) : doSkip())}>Skip the look for now</button>
+          </p>
+        )}
+        {confirmSkip && (
+          <div className="notice" role="alert">
+            <p><strong>Skip your picks?</strong> You have changed the look above. Skipping clears those picks and starts you as Brave Beginner with the standard look. You can undo the skip on the next screen.</p>
+            <div className="row">
+              <button className="primary" onClick={doSkip} style={{ flex: '1 1 180px' }}>Yes, skip my picks</button>
+              <button onClick={() => setConfirmSkip(false)} style={{ flex: '1 1 180px' }}>Keep my picks</button>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -210,109 +464,133 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
   const suggestedGoals = [...GOAL_TYPES.filter((g) => suggested.includes(g.id)), ...GOAL_TYPES.filter((g) => !suggested.includes(g.id))];
 
   return (
-    <div className="card">
-      <h2>Your goal and your gear</h2>
+    <div className="card" ref={topRef}>
+      <p className="small muted" style={{ margin: '0 0 4px' }}>Step 2 of 2: goal and equipment</p>
+      <h2>Your goal and equipment</h2>
       {skippedLook && (
-        <p className="small muted">You skipped the guardian look, so you will start as Brave Beginner, a Guardian with the standard look. You can customize later in Gear. Your goal and equipment still matter, so pick those here.</p>
+        <div className="notice">
+          <p style={{ margin: '0 0 8px' }}>You skipped the guardian look, so you will start as Brave Beginner, a Guardian with the standard look. You can customize later in Gear. Your goal and equipment still matter, so pick those here.</p>
+          {preSkip && (
+            <button onClick={undoSkip}>Undo skip and get my picks back</button>
+          )}
+        </div>
       )}
-      <p className="small">Good for your {classId}: {suggested.map((id) => GOAL_TYPES.find((g) => g.id === id)?.label).filter(Boolean).join(', ')}. These are suggested first. You can still pick any goal.</p>
+      <p className="small">Good for your {classId}: {suggested.map((id) => GOAL_TYPES.find((g) => g.id === id)?.label).filter(Boolean).join(', ')}. These are listed first below. You can still pick any goal.</p>
       <label htmlFor="g-goal">What is your main goal?</label>
       <select
         id="g-goal"
         value={goal}
-        onChange={(e) => setGoal(e.target.value)}
+        onChange={(e) => { setGoal(e.target.value); setGoalTouched(true); }}
       >
         {suggestedGoals.map((g) => (
           <option key={g.id} value={g.id}>
-            {suggested.includes(g.id) ? `★ ${g.label}` : g.label}
+            {suggested.includes(g.id) ? `${g.label} (suggested for your class)` : g.label}
           </option>
         ))}
       </select>
       <label htmlFor="g-why">Why does it matter to you? (optional)</label>
-      <input id="g-why" value={why} onChange={(e) => setWhy(e.target.value)} placeholder="In your own words" />
-      <label>How do you want to check in with Derek?</label>
-      <div className="row">
+      <textarea id="g-why" rows={2} value={why} onChange={(e) => setWhy(e.target.value)} placeholder="In your own words" maxLength={300} />
+      <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>How do you want to check in with Derek?</p>
+      <div className="row" role="group" aria-label="Check-in type">
         {([['text', 'Text check-in in the app'], ['live-call', 'Live video call with Derek']] as const).map(([v, label]) => (
-          <button key={v} type="button" onClick={() => { setCheckinMode(v); setCheckinFrequency(normalizeCheckinFrequency(v, checkinFrequency)); }} style={checkinMode === v ? { background: '#124571', color: '#fff' } : {}}>
-            {label}
+          <button
+            key={v}
+            type="button"
+            aria-pressed={checkinMode === v}
+            onClick={() => {
+              setCheckinMode(v);
+              setCheckinFrequency(v === 'live-call' ? liveFrequency : normalizeCheckinFrequency(v, checkinFrequency));
+            }}
+            style={{ flex: '1 1 200px', ...(checkinMode === v ? SELECTED : {}) }}
+          >
+            {checkinMode === v ? '✓ ' : ''}{label}
           </button>
         ))}
       </div>
-      <p className="small muted">Daily check-in is in the app: you complete your tasks in the app, no call. Live video call with Derek, 30 minutes, up to once a week. Pick 1, 2, 3, or 4 a month. You request times in the app, Derek confirms the time and sends the call link, or you schedule it outside the app. You can change this later on Today.</p>
+      {checkinMode === 'text' ? (
+        <p className="small muted">Daily only. You check in inside the app every day. No call.</p>
+      ) : (
+        <p className="small muted">Video calls are 30 minutes each, at most once a week. You request times in the app, Derek confirms the time and sends the call link, or you schedule it outside the app.</p>
+      )}
+      <p className="small muted">You can change this later on Today.</p>
       {checkinMode === 'live-call' && (
         <>
-          <label>How many video calls a month?</label>
-          <p className="small muted">Video check-ins are 30 minutes each, at most once a week. Pick 1, 2, 3, or 4 a month.</p>
-          <div className="row">
+          <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>How many video calls a month?</p>
+          <div className="row" role="group" aria-label="Video calls a month">
             {checkinFrequenciesForMode(checkinMode).map(({ value: v, label }) => (
-              <button key={v} type="button" onClick={() => setCheckinFrequency(v)} style={checkinFrequency === v ? { background: '#124571', color: '#fff' } : {}}>
-                {label}
+              <button
+                key={v}
+                type="button"
+                aria-pressed={checkinFrequency === v}
+                onClick={() => { setCheckinFrequency(v); setLiveFrequency(v); }}
+                style={{ flex: '1 1 140px', ...(checkinFrequency === v ? SELECTED : {}) }}
+              >
+                {checkinFrequency === v ? '✓ ' : ''}{label}
               </button>
             ))}
           </div>
         </>
       )}
-      {checkinMode === 'text' && (
-        <p className="small muted">Daily only. Your check-in is in the app every day.</p>
-      )}
-      <label>What equipment do you have?</label>
-      <div className="equip-list">
-        {EQUIP.map((e) => (
-          <label key={e}>
-            <input
-              type="checkbox"
-              checked={equipment.includes(e)}
-              onChange={() => setEquipment((prev) => (prev.includes(e) ? prev.filter((x) => x !== e) : [...prev, e]))}
-            />
-            <span>
-              <span className="equip-name">{e}</span>{' '}
-              <span className="equip-note">{EQUIPMENT_NOTES[e] || ''}</span>
-            </span>
-          </label>
-        ))}
+      <div ref={equipmentRef}>
+        <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>What equipment do you have?</p>
+        <p className="small muted">Pick everything you can use at home or at the gym. Derek builds your workouts around this list, so only pick gear you really have. No gear at all? Leave "Bodyweight only" picked.</p>
+        <div className="equip-list">
+          {EQUIP_LIST.map((e) => (
+            <label key={e} style={{ minHeight: 52 }}>
+              <input
+                type="checkbox"
+                checked={equipment.includes(e)}
+                onChange={() => { setEquipment((prev) => toggleEquipment(prev, e)); setSaveError(''); }}
+              />
+              <span>
+                <span className="equip-name">{e}</span>{' '}
+                <span className="equip-note">{EQUIPMENT_NOTES[e] || ''}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        {equipment.length === 0 ? (
+          <div className="error" role="alert">
+            <p style={{ margin: '0 0 8px' }}>Nothing is picked. Pick at least one option, or use this button if you have no gear.</p>
+            <button onClick={() => { setEquipment(['Bodyweight only']); setSaveError(''); }}>I have no gear: Bodyweight only</button>
+          </div>
+        ) : (
+          <p className="small muted">Picked: {equipment.join(', ')}.</p>
+        )}
       </div>
-      <h4 style={{ margin: '14px 0 4px' }}>Reminders</h4>
-      <p className="small muted">Optional. We only use these to remind you if you forget to log in or check in. Nothing is sent yet.</p>
-      <label htmlFor="g-reminder-phone">Phone (optional)</label>
-      <input id="g-reminder-phone" type="tel" value={reminderPhone} onChange={(e) => { setReminderPhone(e.target.value); if (!e.target.value.trim()) setReminderTextOk(false); }} placeholder="Phone (optional)" />
-      <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: 0 }}>
-        <input type="checkbox" checked={reminderEmailOk} onChange={(e) => setReminderEmailOk(e.target.checked)} style={{ width: 'auto', minHeight: 0 }} />
+      <h4 style={{ margin: '14px 0 4px' }}>Reminders (optional)</h4>
+      <p className="small muted">Reminders are not turned on yet. Picking these only saves your choice for when Derek turns them on. No messages will be sent until then.</p>
+      <label htmlFor="g-reminder-phone">Phone (optional, only for text reminders)</label>
+      <input
+        id="g-reminder-phone"
+        ref={phoneRef}
+        type="tel"
+        inputMode="tel"
+        autoComplete="tel"
+        value={reminderPhone}
+        onChange={(e) => { setReminderPhone(e.target.value); if (!e.target.value.trim()) setReminderTextOk(false); }}
+        placeholder="e.g. 360-555-0123"
+        maxLength={30}
+      />
+      <label style={{ display: 'flex', gap: 10, alignItems: 'center', margin: 0, minHeight: 48 }}>
+        <input type="checkbox" checked={reminderEmailOk} onChange={(e) => setReminderEmailOk(e.target.checked)} />
         <span>Email me a reminder if I forget to log in or check in.</span>
       </label>
-      <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: 0 }}>
-        <input type="checkbox" checked={reminderTextOk} disabled={!reminderPhone.trim()} onChange={(e) => setReminderTextOk(e.target.checked)} style={{ width: 'auto', minHeight: 0 }} />
+      <label style={{ display: 'flex', gap: 10, alignItems: 'center', margin: 0, minHeight: 48 }}>
+        <input type="checkbox" checked={reminderTextOk} disabled={!reminderPhone.trim()} onChange={(e) => setReminderTextOk(e.target.checked)} />
         <span>Text me a reminder if I forget to log in or check in.</span>
       </label>
-      {!reminderPhone.trim() && <p className="small muted">Add a phone number above to turn this on.</p>}
+      {!reminderPhone.trim() && <p className="small muted">Add a phone number above to turn text reminders on.</p>}
+      {saveError && <div className="error" role="alert">{saveError}</div>}
       <div className="row" style={{ marginTop: 14 }}>
-        <button
-          className="primary"
-          onClick={() => {
-            update((d) => {
-              d.guardian = { name: name.trim() || 'Brave Beginner', classId, color, gem, cape, look, hair, build, skinColor, bodyColor, armColor, legColor, capeColor };
-              d.guardianPicked = true;
-              d.tutorialDone = true;
-              d.equipment = equipment;
-              d.checkinMode = checkinMode;
-              d.checkinFrequency = checkinFrequency;
-              const phone = reminderPhone.trim();
-              d.reminderPhone = phone;
-              d.reminderEmailOk = reminderEmailOk;
-              d.reminderTextOk = phone ? reminderTextOk : false;
-              if (phone && !(d.reminderEmail || '').trim() && (d.email || '').trim()) d.reminderEmail = d.email.trim();
-              const gt = GOAL_TYPES.find((g) => g.id === goal);
-              d.goals = [{ type: goal as never, label: gt?.label || 'My goal', why, started: new Date().toISOString() }];
-              d.mainGoal = gt?.label || '';
-              d.xp += 20;
-            });
-            go('train');
-          }}
-        >
-          Save and do the assessment
+        <button className="primary" disabled={saving} onClick={saveAndGo} style={{ flex: '1 1 240px', minHeight: 56 }}>
+          {saving ? 'Saving, please wait…' : 'Save and do the assessment'}
         </button>
-        <button onClick={() => setStep(1)}>Back</button>
+        <button disabled={saving} onClick={() => setStep(1)} style={{ flex: '1 1 160px' }}>Back to Step 1: guardian</button>
       </div>
-      <p className="small muted">You earn 20 XP for picking your guardian.</p>
+      <p className="small muted">You earn 20 XP for picking your guardian. XP means points that level up your guardian, your character in the game.</p>
     </div>
   );
 }
+
+const EQUIP_LIST = EQUIPMENT_OPTIONS;

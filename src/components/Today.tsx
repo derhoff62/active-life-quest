@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Ctx } from '../App';
 import * as api from '../lib/api';
 import * as dataLib from '../lib/data';
 import * as storeLib from '../lib/store';
 import { PHASES, WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, WEEK13, CLASS_GOOD_FOR, GOAL_TYPES, planForPick, resolveSessionExercises, applyClassFocusToSession, applyWeekStepToSession, fitExercisesToMinutes, weekStepFor, foodQuestForDate, DELOAD_LINE, JARGON_GLOSSES, CONTRAINDICATIONS } from '../lib/data';
-import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, isTodayLocal, todayDayKey, yesterdayDayKey, awardBadges, streakDaysForDoc, awardStreakBonuses, messageXpEarnedToday, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, hasFullAccess, volumeTierForDoc, volumeChoiceForDoc, applyRecoveryToExercises, recoveryPartsLine, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked, monthlyChallengeForDoc, weekLabelForDoc, isDeloadForDoc, truePrCount, correctiveBlockActive, CORRECTIVE_BLOCK_LINE, correctivePlanForDoc, latestWorkoutSplitGroups } from '../lib/store';
+import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, isTodayLocal, todayDayKey, yesterdayDayKey, awardBadges, streakDaysForDoc, awardStreakBonuses, messageXpEarnedToday, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, hasFullAccess, volumeTierForDoc, volumeChoiceForDoc, applyRecoveryToExercises, recoveryPartsLine, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked, monthlyChallengeForDoc, weekLabelForDoc, isDeloadForDoc, truePrCount, correctiveBlockActive, CORRECTIVE_BLOCK_LINE, correctivePlanForDoc, latestWorkoutSplitGroups, painNoteMatches } from '../lib/store';
 import { stretchForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
 import type { AssessmentVideo } from '../lib/store';
 import GuardianAvatar from './GuardianAvatar';
@@ -28,14 +28,29 @@ function callAny(fn: unknown, ...args: unknown[]): unknown {
   try { return (fn as (...a: unknown[]) => unknown)(...args); } catch { return undefined; }
 }
 
+function readDraft<T>(key: string): T | null {
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch { return null; }
+}
+function writeDraft(key: string, value: unknown) {
+  try {
+    if (value === null) window.sessionStorage.removeItem(key);
+    else window.sessionStorage.setItem(key, JSON.stringify(value));
+  } catch { /* Draft saving is a nicety. Never block the form. */ }
+}
+
 export default function Today({ ctx }: { ctx: Ctx }) {
   const { doc, update, go, toast } = ctx;
+  const savedCheckin = readDraft<{ day: string; energy: number; soreness: number; note: string }>('today-checkin-draft');
+  const checkinDraft = savedCheckin && savedCheckin.day === todayDayKey() ? savedCheckin : null;
   const [msgMode, setMsgMode] = useState<'question' | 'message'>('question');
-  const [msgBody, setMsgBody] = useState('');
-  const [checkinNote, setCheckinNote] = useState('');
+  const [msgBody, setMsgBody] = useState(() => readDraft<string>('today-msg-draft') || '');
+  const [checkinNote, setCheckinNote] = useState(checkinDraft?.note || '');
   const [checkinMsg, setCheckinMsg] = useState('');
-  const [energy, setEnergy] = useState(7);
-  const [soreness, setSoreness] = useState(3);
+  const [energy, setEnergy] = useState(checkinDraft?.energy ?? 7);
+  const [soreness, setSoreness] = useState(checkinDraft?.soreness ?? 3);
   const [goalPick, setGoalPick] = useState('');
   const [goalWhy, setGoalWhy] = useState('');
   const [goalMsg, setGoalMsg] = useState('');
@@ -45,8 +60,8 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   const [msgVideoMsg, setMsgVideoMsg] = useState('');
   const [msgVideoError, setMsgVideoError] = useState('');
   const [msgVideo, setMsgVideo] = useState<AssessmentVideo | null>(null);
-  const [callWhen, setCallWhen] = useState('');
-  const [callTopic, setCallTopic] = useState('');
+  const [callWhen, setCallWhen] = useState(() => readDraft<{ when: string; topic: string }>('today-call-draft')?.when || '');
+  const [callTopic, setCallTopic] = useState(() => readDraft<{ when: string; topic: string }>('today-call-draft')?.topic || '');
   const [callMsg, setCallMsg] = useState('');
   // Short busy guard on the once-a-day XP buttons: the form disappears
   // after the first tap, but a fast double-tap before React re-renders
@@ -55,6 +70,25 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   const [checkinBusy, setCheckinBusy] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [questBusy, setQuestBusy] = useState(false);
+  const [confirmFoodSkip, setConfirmFoodSkip] = useState(false);
+  const [confirmUndoKind, setConfirmUndoKind] = useState<string | null>(null);
+  const [confirmWeek13, setConfirmWeek13] = useState<string | null>(null);
+  const [confirmNudgeId, setConfirmNudgeId] = useState<string | null>(null);
+  const [confirmRemoveVideo, setConfirmRemoveVideo] = useState(false);
+  const [confirmGoal, setConfirmGoal] = useState(false);
+  const [editingCheckin, setEditingCheckin] = useState(false);
+  const [emoteBusy, setEmoteBusy] = useState(false);
+  const sendBusyRef = useRef(false);
+
+  // Keep typed drafts if the client leaves Today and comes back in
+  // this visit. Session storage only, cleared when the form sends.
+  useEffect(() => {
+    writeDraft('today-checkin-draft', { day: todayDayKey(), energy, soreness, note: checkinNote });
+  }, [energy, soreness, checkinNote]);
+  useEffect(() => { writeDraft('today-msg-draft', msgBody || null); }, [msgBody]);
+  useEffect(() => {
+    writeDraft('today-call-draft', callWhen || callTopic ? { when: callWhen, topic: callTopic } : null);
+  }, [callWhen, callTopic]);
 
   const phase = phaseForDoc(doc);
   const phaseInfo = PHASES.find((p) => p.phase === phase);
@@ -240,8 +274,11 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   const goalAttention = doc.goals.length === 0;
 
   function sendEmote(emoteId: string) {
+    if (emoteBusy) return;
     const emote = EMOTES.find((e) => e.id === emoteId);
     if (!emote) return;
+    setEmoteBusy(true);
+    window.setTimeout(() => setEmoteBusy(false), 900);
     const quillBonus = met.has('quill');
     // Messages and emotes together earn at most +10 XP a day, so
     // sending emotes all day cannot farm XP. The emote still sends.
@@ -256,11 +293,17 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       });
       d.xp += gain;
     });
-    toast('Emote sent.');
+    toast('Emote sent to Derek.');
   }
 
   function sendMessage() {
-    if (!msgBody.trim()) return;
+    if (sendBusyRef.current) return;
+    if (!msgBody.trim()) {
+      toast('Write your message first, then tap Send.');
+      return;
+    }
+    sendBusyRef.current = true;
+    window.setTimeout(() => { sendBusyRef.current = false; }, 900);
     const quillBonus = met.has('quill');
     // Same +10 XP a day cap as emotes: the message still sends.
     const gain = Math.max(0, 10 - messageXpEarnedToday(doc, quillBonus ? 10 : 5));
@@ -319,7 +362,13 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   }
 
   function sendCallRequest() {
-    if (!callWhen.trim() && !callTopic.trim()) return;
+    if (sendBusyRef.current) return;
+    if (!callWhen.trim() && !callTopic.trim()) {
+      setCallMsg('Add times that work, or what you want to talk about, then tap Request a video call.');
+      return;
+    }
+    sendBusyRef.current = true;
+    window.setTimeout(() => { sendBusyRef.current = false; }, 900);
     // One open request at a time: a second request while Derek has not
     // answered the first one just makes a pile in Coach.
     if (doc.messages.some((m) => m.kind === 'video-call-request' && m.callStatus !== 'confirmed')) {
@@ -370,6 +419,36 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       correctiveFullMinutes: corr.fullMinutes,
     });
   })();
+
+  // Mistap remedy for the daily quests: remove today's entry and
+  // take back the XP and mana it paid, so Undo is honest.
+  function undoQuestToday(kind: string, xp: number, label: string) {
+    update((d) => {
+      const idx = [...(d.quests || [])].map((q, i) => ({ q, i }))
+        .filter(({ q }) => (q as { kind?: string }).kind === kind && isTodayLocal(q.date))
+        .pop()?.i;
+      if (idx === undefined) return;
+      d.quests.splice(idx, 1);
+      d.xp = Math.max(0, d.xp - xp);
+      const otherQuestToday = (d.quests || []).some((q) => ['balance-quest', 'food-quest'].includes(String((q as { kind?: string }).kind)) && isTodayLocal(q.date));
+      if (kind === 'stretch-quest' || !otherQuestToday) d.mana = Math.max(0, d.mana - 1);
+    });
+    setConfirmUndoKind(null);
+    toast(`${label} undone. You can do it again today.`);
+  }
+  const undoQuestBlock = (kind: string, xp: number, label: string) => (
+    confirmUndoKind === kind ? (
+      <span className="row" style={{ marginTop: 8 }}>
+        <span>Undo {label}? The XP comes back off.</span>
+        <button className="primary" onClick={() => setConfirmUndoKind(null)}>Keep it done</button>
+        <button onClick={() => undoQuestToday(kind, xp, label)}>Yes, undo it</button>
+      </span>
+    ) : (
+      <div style={{ marginTop: 8 }}>
+        <button onClick={() => setConfirmUndoKind(kind)}>Tapped by mistake? Undo {label}</button>
+      </div>
+    )
+  );
 
   return (
     <div>
@@ -431,7 +510,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
             <div className="row">
               {!doc.assessmentDone && <button className="primary" onClick={() => go('train', undefined, 'assessment-retests')}>Start the assessment</button>}
               {assessmentPending(doc) && <button className="primary" onClick={() => go('train', undefined, 'assessment-retests')}>See my assessment</button>}
-              {assessmentApproved(doc) && <button className="primary" onClick={() => go('train')}>Start my workout</button>}
+              {assessmentApproved(doc) && <button className="primary" style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} onClick={() => go('train')}>{unfinished ? 'Resume my workout' : 'Start my workout'}</button>}
               <button onClick={() => go('journey', undefined, 'journey-map')}>See my journey</button>
             </div>
           </div>
@@ -457,9 +536,9 @@ export default function Today({ ctx }: { ctx: Ctx }) {
               <button onClick={() => setConfirmDiscard(true)}>Discard it</button>
             ) : (
               <span>
-                Discard this workout and lose your spot?{' '}
-                <button className="primary" onClick={() => { update((d) => { d.sessions = null; }); setConfirmDiscard(false); toast('Unfinished workout discarded.'); }}>Yes, discard it</button>{' '}
-                <button onClick={() => setConfirmDiscard(false)}>Keep it</button>
+                Discard this workout and lose your spot and logged sets? This cannot be undone.{' '}
+                <button className="primary" onClick={() => setConfirmDiscard(false)}>Keep it</button>{' '}
+                <button onClick={() => { update((d) => { d.sessions = null; }); setConfirmDiscard(false); toast('Unfinished workout discarded.'); }}>Yes, discard it</button>
               </span>
             )}
           </div>
@@ -488,7 +567,15 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       {doc.nudges.filter((n) => !n.read).map((n) => (
         <div className="notice" key={n.id}>
           <strong>From Derek:</strong> {n.text}
-          <div><button onClick={() => { update((d) => { const x = d.nudges.find((y) => y.id === n.id); if (x) x.read = true; }); toast('Noted.'); }}>Got it</button></div>
+          {confirmNudgeId === n.id ? (
+            <div className="row" style={{ marginTop: 8 }}>
+              <span>Hide this note from Derek?</span>
+              <button className="primary" onClick={() => setConfirmNudgeId(null)}>Keep it showing</button>
+              <button onClick={() => { update((d) => { const x = d.nudges.find((y) => y.id === n.id); if (x) x.read = true; }); setConfirmNudgeId(null); toast('Noted.'); }}>Yes, hide it</button>
+            </div>
+          ) : (
+            <div><button onClick={() => setConfirmNudgeId(n.id)}>Got it</button></div>
+          )}
         </div>
       ))}
 
@@ -499,9 +586,18 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           <p>{WEEK13.text}</p>
           <div className="row">
             {WEEK13.options.map((o) => (
-              <button key={o} onClick={() => { update((d) => { d.week13Goal = o; d.week13PlanRequested = true; }); toast('Week 13 plan saved. Derek has your request.'); }}>{o}</button>
+              <button key={o} aria-pressed={confirmWeek13 === o} style={{ maxWidth: '100%', overflowWrap: 'anywhere' }} onClick={() => setConfirmWeek13(o)}>{o}</button>
             ))}
           </div>
+          {confirmWeek13 && (
+            <div style={{ marginTop: 10 }}>
+              <p className="small" style={{ margin: '0 0 8px' }}>Send Derek this pick: <strong>{confirmWeek13}</strong>? He builds your next plan from it.</p>
+              <div className="row">
+                <button className="primary" onClick={() => { const o = confirmWeek13; update((d) => { d.week13Goal = o; d.week13PlanRequested = true; }); setConfirmWeek13(null); toast('Week 13 plan saved. Derek has your request.'); }}>Yes, send this pick</button>
+                <button onClick={() => setConfirmWeek13(null)}>Pick a different one</button>
+              </div>
+            </div>
+          )}
           <p className="small muted">Nothing resets. Your streak, level, badges, and PRs stay.</p>
         </div>
       )}
@@ -524,16 +620,17 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         <p className="muted small">
           Recovery score from your last check-in: {lastCheckin ? `${rec} of 100. ${recoveryPartsLine(lastCheckin.sleepHours ?? lastSleep?.hours ?? 7, lastCheckin.soreness ?? 3, lastCheckin.energy ?? 7, true)}` : 'not set yet, log your first check-in below. It is scored out of 100: sleep up to 40, aches up to 25, energy up to 25, rest rhythm up to 10.'}
         </p>
-        <p className="small">Sleep is logged in Health. <button onClick={() => go('health', 'sleep')}>Log sleep in Health</button></p>
+        <p className="small">Sleep is logged in Health, and last night's sleep counts in this check-in. Anything you type here is kept if you go log sleep and come back. <button onClick={() => go('health', 'sleep')}>Log sleep in Health</button></p>
         {lastCheckin && <p className="small"><strong>{vol.line}</strong></p>}
         <p className="small">Your daily check-in is in the app. Complete your tasks for the day, then log how it went here.</p>
         {lastLoggedLabel(doc.checkins) && <p className="small muted">{lastLoggedLabel(doc.checkins)}.</p>}
         <p className="small"><strong>{checkinPreferenceText(doc)}</strong></p>
         <label>How do you want to check in with Derek?</label>
+        <p className="small muted">Tapping one only saves your pick. It does not book a call. Booking is at the bottom of this section.</p>
         <div className="row">
           {([['text', 'Text check-in in the app'], ['live-call', 'Live video call with Derek']] as const).map(([v, label]) => (
-            <button key={v} type="button" onClick={() => update((d) => { d.checkinMode = v; d.checkinFrequency = normalizeCheckinFrequency(v, d.checkinFrequency); })} style={doc.checkinMode === v ? { background: '#124571', color: '#fff' } : {}}>
-              {label}
+            <button key={v} type="button" aria-pressed={doc.checkinMode === v} onClick={() => { update((d) => { d.checkinMode = v; d.checkinFrequency = normalizeCheckinFrequency(v, d.checkinFrequency); }); toast(`Check-in pick saved: ${label}.`); }} style={doc.checkinMode === v ? { background: '#124571', color: '#fff', maxWidth: '100%', overflowWrap: 'anywhere' } : { maxWidth: '100%', overflowWrap: 'anywhere' }}>
+              {label}{doc.checkinMode === v ? ' (picked)' : ''}
             </button>
           ))}
         </div>
@@ -544,8 +641,8 @@ export default function Today({ ctx }: { ctx: Ctx }) {
             <p className="small muted">Video check-ins are 30 minutes each, at most once a week. Pick 1, 2, 3, or 4 a month.</p>
             <div className="row">
               {checkinFrequenciesForMode(doc.checkinMode).map(({ value: v, label }) => (
-                <button key={v} type="button" onClick={() => update((d) => { d.checkinFrequency = v; })} style={doc.checkinFrequency === v ? { background: '#124571', color: '#fff' } : {}}>
-                  {label}
+                <button key={v} type="button" aria-pressed={doc.checkinFrequency === v} onClick={() => { update((d) => { d.checkinFrequency = v; }); toast(`Saved: ${label}.`); }} style={doc.checkinFrequency === v ? { background: '#124571', color: '#fff' } : {}}>
+                  {label}{doc.checkinFrequency === v ? ' (picked)' : ''}
                 </button>
               ))}
             </div>
@@ -554,17 +651,34 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         {doc.checkinMode === 'text' && (
           <p className="small muted">Daily only. Your check-in is in the app every day. There is nothing else to pick for text check-ins.</p>
         )}
-        {loggedToday(doc.checkins) ? (
-          <p className="small ok">Check-in logged today. Come back tomorrow for the next one.</p>
+        {loggedToday(doc.checkins) && !editingCheckin ? (
+          <div>
+            <p className="small ok">Check-in logged today. Come back tomorrow for the next one.</p>
+            <button onClick={() => {
+              const today = [...(doc.checkins || [])].reverse().find((c) => isTodayLocal(c.date)) as { energy?: number; soreness?: number; note?: string } | undefined;
+              if (today) {
+                setEnergy(today.energy ?? 7);
+                setSoreness(today.soreness ?? 3);
+                setCheckinNote(today.note || '');
+              }
+              setEditingCheckin(true);
+            }}>Fix today's check-in</button>
+            <p className="small muted">Wrong slider or note? Fix it here. No extra XP, and Derek sees the fixed version.</p>
+          </div>
         ) : (
           <div>
-            <label>Energy (1 to 10): {energy}</label>
-            <input type="range" min={1} max={10} value={energy} onChange={(e) => setEnergy(Number(e.target.value))} />
-            <label>Soreness (1 to 10): {soreness}</label>
-            <input type="range" min={1} max={10} value={soreness} onChange={(e) => setSoreness(Number(e.target.value))} />
-            <label htmlFor="ci-note">Anything to tell Derek?</label>
-            <input id="ci-note" value={checkinNote} onChange={(e) => setCheckinNote(e.target.value)} placeholder="Optional" />
+            <label htmlFor="ci-energy">Energy: {energy} of 10</label>
+            <input id="ci-energy" type="range" min={1} max={10} step={1} value={energy} aria-valuetext={`${energy} of 10`} onChange={(e) => setEnergy(Number(e.target.value))} />
+            <p className="small muted" style={{ margin: '0 0 8px' }}>1 is very low energy. 10 is full of energy. Slide to the number that fits today.</p>
+            <label htmlFor="ci-soreness">Soreness: {soreness} of 10</label>
+            <input id="ci-soreness" type="range" min={1} max={10} step={1} value={soreness} aria-valuetext={`${soreness} of 10`} onChange={(e) => setSoreness(Number(e.target.value))} />
+            <p className="small muted" style={{ margin: '0 0 8px' }}>1 is no soreness. 10 is very sore. Sore muscles from training are normal. Sharp pain is different, see the note below.</p>
+            <label htmlFor="ci-note">Anything to tell Derek? (optional)</label>
+            <input id="ci-note" value={checkinNote} maxLength={500} onChange={(e) => setCheckinNote(e.target.value)} placeholder="Optional, in your own words" />
             <p className="small muted">If you have sharp, new, or worsening pain, write it in the note and see a doctor or physical therapist.</p>
+            {painNoteMatches(checkinNote) && (
+              <p className="notice">Your note mentions pain. Logging this check-in flags the pain, and workouts, cardio, quests, and fix-up work stay blocked until Derek clears it. That is on purpose, so you do not train through pain. Still log it, and message Derek below with what happened.</p>
+            )}
             <button
               className="primary"
               style={{ marginTop: 10 }}
@@ -584,7 +698,23 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                 // extra bonus once. Worked out here, before the save, so
                 // the message below can name it.
                 const checkinNow = { id: `c${Date.now()}`, date: new Date().toISOString(), energy, sleepHours: lastSleep?.hours ?? 7, soreness, note: checkinNote };
+                const painInNote = painNoteMatches(checkinNote);
+                if (editingCheckin) {
+                  update((d) => {
+                    const today = [...(d.checkins || [])].reverse().find((c) => isTodayLocal(c.date)) as { energy?: number; soreness?: number; note?: string } | undefined;
+                    if (today) { today.energy = energy; today.soreness = soreness; today.note = checkinNote; }
+                  });
+                  setEditingCheckin(false);
+                  setCheckinMsg(painInNote
+                    ? 'Check-in fixed. Your note mentions pain, so pain is flagged and workouts stay blocked until Derek clears it. Message Derek below with what happened.'
+                    : 'Check-in fixed. No extra XP for fixing it.');
+                  toast('Check-in fixed.');
+                  return;
+                }
                 update((d) => {
+                  // One check-in a day, checked inside the write so a
+                  // fast double-tap cannot log two and earn XP twice.
+                  if ((d.checkins || []).some((c) => isTodayLocal(c.date))) return;
                   d.checkins.push(checkinNow as never);
                   d.xp += met.has('hoot') ? 15 : 10;
                   d.mana = Math.min(10, d.mana + 1);
@@ -594,26 +724,35 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                   awardStreakBonuses(d);
                 });
                 setCheckinNote('');
+                writeDraft('today-checkin-draft', null);
                 // Earned amounts show in the reward popup, not here.
-                setCheckinMsg('Check-in logged.');
-                toast('Check-in logged.');
+                setCheckinMsg(painInNote
+                  ? 'Check-in logged. Pain is flagged, so workouts stay blocked until Derek clears it. Message Derek below with what happened, and see a doctor or physical therapist for sharp, new, or worsening pain.'
+                  : 'Check-in logged. Next step: follow Your day, in order at the top of Today.');
+                toast(painInNote ? 'Check-in logged. Pain flagged. Message Derek below.' : 'Check-in logged.');
               }}
             >
-              {checkinBusy ? 'Saving…' : `Log check-in (+10 XP${met.has('hoot') ? ', +5 from Hoot' : ''})`}
+              {checkinBusy ? 'Saving…' : editingCheckin ? 'Save fixed check-in' : `Log check-in (+10 XP${met.has('hoot') ? ', +5 from Hoot' : ''})`}
             </button>
-            {checkinMsg && <p className="ok">{checkinMsg}</p>}
+            {checkinMsg && <p className="ok" role="status">{checkinMsg}</p>}
+            {editingCheckin && (
+              <button style={{ marginTop: 8 }} onClick={() => setEditingCheckin(false)}>Cancel, keep the logged check-in</button>
+            )}
           </div>
         )}
         <div style={{ borderTop: '1px solid #d7e3ee', marginTop: 12, paddingTop: 12 }}>
           <h4 style={{ margin: '0 0 4px' }}>Book a video call</h4>
           <label htmlFor="call-when">Times that work for you</label>
-          <input id="call-when" value={callWhen} onChange={(e) => setCallWhen(e.target.value)} placeholder="e.g. Tue or Thu morning, or any weekday after 5" />
+          <input id="call-when" value={callWhen} maxLength={200} onChange={(e) => setCallWhen(e.target.value)} placeholder="e.g. Tue or Thu morning, or any weekday after 5" />
           <label htmlFor="call-topic">What do you want to talk about?</label>
-          <input id="call-topic" value={callTopic} onChange={(e) => setCallTopic(e.target.value)} placeholder="e.g. my squat form, or my Week 4 retest" />
+          <input id="call-topic" value={callTopic} maxLength={200} onChange={(e) => setCallTopic(e.target.value)} placeholder="e.g. my squat form, or my Week 4 retest" />
           <button className="primary" style={{ marginTop: 10 }} onClick={sendCallRequest} disabled={!callWhen.trim() && !callTopic.trim()}>
             Request a video call
           </button>
-          {callMsg && <p className="ok">{callMsg}</p>}
+          {!callWhen.trim() && !callTopic.trim() && (
+            <p className="small muted">Add times that work, or what you want to talk about, and the button turns on. What you type is kept if you leave this tab and come back.</p>
+          )}
+          {callMsg && <p className="ok" role="status">{callMsg}</p>}
         </div>
       </details>
 
@@ -622,13 +761,13 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           <strong>2-minute balance quest (+15 XP)</strong>
           {balanceAttention && <AttentionBadge />}
         </summary>
-        <p className="small muted">Stand on one leg for 2 minutes, switching sides. Hold a chair or wall if you need it. Once a day.</p>
+        <p className="small muted">Stand on one leg, then the other, for 2 minutes total. Hold a chair or wall if you need it. A few seconds at a time is fine. Once a day. Tap the button only after you did it.</p>
         {painFlag.active && <p className="notice">{painFlag.line}</p>}
         {(() => {
           // Local day, not UTC: a quest done late evening Pacific is
           // done today, not tomorrow.
           const done = doc.quests.some((q) => q.kind === 'balance-quest' && isTodayLocal(q.date));
-          if (done) return <p className="small ok">Done today. +15 XP earned.</p>;
+          if (done) return (<div><p className="small ok">Done today. +15 XP earned.</p>{undoQuestBlock('balance-quest', 15, 'the balance quest')}</div>);
           return (
             <button
               className="primary"
@@ -642,6 +781,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                 // added would always make this look done already.
                 const firstQuestToday = !loggedToday(doc.quests, 'food-quest') && !loggedToday(doc.quests, 'balance-quest');
                 update((d) => {
+                  if ((d.quests || []).some((q) => (q as { kind?: string }).kind === 'balance-quest' && isTodayLocal(q.date))) return;
                   d.quests.push({ id: `q${Date.now()}`, date: new Date().toISOString(), kind: 'balance-quest' });
                   d.xp += 15;
                   if (firstQuestToday) d.mana = Math.min(10, d.mana + 1);
@@ -660,16 +800,19 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           <strong>5-minute stretch</strong>
           {stretchAttention && <AttentionBadge />}
         </summary>
-        <p className="small muted">Five minutes of easy stretching, from your corrective work or any stretch you know. Once a day, +1 attack in boss fights. {dailyUnlocked(doc, 'stretch') ? '' : `Unlocks at Level ${DAILY_UNLOCK_LEVELS.stretch}.`}</p>
+        <p className="small muted">Five minutes of easy stretching, from your fix-up work or any stretch you know. Once a day. It earns 1 mana, which is one attack in the boss fight game. Tap the button only after you did it. {dailyUnlocked(doc, 'stretch') ? '' : `Unlocks at Level ${DAILY_UNLOCK_LEVELS.stretch}.`}</p>
         {painFlag.active && <p className="notice">{painFlag.line}</p>}
         {(() => {
           const done = doc.quests.some((q) => q.kind === 'stretch-quest' && isTodayLocal(q.date));
-          if (done) return <p className="small ok">Done today. Stretch logged.</p>;
+          if (done) return (<div><p className="small ok">Done today. Stretch logged.</p>{undoQuestBlock('stretch-quest', 0, 'the stretch')}</div>);
           if (!dailyUnlocked(doc, 'stretch')) {
             return (
-              <button className="primary" disabled style={{ opacity: 0.5 }}>
-                Unlocks at Level {DAILY_UNLOCK_LEVELS.stretch}
-              </button>
+              <div>
+                <button className="primary" disabled style={{ opacity: 0.5 }}>
+                  Locked until Level {DAILY_UNLOCK_LEVELS.stretch}
+                </button>
+                <p className="small muted">Nothing to do here yet. Check-ins and workouts earn XP and raise your level, and this opens on its own.</p>
+              </div>
             );
           }
           return (
@@ -681,6 +824,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                 setQuestBusy(true);
                 window.setTimeout(() => setQuestBusy(false), 700);
                 update((d) => {
+                  if ((d.quests || []).some((q) => (q as { kind?: string }).kind === 'stretch-quest' && isTodayLocal(q.date))) return;
                   d.quests.push({ id: `q${Date.now()}`, date: new Date().toISOString(), kind: 'stretch-quest' });
                   d.mana = Math.min(10, d.mana + 1);
                 });
@@ -705,8 +849,16 @@ export default function Today({ ctx }: { ctx: Ctx }) {
             const quest = foodQuestForDate(new Date());
             const done = doc.quests.some((q) => (q as { kind?: string }).kind === 'food-quest' && isTodayLocal(q.date));
             const skipped = doc.quests.some((q) => (q as { kind?: string }).kind === 'food-quest-skip' && isTodayLocal(q.date));
-            if (done) return <p className="small ok">Done today: {quest}.</p>;
-            if (skipped) return <p className="small muted">Skipped today: {quest}. A new one comes tomorrow.</p>;
+            if (done) return (<div><p className="small ok">Done today: {quest}.</p>{undoQuestBlock('food-quest', 5, 'the food quest')}</div>);
+            if (skipped) return (
+              <div>
+                <p className="small muted">Skipped today: {quest}. A new one comes tomorrow.</p>
+                <button onClick={() => {
+                  update((d) => { d.quests = d.quests.filter((q) => !((q as { kind?: string }).kind === 'food-quest-skip' && isTodayLocal(q.date))); });
+                  toast('Food quest is back for today.');
+                }}>Undo skip</button>
+              </div>
+            );
             return (
               <div>
                 <p><strong>{quest}</strong></p>
@@ -719,21 +871,39 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                       setQuestBusy(true);
                       window.setTimeout(() => setQuestBusy(false), 700);
                       const firstQuestToday = !loggedToday(doc.quests, 'food-quest') && !loggedToday(doc.quests, 'balance-quest');
-                      update((d) => { d.quests.push({ id: `q${Date.now()}`, date: new Date().toISOString(), kind: 'food-quest', text: quest } as never); d.xp += 5; if (firstQuestToday) d.mana = Math.min(10, d.mana + 1); });
+                      update((d) => {
+                        if ((d.quests || []).some((q) => (q as { kind?: string }).kind === 'food-quest' && isTodayLocal(q.date))) return;
+                        d.quests.push({ id: `q${Date.now()}`, date: new Date().toISOString(), kind: 'food-quest', text: quest } as never); d.xp += 5; if (firstQuestToday) d.mana = Math.min(10, d.mana + 1);
+                      });
                       toast('Food quest done.');
                     }}
                   >
                     {painFlag.active ? 'Quest blocked by pain' : questBusy ? 'Saving…' : 'I did it (+5 XP)'}
                   </button>
-                  <button
-                    onClick={() => {
-                      update((d) => { d.quests.push({ id: `q${Date.now()}`, date: new Date().toISOString(), kind: 'food-quest-skip', text: quest } as never); });
-                      toast('Skipped. A new food quest comes tomorrow.');
-                    }}
-                  >
-                    Skip today
-                  </button>
+                  {!confirmFoodSkip && (
+                    <button onClick={() => setConfirmFoodSkip(true)}>Skip today</button>
+                  )}
                 </div>
+                {confirmFoodSkip && (
+                  <div style={{ marginTop: 8 }}>
+                    <p className="small" style={{ margin: '0 0 8px' }}>Skip today's food quest? A new one comes tomorrow. Undo skip brings this one back today.</p>
+                    <div className="row">
+                      <button className="primary" onClick={() => setConfirmFoodSkip(false)}>Keep it</button>
+                      <button
+                        onClick={() => {
+                          setConfirmFoodSkip(false);
+                          update((d) => {
+                            if ((d.quests || []).some((q) => (q as { kind?: string }).kind === 'food-quest-skip' && isTodayLocal(q.date))) return;
+                            d.quests.push({ id: `q${Date.now()}`, date: new Date().toISOString(), kind: 'food-quest-skip', text: quest } as never);
+                          });
+                          toast('Skipped. A new food quest comes tomorrow.');
+                        }}
+                      >
+                        Yes, skip today
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })()}
@@ -747,11 +917,11 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         </summary>
         <p className="small muted">This is not live chat. Derek replies within one business day.</p>
         <div className="row">
-          <button onClick={() => setMsgMode('question')} style={msgMode === 'question' ? { background: '#124571', color: '#fff' } : {}}>Ask a question</button>
-          <button onClick={() => setMsgMode('message')} style={msgMode === 'message' ? { background: '#124571', color: '#fff' } : {}}>Send a message</button>
+          <button aria-pressed={msgMode === 'question'} onClick={() => setMsgMode('question')} style={msgMode === 'question' ? { background: '#124571', color: '#fff' } : {}}>Ask a question{msgMode === 'question' ? ' (picked)' : ''}</button>
+          <button aria-pressed={msgMode === 'message'} onClick={() => setMsgMode('message')} style={msgMode === 'message' ? { background: '#124571', color: '#fff' } : {}}>Send a message{msgMode === 'message' ? ' (picked)' : ''}</button>
         </div>
         <label htmlFor="msg-body">{msgMode === 'question' ? 'Your question for Derek' : 'Your message for Derek'}</label>
-        <textarea id="msg-body" rows={3} value={msgBody} onChange={(e) => setMsgBody(e.target.value)} />
+        <textarea id="msg-body" rows={3} value={msgBody} maxLength={1000} onChange={(e) => setMsgBody(e.target.value)} placeholder="Write it here. What you type is kept if you leave this tab and come back." />
         <div style={{ marginTop: 12 }}>
           <h4 style={{ margin: '0 0 4px' }}>Attach a form-check video (optional)</h4>
           <p className="small muted">A short clip of a move helps Derek check your form. Filming is never required. Video uploads are not open yet, so a clip may not upload. Your message still sends without it, and Derek can tell you another way to share a clip.</p>
@@ -767,17 +937,37 @@ export default function Today({ ctx }: { ctx: Ctx }) {
               <p className="small muted">{msgVideoFile.name} · {(msgVideoFile.size / 1024 / 1024).toFixed(1)} MB</p>
               <div className="row">
                 <button className="primary" disabled={msgVideoUploading} onClick={() => uploadClip()}>{msgVideoUploading ? 'Uploading...' : 'Upload this video'}</button>
-                <button onClick={() => { if (msgVideoPreview) URL.revokeObjectURL(msgVideoPreview); setMsgVideoPreview(''); setMsgVideoFile(null); }}>Remove</button>
+                {!confirmRemoveVideo && <button disabled={msgVideoUploading} onClick={() => setConfirmRemoveVideo(true)}>Remove this video</button>}
               </div>
+              {confirmRemoveVideo && (
+                <div className="row" style={{ marginTop: 8 }}>
+                  <span>Remove this video? Your message text stays.</span>
+                  <button className="primary" onClick={() => setConfirmRemoveVideo(false)}>Keep the video</button>
+                  <button onClick={() => { if (msgVideoPreview) URL.revokeObjectURL(msgVideoPreview); setMsgVideoPreview(''); setMsgVideoFile(null); setConfirmRemoveVideo(false); }}>Yes, remove it</button>
+                </div>
+              )}
             </div>
           )}
-          {msgVideo && <p className="small ok">Video ready: {(msgVideo.sizeBytes / 1024 / 1024).toFixed(1)} MB. It goes with your message. <button onClick={() => setMsgVideo(null)}>Remove</button></p>}
-          {msgVideoMsg && <p className="ok">{msgVideoMsg}</p>}
-          {msgVideoError && <p className="error">{msgVideoError}</p>}
+          {msgVideo && (
+            <div>
+              <p className="small ok">Video ready: {(msgVideo.sizeBytes / 1024 / 1024).toFixed(1)} MB. It goes with your message when you tap Send below.</p>
+              {!confirmRemoveVideo && <button onClick={() => setConfirmRemoveVideo(true)}>Remove this video</button>}
+              {confirmRemoveVideo && (
+                <div className="row" style={{ marginTop: 8 }}>
+                  <span>Remove the uploaded video? Your message text stays.</span>
+                  <button className="primary" onClick={() => setConfirmRemoveVideo(false)}>Keep the video</button>
+                  <button onClick={() => { setMsgVideo(null); setConfirmRemoveVideo(false); }}>Yes, remove it</button>
+                </div>
+              )}
+            </div>
+          )}
+          {msgVideoMsg && <p className="ok" role="status">{msgVideoMsg}</p>}
+          {msgVideoError && <p className="error" role="alert">{msgVideoError} Next step: pick a shorter video, or send the message without one.</p>}
         </div>
-        <button className="primary" style={{ marginTop: 10 }} onClick={sendMessage}>
-          {msgMode === 'question' ? 'Send question' : 'Send message'}
+        <button className="primary" style={{ marginTop: 10, minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} disabled={!msgBody.trim()} onClick={sendMessage}>
+          {msgMode === 'question' ? 'Send question to Derek' : 'Send message to Derek'}
         </button>
+        {!msgBody.trim() && <p className="small muted">Write your {msgMode === 'question' ? 'question' : 'message'} above and the Send button turns on.</p>}
         {/* Custom guardian emotes: one row of 6, your guardian's own face,
             not generic emoji. Tapping one sends it as a message to Derek,
             same +5 XP as a typed message. No custom upload. */}
@@ -789,10 +979,11 @@ export default function Today({ ctx }: { ctx: Ctx }) {
               <button
                 key={e.id}
                 type="button"
+                disabled={emoteBusy}
                 onClick={() => sendEmote(e.id)}
-                aria-label={`Send ${e.label} emote`}
+                aria-label={`Send ${e.label} emote to Derek`}
                 title={e.label}
-                style={{ padding: 4, lineHeight: 0, minWidth: 0 }}
+                style={{ padding: 6, lineHeight: 0, minWidth: 60, minHeight: 60 }}
               >
                 <GuardianEmote emote={e.id} guardian={doc.guardian} size={44} />
                 <span style={{ display: 'block', fontSize: 11, lineHeight: '14px', marginTop: 2 }}>{e.label}</span>
@@ -823,7 +1014,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           <strong>Your plan</strong>
           {whereAttention && <AttentionBadge />}
         </summary>
-        <p>Phase {phase}: {phaseInfo?.name}{assessmentPending(doc) ? ' (provisional, until Derek approves your assessment)' : ''}. {phaseInfo?.description}</p>
+        <p>Phase {phase}: {phaseInfo?.name}{assessmentPending(doc) ? ' (not final yet, until Derek approves your assessment)' : ''}. {phaseInfo?.description}</p>
         <p className="small muted">{phaseInfo?.why}</p>
         {correctiveBlockActive(doc) ? <p className="small"><strong>{CORRECTIVE_BLOCK_LINE}</strong> Corrective day: about {correctivePlanForDoc(doc, doc.sessionMinutes || 30).fullMinutes} minutes in Train.{painFlag.active ? ` ${painFlag.line}` : ''}</p> : nextWorkout && <p className="small">{assessmentPending(doc) ? 'First workout after Derek approves' : 'Next workout'}: {nextWorkout.title}, about {estFor(nextWorkout)} minutes inside your {doc.sessionMinutes || 30} minute pick, warm-up, cool-down, and corrective work counted.{!hasFullAccess(doc) && nextWorkout.id !== 'day1-first' ? ' It unlocks with the trial or beta access. Train shows the Week 1 workout open now.' : ''}</p>}
         {contraLines.length > 0 && (
@@ -849,14 +1040,15 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         {/* No saved goal means no selection: the old code defaulted the
            dropdown to 'weight-loss', so it showed "Lose weight" as picked
            while the line above correctly said "No goal picked yet". */}
-        <select id="today-goal" value={goalPick || doc.goals[0]?.type || ''} onChange={(e) => setGoalPick(e.target.value)}>
+        <select id="today-goal" value={goalPick || doc.goals[0]?.type || ''} onChange={(e) => { setGoalPick(e.target.value); setConfirmGoal(false); }}>
           <option value="" disabled>Pick a goal…</option>
           {GOAL_TYPES.map((g) => (
             <option key={g.id} value={g.id}>{g.label}</option>
           ))}
         </select>
         <label htmlFor="today-why">Why does it matter to you? (optional)</label>
-        <input id="today-why" value={goalWhy} onChange={(e) => setGoalWhy(e.target.value)} placeholder="In your own words" />
+        <input id="today-why" value={goalWhy} maxLength={300} onChange={(e) => setGoalWhy(e.target.value)} placeholder={doc.goals[0]?.why ? `Now: ${doc.goals[0].why}` : 'In your own words'} />
+        {doc.goals[0]?.why && <p className="small muted">Leave this blank to keep your current reason.</p>}
         <button
           className="primary"
           style={{ marginTop: 10 }}
@@ -868,8 +1060,16 @@ export default function Today({ ctx }: { ctx: Ctx }) {
               return;
             }
             const gt = GOAL_TYPES.find((g) => g.id === type);
+            const changing = !!doc.goals[0] && doc.goals[0].type !== type;
+            if (changing && !confirmGoal) {
+              setConfirmGoal(true);
+              setGoalMsg(`Change your main goal from ${doc.goals[0].label} to ${gt?.label || 'the new goal'}? Your plan starts following the new goal. Tap Save my goal again to confirm, or pick the old goal back.`);
+              return;
+            }
+            setConfirmGoal(false);
+            const why = goalWhy.trim() || doc.goals[0]?.why || '';
             update((d) => {
-              d.goals = [{ type: type as never, label: gt?.label || 'My goal', why: goalWhy, started: new Date().toISOString() }];
+              d.goals = [{ type: type as never, label: gt?.label || 'My goal', why, started: new Date().toISOString() }];
               d.mainGoal = gt?.label || '';
             });
             setGoalMsg(`Goal saved: ${gt?.label || 'your goal'}.`);
@@ -879,7 +1079,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         >
           Save my goal
         </button>
-        {goalMsg && <p className="ok">{goalMsg}</p>}
+        {goalMsg && <p className="ok" role="status">{goalMsg}</p>}
       </details>
 
       {/* Questions and settings used to be their own tab. They live here
@@ -890,19 +1090,19 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         </summary>
         <div className="card">
           <h3>Reminder times</h3>
-          <p className="small muted">Pick when you want a reminder card on Today. In-app reminders only, no push notifications yet.</p>
+          <p className="small muted">Pick when you want a reminder card on Today. Times save as you pick them. In-app reminders only, no phone notifications yet, so the card shows when you open the app after that time.</p>
           <div className="grid2">
             <div>
               <label htmlFor="rt-workout">Workout reminder</label>
-              <input id="rt-workout" type="time" value={doc.reminderTimes.workout} onChange={(e) => update((d) => { d.reminderTimes.workout = e.target.value; })} />
+              <input id="rt-workout" type="time" value={doc.reminderTimes.workout} onChange={(e) => { const v = e.target.value; if (/^\d{2}:\d{2}$/.test(v)) update((d) => { d.reminderTimes.workout = v; }); }} />
             </div>
             <div>
               <label htmlFor="rt-checkin">Check-in reminder</label>
-              <input id="rt-checkin" type="time" value={doc.reminderTimes.checkin} onChange={(e) => update((d) => { d.reminderTimes.checkin = e.target.value; })} />
+              <input id="rt-checkin" type="time" value={doc.reminderTimes.checkin} onChange={(e) => { const v = e.target.value; if (/^\d{2}:\d{2}$/.test(v)) update((d) => { d.reminderTimes.checkin = v; }); }} />
             </div>
             <div>
               <label htmlFor="rt-streak">Streak reminder</label>
-              <input id="rt-streak" type="time" value={doc.reminderTimes.streak} onChange={(e) => update((d) => { d.reminderTimes.streak = e.target.value; })} />
+              <input id="rt-streak" type="time" value={doc.reminderTimes.streak} onChange={(e) => { const v = e.target.value; if (/^\d{2}:\d{2}$/.test(v)) update((d) => { d.reminderTimes.streak = v; }); }} />
             </div>
           </div>
           {(() => {

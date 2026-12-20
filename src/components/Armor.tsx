@@ -155,7 +155,7 @@ function GearCard({ piece, earned, equipped, expanded, onToggleEquip, onToggleDe
         <div className="row" style={{ gap: 6 }}>
           <strong>{piece.name}</strong>
           <span className={`tier-pill tier-${piece.tier.toLowerCase()}`}>{piece.tier}</span>
-          {earned && <span className="tier-pill tier-earned">Earned</span>}
+          {earned ? <span className="tier-pill tier-earned">Earned</span> : <span className="tier-pill">Not earned yet</span>}
           {equipped && <span className="tier-pill">Equipped</span>}
         </div>
         {expanded && (
@@ -200,7 +200,7 @@ const GEAR_GROUPS: { id: string; label: string; test: (a: ArmorPiece) => boolean
 ];
 
 export default function Armor({ ctx }: { ctx: Ctx }) {
-  const { doc, update } = ctx;
+  const { doc, update, go } = ctx;
   // The "new gear" badge and the top notice stay while you are on this
   // tab, and clear when you leave it: the seen count is only ever raised
   // on unmount. Refs, not the first render's closure, so leaving never
@@ -230,8 +230,8 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
   const nextHidden = next && (next.tier === 'Legendary' || next.tier === 'Mythical');
   // Gear view state: the full list stays hidden behind "Show all gear",
   // and one piece at a time shows its details. Nothing is removed.
-  const [showAllGear, setShowAllGear] = useState(false);
   const [expandedGearId, setExpandedGearId] = useState<string | null>(null);
+  const [gearListOpen, setGearListOpen] = useState(false);
   const isEarned = (a: ArmorPiece) => earned.has(a.id) || rarityEarned.has(a.id);
   const equippedIds = new Set([
     ...(doc.guardian?.equippedWeaponId && earned.has(doc.guardian.equippedWeaponId) ? [doc.guardian.equippedWeaponId] : []),
@@ -241,7 +241,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
     earned: isEarned(a),
     equipped: equippedIds.has(a.id),
     expanded: expandedGearId === a.id,
-    onToggleEquip: () => toggleEquip(a),
+    onToggleEquip: doc.guardian ? () => toggleEquip(a) : undefined,
     onToggleDetails: () => setExpandedGearId((cur) => (cur === a.id ? null : a.id)),
   });
   // Tier 3, item 44: "Wearing now" only renders when something is
@@ -274,12 +274,14 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
   const [showCustomize, setShowCustomize] = useState(false);
   const [draft, setDraft] = useState<GuardianState>(DEFAULT_DRAFT);
   const [customizeMsg, setCustomizeMsg] = useState('');
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [draftStart, setDraftStart] = useState('');
 
   const openCustomize = () => {
     const g = doc.guardian;
     const color = g?.color || 'Navy';
     const look = g?.look || 'Female';
-    setDraft({
+    const startDraft: GuardianState = {
       name: g?.name || 'Brave Beginner',
       classId: (g?.classId || 'Guardian') as ClassId,
       color,
@@ -298,9 +300,23 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
       mood: g?.mood || 'determined',
       wing: g?.wing,
       backItem: g?.backItem,
-    });
+    };
+    setDraft(startDraft);
+    setDraftStart(JSON.stringify(startDraft));
+    setConfirmDiscard(false);
     setCustomizeMsg('');
     setShowCustomize(true);
+  };
+
+  const draftDirty = showCustomize && JSON.stringify(draft) !== draftStart;
+  const requestCloseCustomize = () => {
+    if (draftDirty && !confirmDiscard) {
+      setConfirmDiscard(true);
+      return;
+    }
+    setShowCustomize(false);
+    setConfirmDiscard(false);
+    setCustomizeMsg('');
   };
 
   // Equip (Derek, Nov 22 8:53 PM): one weapon slot plus one armor slot
@@ -357,37 +373,23 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
                 setShowCustomize(true) — so "Close customize" did
                 nothing (and re-initialised the draft). Closing
                 discards the unsaved draft, exactly like Cancel. */}
-            <button onClick={() => { if (showCustomize) { setShowCustomize(false); setCustomizeMsg(''); } else { openCustomize(); } }}>
+            <button onClick={() => { if (showCustomize) { requestCloseCustomize(); } else { openCustomize(); } }}>
               {showCustomize ? 'Close customize' : 'Customize guardian'}
             </button>
+            {showCustomize && draftDirty && !confirmDiscard && <p className="small muted">You have changes that are not saved yet. Tap Save guardian in the customize box below to keep them.</p>}
+            {confirmDiscard && (
+              <div>
+                <p><strong>Throw away your changes?</strong> They are not saved yet. Keeping editing loses nothing.</p>
+                <div className="row">
+                  <button className="primary" onClick={() => setConfirmDiscard(false)}>Keep editing</button>
+                  <button onClick={() => { setShowCustomize(false); setConfirmDiscard(false); setCustomizeMsg('Changes thrown away. Your guardian is unchanged.'); }}>Yes, throw them away</button>
+                </div>
+              </div>
+            )}
             {customizeMsg && <p className="small" style={{ color: '#1e7a46' }}>{customizeMsg}</p>}
           </div>
         </div>
       </div>
-
-      <details className="card gold-frame">
-        <summary>
-          <strong>Armor vault</strong>
-        </summary>
-        <div className="creature">
-          <div>
-            <p>
-              {earnedCount} {earnedCount === 1 ? 'piece' : 'pieces'} earned
-              {next ? ` · Next: ${nextHidden ? '??? (hidden until earned)' : next.name}` : ''}
-            </p>
-            <p className="small muted">Armor and weapons never block a workout, quest, check-in, or retest. They are earned, one at a time, from real milestones. Once earned, gear is yours to keep: a broken streak, a lighter cardio week, or switching class does not take earned gear away.</p>
-            <p className="small">
-              {[equippedWeapon?.name, ...equippedArmors.map((p) => p.name)].filter(Boolean).length > 0
-                ? `Equipped: ${[equippedWeapon?.name, ...equippedArmors.map((p) => p.name)].filter(Boolean).join(' · ')}`
-                : 'Nothing equipped yet. Equip earned gear below and your guardian changes.'}
-            </p>
-            {doc.guardian && <p className="small">{CLASS_GOOD_FOR[doc.guardian.classId] || ''}</p>}
-            {doc.guardian && CLASS_WORKOUT_FOCUS[doc.guardian.classId] && (
-              <p className="small"><strong>{CLASS_WORKOUT_FOCUS[doc.guardian.classId].line}</strong></p>
-            )}
-          </div>
-        </div>
-      </details>
 
       {showCustomize && (
         <div className="card">
@@ -411,7 +413,9 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
             value={draft.name}
             onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
             placeholder="e.g. Brave Beginner"
+            maxLength={40}
           />
+          <p className="small muted">Up to 40 characters. {draft.name.trim() ? '' : 'Give your guardian a name to save.'}</p>
           <label htmlFor="g-custom-class">Class</label>
           <select
             id="g-custom-class"
@@ -424,7 +428,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           <label>Guardian look</label>
           <div className="row">
             {(['Female', 'Male'] as const).map((l) => (
-              <button key={l} type="button" onClick={() => setDraft((d) => ({ ...d, look: l, hair: DEFAULT_HAIR[l] }))} style={draft.look === l ? { background: '#124571', color: '#fff' } : {}}>
+              <button key={l} type="button" aria-pressed={draft.look === l} onClick={() => setDraft((d) => ({ ...d, look: l, hair: DEFAULT_HAIR[l] }))} style={draft.look === l ? { background: '#124571', color: '#fff' } : {}}>
                 {l}
               </button>
             ))}
@@ -432,7 +436,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           <label>Hair style</label>
           <div className="row">
             {HAIR_OPTIONS[draft.look || 'Female'].map((h) => (
-              <button key={h} type="button" onClick={() => setDraft((d) => ({ ...d, hair: h }))} style={draft.hair === h ? { background: '#124571', color: '#fff' } : {}}>
+              <button key={h} type="button" aria-pressed={draft.hair === h} onClick={() => setDraft((d) => ({ ...d, hair: h }))} style={draft.hair === h ? { background: '#124571', color: '#fff' } : {}}>
                 {HAIR_LABELS[h] || h}
               </button>
             ))}
@@ -455,7 +459,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
                     <label>Build</label>
           <div className="row">
             {BUILD_OPTIONS.map((b) => (
-              <button key={b} type="button" onClick={() => setDraft((d) => ({ ...d, build: b }))} style={draft.build === b ? { background: '#124571', color: '#fff' } : {}}>
+              <button key={b} type="button" aria-pressed={draft.build === b} onClick={() => setDraft((d) => ({ ...d, build: b }))} style={draft.build === b ? { background: '#124571', color: '#fff' } : {}}>
                 {b}
               </button>
             ))}
@@ -576,6 +580,16 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           {doc.guardian && draft.classId !== doc.guardian.classId && (
             <p className="small">Switching to {draft.classId} changes your spells and workout focus. Your XP, level, and earned gear stay, including a class weapon you already earned.</p>
           )}
+          {!draft.name.trim() && <p className="error">Give your guardian a name above, then Save guardian will work.</p>}
+          {confirmDiscard && (
+            <div>
+              <p><strong>Throw away your changes?</strong> They are not saved yet.</p>
+              <div className="row">
+                <button className="primary" onClick={() => setConfirmDiscard(false)}>Keep editing</button>
+                <button onClick={() => { setShowCustomize(false); setConfirmDiscard(false); setCustomizeMsg('Changes thrown away. Your guardian is unchanged.'); }}>Yes, throw them away</button>
+              </div>
+            </div>
+          )}
           <div className="row" style={{ marginTop: 12 }}>
             <button
               className="primary"
@@ -587,17 +601,42 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
                   d.guardianPicked = true;
                 });
                 setShowCustomize(false);
+                setConfirmDiscard(false);
                 setCustomizeMsg(`Guardian updated. ${name} is ready.`);
               }}
             >
               Save guardian
             </button>
-            <button onClick={() => { setShowCustomize(false); setCustomizeMsg(''); }}>Cancel</button>
+            <button onClick={requestCloseCustomize}>Cancel</button>
           </div>
         </div>
       )}
 
-      <p className="small muted note-line">Spells are on Journey, in Combat.</p>
+      <details className="card gold-frame">
+        <summary>
+          <strong>Armor vault</strong>
+        </summary>
+        <div className="creature">
+          <div>
+            <p>
+              {earnedCount} {earnedCount === 1 ? 'piece' : 'pieces'} earned
+              {next ? ` · Next: ${nextHidden ? '??? (hidden until earned)' : next.name}` : ''}
+            </p>
+            <p className="small muted">Armor and weapons never block a workout, quest, check-in, or retest. They are earned, one at a time, from real milestones. Once earned, gear is yours to keep: a broken streak, a lighter cardio week, or switching class does not take earned gear away.</p>
+            <p className="small">
+              {[equippedWeapon?.name, ...equippedArmors.map((p) => p.name)].filter(Boolean).length > 0
+                ? `Equipped: ${[equippedWeapon?.name, ...equippedArmors.map((p) => p.name)].filter(Boolean).join(' · ')}`
+                : 'Nothing equipped yet. Equip earned gear below and your guardian changes.'}
+            </p>
+            {doc.guardian && <p className="small">{CLASS_GOOD_FOR[doc.guardian.classId] || ''}</p>}
+            {doc.guardian && CLASS_WORKOUT_FOCUS[doc.guardian.classId] && (
+              <p className="small"><strong>{CLASS_WORKOUT_FOCUS[doc.guardian.classId].line}</strong></p>
+            )}
+          </div>
+        </div>
+      </details>
+
+      <p className="small muted note-line">Spells are on Journey, in Combat. <button onClick={() => go('journey', undefined, 'combat')}>See my spells</button></p>
 
       {(equippedWeapon || equippedArmors.length > 0) && (
       <details className="card">
@@ -615,7 +654,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           behind Show more, same as Today. The guardian avatar and
           Customize guardian stay visible above; Wearing now starts
           closed too, with a badge when new gear is waiting. */}
-      <details className="card" id="gear-list">
+      <details className="card" id="gear-list" onToggle={(e) => setGearListOpen((e.target as HTMLDetailsElement).open)}>
         <summary>
           <strong>All gear</strong>
         </summary>
@@ -623,10 +662,8 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           {earnedCount} of {ARMOR.length} pieces earned. Grouped by type, earned pieces first in each group.
           Legendary and Mythical pieces stay hidden as ??? until earned. Equipping a full helmet puts it on your guardian.
         </p>
-        <button type="button" onClick={() => setShowAllGear((v) => !v)} aria-expanded={showAllGear}>
-          {showAllGear ? 'Hide all gear' : 'Show all gear'}
-        </button>
-        {showAllGear && gearGroups.map((g) => (
+        {!doc.guardian && <p className="small"><strong>Pick your guardian first</strong> with Customize guardian above. Earned gear can only be equipped on a guardian.</p>}
+        {gearListOpen && gearGroups.map((g) => (
           <div key={g.id}>
             <h4 style={{ margin: '14px 0 4px' }}>{g.label} ({g.earnedCount} of {g.pieces.length} earned)</h4>
             {g.pieces.map((a) => (

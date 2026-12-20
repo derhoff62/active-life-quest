@@ -8,7 +8,7 @@
 // minutes count double. Warm-up, easy recovery, and cool-down count
 // once, so a 20 minute session with 4 hard minutes credits 24, not 40.
 // HIIT stays locked until hiitGateForDoc (lib/store) unlocks it.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Ctx } from '../App';
 import { HIIT } from '../lib/data';
 import { metCompanionIds, dayKeyOf, cardioCreditMinutes, lastLoggedLabel, loggedToday, awardBadges, todayDayKey, clampWorkoutDate, workoutDateIso, workoutDateRange, validateMinutes, hiitGateForDoc, zone2TargetForDoc } from '../lib/store';
@@ -18,9 +18,14 @@ import { metricSeries, TrendChart } from './Metrics';
 
 export default function Cardio({ ctx }: { ctx: Ctx }) {
   const { doc, update, toast, go } = ctx;
-  const [cardioMin, setCardioMin] = useState('');
-  const [intervalMin, setIntervalMin] = useState('');
-  const [cardioZone, setCardioZone] = useState<'Zone 2' | 'HIIT'>('Zone 2');
+  // Drafts survive switching Health sections (the form unmounts), so
+  // typed work is not lost. Session only, cleared after a log.
+  const draft = (() => {
+    try { return JSON.parse(window.sessionStorage.getItem('al-quest-cardio-draft') || '{}') as { min?: string; interval?: string; zone?: 'Zone 2' | 'HIIT'; date?: string }; } catch { return {}; }
+  })();
+  const [cardioMin, setCardioMin] = useState(draft.min || '');
+  const [intervalMin, setIntervalMin] = useState(draft.interval || '');
+  const [cardioZone, setCardioZone] = useState<'Zone 2' | 'HIIT'>(draft.zone === 'HIIT' ? 'HIIT' : 'Zone 2');
   // HIIT gate and Zone 2 ramp come from lib/store: HIIT stays
   // locked until the gate unlocks it, and the weekly target ramps
   // up instead of presenting 150 to 300 on day one.
@@ -28,9 +33,13 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
   const zone2Target = zone2TargetForDoc(doc);
   // A locked HIIT pick (for example from before a retake) logs as Zone 2.
   const effectiveZone: 'Zone 2' | 'HIIT' = cardioZone === 'HIIT' && hiitGate.unlocked ? 'HIIT' : 'Zone 2';
-  const [cardioDate, setCardioDate] = useState(() => todayDayKey());
+  const [cardioDate, setCardioDate] = useState(() => draft.date || todayDayKey());
   const [cardioMsg, setCardioMsg] = useState('');
   const [cardioBusy, setCardioBusy] = useState(false);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  useEffect(() => {
+    try { window.sessionStorage.setItem('al-quest-cardio-draft', JSON.stringify({ min: cardioMin, interval: intervalMin, zone: cardioZone, date: cardioDate })); } catch { /* draft only */ }
+  }, [cardioMin, intervalMin, cardioZone, cardioDate]);
   // Backdate preview, clamped to the same 7-day window as workouts.
   // Local today by default, never a future or older date.
   const dateRange = workoutDateRange();
@@ -49,10 +58,14 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
 
   function logCardio() {
     if (cardioBusy) return;
+    if (!cardioDate) {
+      setCardioMsg('Pick the date you did this cardio. Today is fine for today.');
+      return;
+    }
     const check = validateMinutes(cardioMin, 'cardioMinutes');
     const mins = check.value;
-    if (!cardioMin || !check.ok || mins <= 0) {
-      setCardioMsg(mins <= 0 && check.ok ? 'Enter your cardio minutes, 1 or more.' : check.reason);
+    if (!cardioMin.trim() || !check.ok || mins <= 0 || !Number.isInteger(mins)) {
+      setCardioMsg(!check.ok ? check.reason : 'Enter whole cardio minutes, from 1 to 600. For example, 20 for a 20 minute walk.');
       return;
     }
     // HIIT: hard interval minutes are required and cannot pass the
@@ -61,8 +74,8 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
     if (effectiveZone === 'HIIT') {
       const icheck = validateMinutes(intervalMin, 'cardioMinutes');
       interval = icheck.value;
-      if (!intervalMin || !icheck.ok || interval <= 0) {
-        setCardioMsg('Enter your hard interval minutes, 1 or more. Only the hard minutes count double.');
+      if (!intervalMin.trim() || !icheck.ok || interval <= 0 || !Number.isInteger(interval)) {
+        setCardioMsg('Enter whole hard interval minutes, 1 or more, inside your total. Only the hard minutes count double.');
         return;
       }
       if (interval > mins) {
@@ -86,7 +99,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
     const manaGain = earn && doc.mana < 10;
     const credited = effectiveZone === 'HIIT' ? mins + interval : mins;
     update((d) => {
-      d.cardio.push({ id: `k${Date.now()}`, date: workoutDateIso(chosenDay), minutes: mins, zone: effectiveZone, ...(effectiveZone === 'HIIT' ? { intervalMinutes: interval } : {}) });
+      d.cardio.push({ id: `k${Date.now()}`, date: workoutDateIso(chosenDay), minutes: mins, zone: effectiveZone, xpGain: earn ? (metCompanionIds(doc).has('sylva') ? 15 : 10) : 0, manaGain, ...(effectiveZone === 'HIIT' ? { intervalMinutes: interval } : {}) });
       if (earn) d.xp += metCompanionIds(doc).has('sylva') ? 15 : 10;
       // First cardio log of the day also adds +1 mana, one attack in
       // Combat. Logging again today adds minutes, not mana, and a
@@ -109,6 +122,10 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
 
   return (
     <div>
+      <div className="card">
+        <p style={{ margin: 0 }}><strong>Did some cardio?</strong> Log the minutes. Brisk walking counts. The reading cards below are optional, and Zone 2 just means easy enough to talk in full sentences.</p>
+        <button className="primary" style={{ marginTop: 10 }} onClick={() => go('health', 'cardio', 'log-cardio')}>Log cardio</button>
+      </div>
       <details className="card">
         <summary>Cardio and Endurance</summary>
         <p>The best type of cardio is the one you stick to.</p>
@@ -213,8 +230,9 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
         <p className="small muted">Long-term milestones at 150, then 200, then 300 minutes. {cardioMilestone}. Your current target is {zone2Target.minutes} minutes. Zone 2 means easy enough to talk in full sentences.</p>
         <p className="small muted">{hiitGate.line}</p>
         {lastLogged && <p className="small muted">{lastLogged}.</p>}
+        <label htmlFor="cardio-minutes">Total minutes you did</label>
         <div className="row">
-          <input inputMode="numeric" value={cardioMin} onChange={(e) => { setCardioMin(e.target.value); setCardioMsg(''); }} placeholder="Minutes" style={{ maxWidth: 140 }} aria-label="Cardio minutes" />
+          <input id="cardio-minutes" inputMode="numeric" min={1} max={600} maxLength={3} value={cardioMin} onChange={(e) => { setCardioMin(e.target.value); setCardioMsg(''); }} placeholder="e.g. 20" style={{ maxWidth: 140 }} aria-label="Cardio minutes" />
           <div className="row" role="group" aria-label="Cardio intensity">
             {(['Zone 2', 'HIIT'] as const).map((z) => {
               const locked = z === 'HIIT' && !hiitGate.unlocked;
@@ -227,17 +245,18 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
                   aria-pressed={effectiveZone === z}
                   title={locked ? hiitGate.line : undefined}
                   onClick={() => { if (!locked) setCardioZone(z); }}
-                  style={effectiveZone === z ? { background: '#124571', color: '#fff' } : locked ? { opacity: 0.55 } : {}}
+                  style={{ flex: '1 1 8rem', minWidth: 0, ...(effectiveZone === z ? { background: '#124571', color: '#fff' } : locked ? { opacity: 0.55 } : {}) }}
                 >
-                  {z === 'HIIT' ? (locked ? 'HIIT (locked)' : 'HIIT (hard minutes count double)') : 'Zone 2'}
+                  {z === 'HIIT' ? (locked ? 'HIIT (locked)' : 'HIIT') : 'Zone 2 (easy)'}
                 </button>
               );
             })}
           </div>
         </div>
         {effectiveZone === 'HIIT' && (
-          <div className="row">
-            <input inputMode="numeric" value={intervalMin} onChange={(e) => { setIntervalMin(e.target.value); setCardioMsg(''); }} placeholder="Hard interval minutes" style={{ maxWidth: 190 }} aria-label="Hard interval minutes" />
+          <div>
+            <label htmlFor="cardio-interval">Hard interval minutes, inside that total</label>
+            <input id="cardio-interval" inputMode="numeric" min={1} max={600} maxLength={3} value={intervalMin} onChange={(e) => { setIntervalMin(e.target.value); setCardioMsg(''); }} placeholder="e.g. 4" style={{ maxWidth: 190 }} aria-label="Hard interval minutes" />
           </div>
         )}
         <p className="small muted">Log your actual total minutes. {effectiveZone === 'HIIT' ? 'Also log the hard interval minutes inside that total. Only the hard minutes count double, so a 20 minute session with 4 hard minutes credits 24. Warm-up, easy recovery, and cool-down count once.' : 'Zone 2 counts as logged.'}</p>
@@ -249,7 +268,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
           value={cardioDate}
           min={dateRange.min}
           max={dateRange.max}
-          onChange={(e) => { setCardioDate(e.target.value); setCardioMsg(''); }}
+          onChange={(e) => { setCardioDate(e.target.value ? clampWorkoutDate(e.target.value) : ''); setCardioMsg(''); }}
           style={{ maxWidth: 170 }}
         />
         <p className="small muted" style={{ margin: 0 }}>Pick today, or up to 7 days ago if you forgot to log it. Minutes from a past day count toward that week, but XP and mana are for today only. XP means experience points, earned for showing up. Mana is the fuel for your spells in a boss round, and HP is the boss health bar those spells bring down.</p>
@@ -257,18 +276,43 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
         <button className="primary" disabled={cardioBusy} onClick={logCardio}>
           {cardioBusy ? 'Saving…' : isPastDay ? 'Log cardio (no XP, past day)' : `Log cardio (+10 XP${metCompanionIds(doc).has('sylva') ? ', +5 from Sylva' : ''})`}
         </button>
-        {cardioMsg && <p className={cardioMsg.startsWith('Cardio logged') ? 'ok' : 'error'}>{cardioMsg}</p>}
+        {cardioMsg && <p className={cardioMsg.startsWith('Cardio logged') ? 'ok' : 'error'} role={cardioMsg.startsWith('Cardio logged') ? 'status' : 'alert'}>{cardioMsg}</p>}
         {recent.length > 0 && (
           <div style={{ marginTop: 10 }}>
+            <p className="small muted">Wrong entry? Delete it here, then log it again with the right minutes.</p>
             {recent.map((c) => {
               const interval = Number((c as { intervalMinutes?: unknown }).intervalMinutes || 0);
               const credited = (c as { zone?: string }).zone === 'HIIT' && interval > 0
                 ? Number(c.minutes || 0) + Math.min(interval, Number(c.minutes || 0))
                 : cardioCreditMinutes(c as { minutes?: unknown; zone?: unknown });
+              const confirming = deleteId === c.id;
               return (
-                <p key={c.id} className="small" style={{ margin: '2px 0' }}>
-                  {new Date(String(c.date)).toLocaleDateString()}: {Number(c.minutes || 0)} min{(c as { zone?: string }).zone === 'HIIT' ? ` HIIT${interval > 0 ? ` (${interval} hard)` : ''} = ${credited} credited` : ''}
-                </p>
+                <div key={c.id} className="row" style={{ margin: '4px 0' }}>
+                  <span className="small" style={{ flex: '1 1 12rem' }}>
+                    {new Date(String(c.date)).toLocaleDateString()}: {Number(c.minutes || 0)} min{(c as { zone?: string }).zone === 'HIIT' ? ` HIIT${interval > 0 ? ` (${interval} hard)` : ''} = ${credited} credited` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={confirming ? 'Tap again to delete this cardio entry' : 'Delete this cardio entry'}
+                    onClick={() => {
+                      if (!confirming) { setDeleteId(c.id); return; }
+                      setDeleteId(null);
+                      update((d) => {
+                        const i = (d.cardio || []).findIndex((x) => x.id === c.id);
+                        if (i < 0) return;
+                        const removed = d.cardio[i] as { xpGain?: number; manaGain?: boolean };
+                        d.cardio.splice(i, 1);
+                        if (removed.xpGain) d.xp = Math.max(0, d.xp - removed.xpGain);
+                        if (removed.manaGain) d.mana = Math.max(0, d.mana - 1);
+                      });
+                      setCardioMsg('Cardio entry deleted. Log it again above if the minutes were wrong.');
+                      toast('Cardio entry deleted.');
+                    }}
+                  >
+                    {confirming ? 'Tap again to delete' : 'Delete'}
+                  </button>
+                  {confirming && <button type="button" onClick={() => setDeleteId(null)}>Keep it</button>}
+                </div>
               );
             })}
           </div>
@@ -279,7 +323,10 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
         <details>
           <summary>Your cardio trend</summary>
           {points.length === 0 ? (
-            <p className="muted">No cardio logged yet. Log it above and the trend shows up here.</p>
+            <>
+              <p className="muted">No cardio logged yet. Log your first minutes and the trend shows up here after 2 entries.</p>
+              <button className="primary" onClick={() => go('health', 'cardio', 'log-cardio')}>Log my first cardio</button>
+            </>
           ) : (
             <>
               <p className="small">Last 7 days: {weekTotal} {weekTotal === 1 ? 'minute' : 'minutes'} of your current {zone2Target.minutes} minute target. {zone2Target.line}</p>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Ctx } from '../App';
 import * as api from '../lib/api';
 import Metrics, { metricSeries, TrendChart } from './Metrics';
@@ -38,6 +38,12 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
   // History (Derek, Nov 25, 2026): latest PR and latest photo stay
   // visible, the full history hides behind Show more.
   const [showAllPrs, setShowAllPrs] = useState(false);
+  const [storageAvailable, setStorageAvailable] = useState<boolean | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.fetchUploadsAvailable().then((v) => { if (live) setStorageAvailable(v); }).catch(() => { if (live) setStorageAvailable(false); });
+    return () => { live = false; };
+  }, []);
   const [showAllPhotos, setShowAllPhotos] = useState(false);
 
   const level = levelForXp(doc.xp);
@@ -57,8 +63,8 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
   const yearWaists = measurements.map((m) => Number((m as { waist?: string }).waist || 0)).filter((w) => w > 0);
   const yearWaistChange = yearWaists.length >= 2 ? yearWaists[yearWaists.length - 1] - yearWaists[0] : null;
   const workoutsThisWeek = workouts.filter((w) => {
-    const d = new Date(String(w.date));
-    return Date.now() - d.getTime() < 7 * 24 * 60 * 60 * 1000;
+    const age = Date.now() - new Date(String(w.date)).getTime();
+    return age >= 0 && age < 7 * 24 * 60 * 60 * 1000;
   }).length;
   // Latest workout by DATE, not insertion order: a backdated workout
   // logged later must not hide a newer one.
@@ -184,7 +190,12 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
 
       <details className="card">
         <summary>Progress by goal</summary>
-        {goals.length === 0 && <p className="muted">No goals yet. Pick one in the assessment or on Today.</p>}
+        {goals.length === 0 && (
+          <div>
+            <p className="muted">No goals yet. Pick one in the assessment or on Today, and your progress toward it shows here.</p>
+            <button className="primary" onClick={() => go('today')}>Go to Today</button>
+          </div>
+        )}
         {goals.map((g, i) => {
           const info = GOAL_TYPES.find((x) => x.id === g.type);
           return (
@@ -205,7 +216,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
                 <p>Your numbers: balance baseline {doc.balanceBaseline ? `${doc.balanceBaseline.left}s left, ${doc.balanceBaseline.right}s right.` : 'not set yet. Do the assessment to set it.'} Next milestone: hold 30 seconds on each leg.</p>
               )}
               {g.type === 'cardio' && (
-                <p>Your numbers: {cardioTotal} minutes of cardio logged. Target 150 to 300 minutes a week, Zone 2.</p>
+                <p>Your numbers: {cardioTotal} minutes of cardio logged in total. Target 150 to 300 minutes a week at an easy pace where you can still talk (Zone 2).</p>
               )}
               {g.type === 'consistency' && (
                 <p>Your numbers: {workoutsThisWeek} {workoutsThisWeek === 1 ? 'workout' : 'workouts'} this week, {checkins.length} {checkins.length === 1 ? 'check-in' : 'check-ins'}, streak {streak} {streak === 1 ? 'day' : 'days'}.</p>
@@ -219,7 +230,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
               {g.type === 'own-words' && (
                 <p>Your numbers: {workouts.length} {workouts.length === 1 ? 'workout' : 'workouts'} finished, {checkins.length} {checkins.length === 1 ? 'check-in' : 'check-ins'}.</p>
               )}
-              {g.type === 'endurance' && <p>Cardio this week: {cardioTotal} min of the 150 to 300 target. Milestones at 150, then 200, then 300.</p>}
+              {g.type === 'endurance' && <p>Cardio in the last 7 days: {cardioThisWk} min of the 150 to 300 a week target, at an easy pace where you can still talk. Milestones at 150, then 200, then 300. Total logged so far: {cardioTotal} min.</p>}
               {g.type === 'eat-better' && <p>Your numbers: Nutrition is {doc.nutritionEnabled ? 'on' : 'off'}. {checkins.length} {checkins.length === 1 ? 'check-in' : 'check-ins'} logged. Protein at most meals, whole foods most of the time, and eat until satisfied, about 80 percent full.</p>}
               {g.type === 'weight-loss' && <p>Weight loss, the steady way: measurements, photos, strength, and how clothes fit first. The scale is last, once a week, same day and time, and only the trend over weeks matters.</p>}
             </details>
@@ -241,7 +252,10 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
         {weightPoints.length >= 2 ? (
           <TrendChart points={weightPoints} unit="lb" />
         ) : (
-          <p className="muted">Log a few weigh-ins and your chart will show here. Once a week, same day and time, in Metrics below.</p>
+          <div>
+            <p className="muted">Log a few weigh-ins and your chart will show here. Once a week, same day and time, is enough. Tap below to open Measurements and weigh-ins.</p>
+            <button onClick={() => { const el = document.getElementById('progress-metrics') as HTMLDetailsElement | null; if (el) { el.open = true; el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }}>Open measurements and weigh-ins</button>
+          </div>
         )}
         {chartLift && strengthPoints.length >= 2 ? (
           <>
@@ -266,16 +280,19 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
         )}
       </details>
 
-      <details className="card">
-        <summary>Metrics {weighInDue(doc) && <AttentionBadge />}</summary>
+      <details className="card" id="progress-metrics">
+        <summary>Measurements and weigh-ins (Metrics) {weighInDue(doc) && <AttentionBadge />}</summary>
+        <p className="small muted">Log your weight, waist, and other measurements here. Once a week is enough.</p>
         <Metrics doc={doc} update={update} toast={toast} />
       </details>
 
       <details className="card">
         <summary>Progress photos (optional)</summary>
         <p className="small muted">Derek viewing: a photo you upload here is for Derek to see in Coach, so he can check your progress with you. Social posting is separate: uploading a photo never gives permission to post it. Derek only posts a photo if you turned social permission on in the assessment and say okay first. Same day and time each week works best.</p>
-        <p className="small muted">Photo uploads are not open yet, so a photo may not upload. If it does not go through, nothing was saved, and you can ask Derek another way to share it.</p>
+        {storageAvailable === null && <p className="small muted">Checking if photo uploads are open...</p>}
+        {storageAvailable === false && <p className="small muted"><strong>Photo uploads are not open in the app yet, so there is no upload button to tap.</strong> Nothing you pick here would be saved. If Derek asks for a progress photo, message him on Today and he will tell you another way to send it. Filming and photos are always optional.</p>}
         {mainGoalType(doc) === 'weight-loss' && <p className="small">For your goal, a weekly photo can show change the scale misses.</p>}
+        {storageAvailable === true && (
         <label>
           <input
             type="file"
@@ -283,8 +300,10 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
             aria-label="Pick a progress photo"
             onChange={(e) => {
               const f = e.target.files?.[0];
+              e.target.value = '';
               setPhotoMsg('');
               setPhotoError('');
+              setPhotoNote('');
               if (!f) return;
               if (!f.type.startsWith('image/')) { setPhotoError('That file is not a photo. Pick an image file.'); return; }
               if (f.size > 10 * 1024 * 1024) { setPhotoError('That photo is over 10 MB. Pick a smaller one.'); return; }
@@ -295,7 +314,8 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
           />
           <span className="button-like">Pick a photo</span>
         </label>
-        {photoPreview && photoFile && (
+        )}
+        {storageAvailable === true && photoPreview && photoFile && (
           <div style={{ marginTop: 10 }}>
             <img src={photoPreview} alt="Progress photo preview" style={{ width: '100%', maxHeight: 280, objectFit: 'contain' }} />
             <p className="small muted">{photoFile.name} · {(photoFile.size / 1024 / 1024).toFixed(1)} MB</p>
@@ -330,7 +350,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
               >
                 {photoUploading ? 'Uploading...' : 'Upload this photo'}
               </button>
-              <button onClick={() => { if (photoPreview) URL.revokeObjectURL(photoPreview); setPhotoPreview(''); setPhotoFile(null); }}>Remove</button>
+              <button disabled={photoUploading} onClick={() => { if (photoPreview) URL.revokeObjectURL(photoPreview); setPhotoPreview(''); setPhotoFile(null); setPhotoNote(''); setPhotoError(''); setPhotoMsg('Photo removed. Nothing was uploaded.'); }}>Remove this photo</button>
             </div>
           </div>
         )}
@@ -360,7 +380,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
 
       <details className="card">
         <summary>Personal records</summary>
-        {prs.length === 0 && <p className="muted">No PRs yet. Your first log on a move is your starting point, not a record. Beat your best weight, or the same weight for more reps, and it counts here.</p>}
+        {prs.length === 0 && <p className="muted">No personal records yet. PR means personal record. Your first log on a move is your starting point, not a record. Beat your best weight, or the same weight for more reps, and it counts here.</p>}
         {prs.length > 0 && latestPr && (
           <p>{latestPr.exercise}: {latestPr.weight} lb x {latestPr.reps} on {new Date(latestPr.date).toLocaleDateString()}</p>
         )}

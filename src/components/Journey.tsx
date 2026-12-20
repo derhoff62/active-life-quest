@@ -37,6 +37,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
   const { doc, update, toast, go } = ctx;
   const [showStory, setShowStory] = useState(false);
   const [bossHit, setBossHit] = useState('');
+  const [castLock, setCastLock] = useState(false);
   // Show more collapsing (Derek, Nov 25, 2026): long reference lists
   // start short, one tap expands them, one tap hides them again. The
   // current stretch, the selected boss, and the companions you have met
@@ -106,10 +107,11 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
         <div className="avatar" aria-hidden><BossAvatar id={BOSS_AVATAR[r.id]} /></div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <button
-            onClick={() => setSelectedBoss(r.id)}
+            onClick={() => { setSelectedBoss(r.id); setBossHit(selectedBoss === r.id ? bossHit : `Now attacking: ${r.name}. The attack buttons are in Combat, above the boss list.`); }}
             style={selectedBoss === r.id ? { background: '#124571', color: '#fff' } : {}}
+            aria-pressed={selectedBoss === r.id}
           >
-            {r.name} · {r.land}
+            {selectedBoss === r.id ? 'Attacking: ' : 'Tap to attack: '}{r.name} · {r.land}
           </button>
           <div className="progress-bar boss-bar" style={{ marginTop: 8 }}>
             <div style={{ width: `${(hp / r.maxHp) * 100}%` }} />
@@ -140,7 +142,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
         <p><strong>{c.stretchLabel}: {c.name} · You are here</strong></p>
         <p className="small">Goal: {c.goal} · {c.phases} · {c.lands}</p>
         <p className="small">{c.story}</p>
-        <p className="small"><strong>Deload:</strong> {c.deload}</p>
+        <p className="small"><strong>Easier week (deload):</strong> {c.deload} A deload is a lighter week so your body can recover. It is part of the plan, not falling behind.</p>
         <p className="small muted">Boss rounds guard the end of each land in this stretch{beaten > 0 ? ` · ${beaten} beaten` : ''} · {c.track}</p>
       </div>
     );
@@ -160,7 +162,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
       return (
         <div className="creature" key={c.id} style={{ margin: '10px 0', opacity: 0.7 }}>
           <div className="avatar" aria-hidden><CompanionAvatar id="unknown" /></div>
-          <p><strong>???</strong> <span className="small muted">Someone you have not met yet. You meet them around Week {c.meetWeek}.</span></p>
+          <p><strong>???</strong> <span className="small muted">Someone you have not met yet. {c.meetWeek <= 12 ? `You meet them around Week ${c.meetWeek}.` : 'You meet them later in your journey, after this stretch.'} Keep training and they will show up.</span></p>
         </div>
       );
     }
@@ -243,8 +245,15 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
             </>
           );
         })()}
+        <p><strong>What to do here:</strong> {bossBeaten ? 'This boss is beaten. Pick another boss below, or keep training for the next land.' : !bossUnlocked ? 'This boss round is locked. Keep training and it will open. Nothing here blocks your workouts.' : castsLeftToday(doc) <= 0 ? 'You have used today\'s attacks. Log a check-in, sleep, cardio, or a workout tomorrow to earn more. Your workouts still count today.' : 'Tap one spell button below to attack. Each tap uses 1 attack for today, so tap once and read the result.'}</p>
         {bossRow(boss)}
         <p className="small"><strong>Attacking:</strong> {boss.name}. {bossBeaten ? 'Already beaten.' : bossUnlocked ? `${bossHp} of ${boss.maxHp} HP left.` : `${boss.maxHp} HP · Locked. Keep training and this round will open.`} Attacks left today: {castsLeftToday(doc)}.</p>
+        {mySpells.length === 0 && (
+          <div>
+            <p>No spells yet, because no guardian class is picked. Pick your guardian and your class spells show here.</p>
+            <button className="primary" onClick={() => go('gear')}>Pick my guardian in Gear</button>
+          </div>
+        )}
         <div className="row">
           {mySpells.map((s) => {
             // Power Strike at full charge costs no mana, once. Every
@@ -262,8 +271,12 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
             return (
               <span key={s.id}>
                 <button
-                  disabled={!verdict.ok}
+                  disabled={!verdict.ok || castLock}
+                  style={{ maxWidth: '100%', whiteSpace: 'normal', overflowWrap: 'anywhere' }}
                   onClick={() => {
+                    if (castLock) return;
+                    setCastLock(true);
+                    window.setTimeout(() => setCastLock(false), 800);
                     let result: ReturnType<typeof recordCast> = null;
                     let larkBonus = false;
                     update((d) => {

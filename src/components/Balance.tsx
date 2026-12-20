@@ -8,6 +8,10 @@ export default function Balance({ ctx }: { ctx: Ctx }) {
   const { go } = ctx;
   return (
     <div>
+      <div className="card">
+        <p style={{ margin: 0 }}><strong>New here?</strong> Open the first card, then How balance practice works. There is nothing to log on this screen. Your balance practice is built into your workouts.</p>
+        <button className="primary" style={{ marginTop: 10 }} onClick={() => go('train')}>Go to my workouts in Train</button>
+      </div>
       <details className="card">
         <summary>Stability and Balance</summary>
         <p>Balance is a skill, and like any skill it improves with practice. It is also what keeps you steady on stairs, on uneven ground, and when life bumps into you.</p>
@@ -18,14 +22,15 @@ export default function Balance({ ctx }: { ctx: Ctx }) {
 
       <details className="card">
         <summary>How balance practice works</summary>
-        <p>Start holding a counter or a sturdy chair. Practice standing on one leg, tall and steady, breathing normally.</p>
+        <p>Start holding a counter or a sturdy chair. Practice standing on one leg, tall and steady, breathing normally. Clear the floor first, wear shoes that grip or go barefoot on a dry floor, and keep support within reach the whole time.</p>
+        <p><strong>Stop and sit down</strong> if you feel dizzy, faint, or sharp pain. Do not practice through dizziness. Tell Derek, and see your doctor if it happens again.</p>
         <ul>
           <li>When that feels easy, hold on with one hand. Then fingertips. Then hover your hands just above the counter.</li>
           <li>Only remove support when you can stay steady without grabbing. Wobbling a little is fine. Grabbing means add support back.</li>
           <li>Practice both sides. One side is usually steadier, and the weaker side catches up with practice.</li>
           <li>Short practice often beats long practice rarely. A minute here and there adds up.</li>
         </ul>
-        <p>Single-leg strength is the other half. Step-ups, split squats, and single-leg work in your workouts build the ankle and hip strength that balance stands on.</p>
+        <p>One-leg strength is the other half. Step-ups (stepping up onto a low step), split squats (one foot forward, one back, lowering straight down), and other one-leg moves in your workouts build the ankle and hip strength that balance stands on. You do not need to add these on your own. They are already in your plan when you are ready for them.</p>
       </details>
 
       <details className="card">
@@ -37,7 +42,7 @@ export default function Balance({ ctx }: { ctx: Ctx }) {
           <li>Getting up from the floor: leg strength plus practice getting down and up, near furniture at first.</li>
           <li>Long days: muscular endurance from your higher-rep phases keeps you going without fading.</li>
         </ul>
-        <p>Your assessment and retests measure this directly: balance time, single-leg control, and how your movement looks. Corrective work in your plan targets what the assessment finds, and retests show it improving.</p>
+        <p>Your assessment and retests measure this directly. A retest is a short check, every few weeks, that shows what improved. It looks at balance time, one-leg control, and how your movement looks. Corrective work means movement practice that targets what the assessment found. Retests show it improving.</p>
         <button onClick={() => go('train', undefined, 'assessment-retests')}>See assessment and retests</button>
       </details>
 

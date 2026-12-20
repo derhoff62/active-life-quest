@@ -11,7 +11,7 @@ export const BADGE_GROUPS: { title: string; ids: string[] }[] = [
   { title: 'Check-ins & tracking', ids: ['three-day-checkin', 'two-week-checkin', 'sleep-30', 'measurement-tracker'] },
   { title: 'Cardio & balance', ids: ['150-club', 'cardio-1000', 'balance-breakthrough'] },
   { title: 'Phases and stretches', ids: ['phase-1-finisher', 'phase-2-finisher', 'phase-3-finisher', 'cycle-1-finisher', 'cycle-2-finisher', 'cycle-3-finisher', 'cycle-4-finisher', 'year-finisher'] },
-  { title: 'Personal records', ids: ['first-pr', 'five-prs', 'ten-prs'] },
+  { title: 'Personal records (your best lifts)', ids: ['first-pr', 'five-prs', 'ten-prs'] },
 ];
 
 // Simple SVG medallion for badges without a generated image: gold ring on
@@ -42,7 +42,7 @@ export function BadgeMedallion({ group, size }: { group: string; size: number })
         {group === 'Phases and stretches' && (
           <polygon points="28,14 44,42 12,42" fill="none" strokeWidth="2.5" />
         )}
-        {group === 'Personal records' && (
+        {group === 'Personal records (your best lifts)' && (
           <g>
             <polygon points="28,12 34,26 22,26" fill="#c9a227" stroke="none" />
             <rect x="25.5" y="26" width="5" height="14" rx="2" fill="#c9a227" stroke="none" />
@@ -117,7 +117,7 @@ export default function BadgesSection({ earnedIds }: { earnedIds: string[] }) {
           </div>
         );
       })}
-      <p className="small muted">Earned: {earnedIds.length} {earnedIds.length === 1 ? 'badge' : 'badges'}. Tap a workout, check-in, or PR to earn more.</p>
+      <p className="small muted">Earned: {earnedIds.length} {earnedIds.length === 1 ? 'badge' : 'badges'}. Finish workouts and check-ins to earn more. PR means personal record: your best weight, or the same weight for more reps, on a move.</p>
     </div>
   );
 }

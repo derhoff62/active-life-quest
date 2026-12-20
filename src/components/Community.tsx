@@ -25,12 +25,13 @@ function entryLine(e: LeaderboardEntry): string {
 }
 
 export default function Community({ ctx }: { ctx: Ctx }) {
-  const { doc, update, toast } = ctx;
+  const { doc, update, toast, go } = ctx;
   const optedIn = doc.communityOptIn === true;
   const [board, setBoard] = useState<LeaderboardResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [localOnly, setLocalOnly] = useState(false);
+  const [confirmJoin, setConfirmJoin] = useState(false);
 
   // Your own row for this month, worked out on this device. Used when
   // the shared board cannot be reached, so the section still shows
@@ -98,6 +99,13 @@ export default function Community({ ctx }: { ctx: Ctx }) {
 
   const toggleOptIn = () => {
     if (saving) return;
+    // Joining makes the guardian name public, so it takes a second,
+    // plain tap. Leaving stays one tap.
+    if (!optedIn && !confirmJoin) {
+      setConfirmJoin(true);
+      return;
+    }
+    setConfirmJoin(false);
     setSaving(true);
     const turningOn = !optedIn;
     update((d) => {
@@ -183,12 +191,24 @@ export default function Community({ ctx }: { ctx: Ctx }) {
         </>
       )}
 
-      {!optedIn && (
-        <p className="muted">The board is off. Turn it on to join in.</p>
+      {!optedIn && !confirmJoin && (
+        <p className="muted">The board is off. Turn it on to join in. You will get one more tap to confirm before your guardian name goes public.</p>
+      )}
+      {!optedIn && confirmJoin && (
+        <div>
+          <p><strong>Join the board?</strong> Your guardian name{doc.guardian ? ` (${doc.guardian.name})` : ''} and this month's showing up counts will be public to everyone else on the board. Your real name, email, weight, measurements, and photos stay private. You can leave any time with the same switch.</p>
+          <div className="row">
+            <button className="primary" onClick={toggleOptIn} disabled={saving}>Yes, join the board</button>
+            <button onClick={() => setConfirmJoin(false)}>Not yet, stay off</button>
+          </div>
+        </div>
       )}
 
       {optedIn && !doc.guardian && (
-        <p>Pick your guardian in Armor first. That name is what shows on the board.</p>
+        <div>
+          <p>Pick your guardian first. That name is what shows on the board, so nothing shows here until you do.</p>
+          <button className="primary" onClick={() => go('gear')}>Pick my guardian in Gear</button>
+        </div>
       )}
 
       {optedIn && doc.guardian && loading && !board && (
@@ -208,14 +228,14 @@ export default function Community({ ctx }: { ctx: Ctx }) {
             <p className="muted">No one is on the board yet.</p>
           )}
           {board.top.map((e) => (
-            <p key={`${e.rank}-${e.name}`} style={{ margin: '6px 0', fontWeight: e.isMe ? 700 : 400 }}>
+            <p key={`${e.rank}-${e.name}`} style={{ margin: '6px 0', fontWeight: e.isMe ? 700 : 400, overflowWrap: 'anywhere' }}>
               {e.rank}. {e.name}{e.isMe ? ' (you)' : ''} · {entryLine(e)}
             </p>
           ))}
           {me && !inTopFive && (
             <div>
               <p className="small muted" style={{ margin: '10px 0 4px' }}>…</p>
-              <p style={{ margin: '6px 0', fontWeight: 700 }}>
+              <p style={{ margin: '6px 0', fontWeight: 700, overflowWrap: 'anywhere' }}>
                 {me.rank}. {me.name} (you) · {entryLine(me)}
               </p>
               {gapLine() && <p className="small">{gapLine()}</p>}

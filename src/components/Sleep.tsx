@@ -4,7 +4,7 @@
 // double-log confusion. The daily check-in itself stays on Today: the
 // recovery score is worked out from the last check-in you actually
 // logged, not from the slider positions.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Ctx } from '../App';
 import { metCompanionIds, loggedToday, recoveryScore, recoveryPartsLine, lastSleepLabel, awardBadges, sanityCheck } from '../lib/store';
 import { sleepIsCoreForGoal } from '../lib/badges';
@@ -13,9 +13,20 @@ import { metricSeries, TrendChart } from './Metrics';
 
 export default function Sleep({ ctx }: { ctx: Ctx }) {
   const { doc, update, toast, go } = ctx;
-  const [sleepH, setSleepH] = useState(7);
+  // The slider position survives switching Health sections (the form
+  // unmounts), so a set value is not lost. Session only.
+  const [sleepH, setSleepH] = useState(() => {
+    try {
+      const v = Number(window.sessionStorage.getItem('al-quest-sleep-hours'));
+      return Number.isFinite(v) && v >= 0 && v <= 12 ? v : 7;
+    } catch { return 7; }
+  });
+  useEffect(() => {
+    try { window.sessionStorage.setItem('al-quest-sleep-hours', String(sleepH)); } catch { /* draft only */ }
+  }, [sleepH]);
   const [sleepMsg, setSleepMsg] = useState('');
   const [sleepBusy, setSleepBusy] = useState(false);
+  const [undoArm, setUndoArm] = useState(false);
 
   const lastSleep = (doc.sleep || [])[(doc.sleep || []).length - 1] as { date?: string; hours?: number } | undefined;
   const lastCheckin = (doc.checkins || [])[(doc.checkins || []).length - 1] as { energy?: number; sleepHours?: number; soreness?: number } | undefined;
@@ -66,13 +77,13 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
     if (hours >= 6 && hours < 7) {
       return {
         short: `${fmtHours(hours)}, a bit short.`,
-        line: `A bit short. ${fmtHours(hours)} is under the 7 to 9 hour range. With your check-in energy, today may be adjusted: compounds stay, accessory and core trim, load lighter.`,
+        line: `A bit short. ${fmtHours(hours)} is under the 7 to 9 hour range. With your check-in energy, today may be adjusted: the main lifts stay, the extra smaller moves trim back, and loads go lighter. The workout screen shows the adjusted plan. You do not need to work it out.`,
       };
     }
     if (hours < 6) {
       return {
         short: `${fmtHours(hours)}, a short night.`,
-        line: `Short night. ${fmtHours(hours)} is well under the 7 to 9 hour range. With your check-in energy, today is adjusted or a light day of corrective work, a walk, and balance. No PR attempt today, and keep a steady bedtime.`,
+        line: `Short night. ${fmtHours(hours)} is well under the 7 to 9 hour range. With your check-in energy, today is adjusted, or a light day of movement practice, a walk, and balance. No personal record attempt today. A personal record means beating your all-time best. Keep a steady bedtime.`,
       };
     }
     return {
@@ -107,18 +118,25 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
     const fb = sleepFeedback(sleepH);
     const manaGain = doc.mana < 10;
     update((d) => {
-      d.sleep.push({ id: `s${Date.now()}`, date: new Date().toISOString(), hours: sleepH });
+      d.sleep.push({ id: `s${Date.now()}`, date: new Date().toISOString(), hours: sleepH, xpGain: met.has('mara') ? 10 : 5, manaGain });
       d.xp += met.has('mara') ? 10 : 5;
       if (manaGain) d.mana = Math.min(10, d.mana + 1);
       // Badges fire when the sleep is logged, not on the next workout.
       awardBadges(d);
     });
     setSleepMsg(manaGain ? 'Sleep logged.' : 'Sleep logged. Your mana is already full, so no mana added.');
+    // Reset the slider so tomorrow does not start preset to tonight's
+    // hours, ready to be logged by one accidental tap.
+    setSleepH(7);
     toast(`Sleep logged. ${fb.short}`);
   }
 
   return (
     <div>
+      <div className="card">
+        <p style={{ margin: 0 }}><strong>Just woke up?</strong> Log last night below. It takes one slider and one tap. The reading cards are optional.</p>
+        <button className="primary" style={{ marginTop: 10 }} onClick={() => go('health', 'sleep', 'log-sleep')}>Log last night</button>
+      </div>
       {/* Collapse (Derek, Nov 28, 2026): the intro starts closed,
           like every other section in this tab. */}
       <details className="card">
@@ -128,8 +146,11 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
           Recovery score from your last check-in: {lastCheckin ? `${rec} of 100. ${recoveryPartsLine(lastCheckin.sleepHours ?? lastSleep?.hours ?? 7, lastCheckin.soreness ?? 3, lastCheckin.energy ?? 7, true)}` : 'not set yet, log your first check-in on Today. It is scored out of 100: sleep up to 40, aches up to 25, energy up to 25, rest rhythm up to 10.'}
         </p>
         <p className="small muted">{lastSleepLabel(lastSleep)}. Most adults do best on 7 to 9 hours.</p>
-        {!lastCheckin && (
-          <button onClick={() => go('today')}>Log today&apos;s check-in on Today</button>
+        {!loggedToday(doc.checkins) && (
+          <>
+            <p className="small muted">{lastCheckin ? 'That score is from your last check-in, not today. Log today\'s check-in to update it.' : 'No check-in yet, so there is no score.'}</p>
+            <button onClick={() => go('today')}>Log today&apos;s check-in on Today</button>
+          </>
         )}
       </details>
 
@@ -142,6 +163,35 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
         {loggedToday(doc.sleep) ? (
           <div>
             <p className="small ok">Sleep logged today. Log again tomorrow morning.</p>
+            <p className="small muted">Wrong hours? Undo it, set the slider again, and log the right number. The XP and mana move with the log, so undoing and re-logging does not earn them twice.</p>
+            <div className="row">
+              <button
+                type="button"
+                disabled={sleepBusy}
+                onClick={() => {
+                  if (sleepBusy) return;
+                  if (!undoArm) { setUndoArm(true); return; }
+                  setUndoArm(false);
+                  setSleepBusy(true);
+                  window.setTimeout(() => setSleepBusy(false), 700);
+                  const last = (doc.sleep || [])[(doc.sleep || []).length - 1];
+                  if (!last) return;
+                  update((d) => {
+                    const i = (d.sleep || []).findIndex((x) => x.id === last.id);
+                    if (i < 0) return;
+                    const removed = d.sleep[i] as { xpGain?: number; manaGain?: boolean };
+                    d.sleep.splice(i, 1);
+                    if (removed.xpGain) d.xp = Math.max(0, d.xp - removed.xpGain);
+                    if (removed.manaGain) d.mana = Math.max(0, d.mana - 1);
+                  });
+                  setSleepMsg('Sleep log removed. Set the slider to the right hours and log again.');
+                  toast('Sleep log removed.');
+                }}
+              >
+                {undoArm ? 'Tap again to undo today\'s sleep' : 'Undo today\'s sleep'}
+              </button>
+              {undoArm && <button type="button" onClick={() => setUndoArm(false)}>Keep it</button>}
+            </div>
             {sleepMsg && <p className="ok">{sleepMsg}</p>}
             {feedback && (
               <div>
@@ -157,18 +207,30 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
           </div>
         ) : (
           <div>
-            <label>Hours slept: {sleepH}</label>
-            <p className="small muted" style={{ margin: '2px 0' }}>XP means experience points, earned for showing up. Mana is the fuel for your spells in a boss round.</p>
-            <input type="range" min={0} max={12} step={0.5} value={sleepH} onChange={(e) => setSleepH(Number(e.target.value))} />
+            <label htmlFor="sleep-hours">Hours you slept last night: {fmtHours(sleepH)}</label>
+            <p className="small muted" style={{ margin: '2px 0' }}>Move the slider, or use the minus and plus buttons. Half hours count. XP means experience points, earned for showing up. Mana is the fuel for your spells in a boss round.</p>
+            <div className="row" style={{ alignItems: 'center' }}>
+              <button type="button" aria-label="Half an hour less" disabled={sleepH <= 0} onClick={() => setSleepH((v) => Math.max(0, v - 0.5))}>Minus half hour</button>
+              <button type="button" aria-label="Half an hour more" disabled={sleepH >= 12} onClick={() => setSleepH((v) => Math.min(12, v + 0.5))}>Plus half hour</button>
+            </div>
+            <input id="sleep-hours" type="range" min={0} max={12} step={0.5} value={sleepH} onChange={(e) => setSleepH(Number(e.target.value))} aria-valuetext={fmtHours(sleepH)} />
+            <div className="row" style={{ justifyContent: 'space-between' }} aria-hidden>
+              <span className="small muted">0 hours</span>
+              <span className="small muted">6 hours</span>
+              <span className="small muted">12 hours</span>
+            </div>
+            {(sleepH < 4 || sleepH > 11) && (
+              <p className="error" role="alert">That is {fmtHours(sleepH)}. Check the slider before you log. If it is right, log it. A wrong log can be undone after.</p>
+            )}
             <button
               className="primary"
               style={{ marginTop: 10 }}
               disabled={sleepBusy}
               onClick={logSleep}
             >
-              {sleepBusy ? 'Saving…' : `Log sleep (+5 XP${met.has('mara') ? ', +5 from Mara' : ''})`}
+              {sleepBusy ? 'Saving…' : `Log ${fmtHours(sleepH)} of sleep (+5 XP${met.has('mara') ? ', +5 from Mara' : ''})`}
             </button>
-            {sleepMsg && <p className="ok">{sleepMsg}</p>}
+            {sleepMsg && <p className={sleepMsg.startsWith('Sleep log removed') ? 'error' : 'ok'} role="status">{sleepMsg}</p>}
           </div>
         )}
         {recent.length > 0 && (
@@ -186,7 +248,10 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
         <details>
           <summary>Your sleep trend</summary>
           {points.length === 0 ? (
-            <p className="muted">No sleep logged yet. Log it above and the trend shows up here.</p>
+            <>
+              <p className="muted">No sleep logged yet. Log last night and the trend shows up here after 2 entries.</p>
+              <button className="primary" onClick={() => go('health', 'sleep', 'log-sleep')}>Log last night</button>
+            </>
           ) : (
             <TrendChart points={points} unit="hours" />
           )}

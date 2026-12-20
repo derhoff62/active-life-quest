@@ -101,6 +101,7 @@ function betaFields(doc: ProfileDoc): { betaExpiresAt?: string; betaExpired?: bo
 function clearAssessmentDraft(email: string) {
   try {
     localStorage.removeItem(`active-life-quest-assessment-draft-v1:${encodeURIComponent((email || 'local').toLowerCase())}`);
+    localStorage.removeItem(`active-life-quest-onboarding-draft-v1:${encodeURIComponent((email || 'local').toLowerCase())}`);
   } catch {
     /* storage unavailable */
   }
@@ -164,6 +165,8 @@ export default function App() {
   const [betaBusy, setBetaBusy] = useState(false);
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmTrial, setConfirmTrial] = useState(false);
   const [deleteMsg, setDeleteMsg] = useState('');
   // Honest save state. "Saved" is only shown after the server says
   // ok. A failure keeps a visible not-saved banner with a retry
@@ -725,10 +728,10 @@ export default function App() {
         <TabErrorBoundary tab={tab}>
           {doc.guardianPicked && tab === 'today' && <Today ctx={ctx} />}
           {tab === 'train' && <Train ctx={ctx} />}
-          {tab === 'health' && <Health ctx={ctx} section={healthSection} onSection={setHealthSection} />}
-          {tab === 'journey' && <Journey ctx={ctx} />}
-          {tab === 'gear' && <Gear ctx={ctx} />}
-          {tab === 'progress' && <Progress ctx={ctx} />}
+          {doc.guardianPicked && tab === 'health' && <Health ctx={ctx} section={healthSection} onSection={setHealthSection} />}
+          {doc.guardianPicked && tab === 'journey' && <Journey ctx={ctx} />}
+          {doc.guardianPicked && tab === 'gear' && <Gear ctx={ctx} />}
+          {doc.guardianPicked && tab === 'progress' && <Progress ctx={ctx} />}
           {tab === 'coach' && <Coach ctx={ctx} />}
         </TabErrorBoundary>
 
@@ -747,20 +750,29 @@ export default function App() {
               <p>The assessment and Week 1 are free. After that, you can start a 14-day trial. No card is taken for the trial, and nothing auto-charges when it ends. Paid coaching is not set up in the app yet. This is a beta, and no one is charged in beta.</p>
             )}
             <div className="row">
-              {!doc.trialStartedAt && (
-                <button
-                  className="primary"
-                  onClick={() => {
-                    const startedAt = new Date().toISOString();
-                    update((d) => {
-                      d.trialStartedAt = startedAt;
-                    });
-                    const ends = formatDate(new Date(new Date(startedAt).getTime() + 14 * 24 * 60 * 60 * 1000).toISOString());
-                    showToast(`Trial started. It ends ${ends}. No card was taken and nothing auto-charges.`);
-                  }}
-                >
+              {!doc.trialStartedAt && !confirmTrial && (
+                <button className="primary" onClick={() => setConfirmTrial(true)}>
                   Start my 14-day trial
                 </button>
+              )}
+              {!doc.trialStartedAt && confirmTrial && (
+                <span>
+                  Start the trial today? It runs 14 days from today and cannot be paused.{' '}
+                  <button
+                    className="primary"
+                    onClick={() => {
+                      const startedAt = new Date().toISOString();
+                      update((d) => {
+                        d.trialStartedAt = startedAt;
+                      });
+                      const ends = formatDate(new Date(new Date(startedAt).getTime() + 14 * 24 * 60 * 60 * 1000).toISOString());
+                      showToast(`Trial started. It ends ${ends}. No card was taken and nothing auto-charges.`);
+                    }}
+                  >
+                    Yes, start today
+                  </button>{' '}
+                  <button onClick={() => setConfirmTrial(false)}>Not yet</button>
+                </span>
               )}
               <button
                 onClick={() => {
@@ -800,7 +812,7 @@ export default function App() {
                       setShowBeta(false);
                       setBetaCode('');
                     } else {
-                      setBetaMsg(r.error || 'That code did not work.');
+                      setBetaMsg(`${r.error || 'That code did not work.'} Check the code and try again, or message Derek below.`);
                     }
                   });
                 }}
@@ -872,7 +884,7 @@ export default function App() {
               >
                 {signingOut ? 'Signing out...' : 'Yes, sign out'}
               </button>{' '}
-              <button onClick={() => setConfirmSignOut(false)}>Cancel</button>
+              <button disabled={signingOut} onClick={() => setConfirmSignOut(false)}>Cancel, stay signed in</button>
             </span>
           )}{' '}
           {!confirmDelete ? (
@@ -882,20 +894,25 @@ export default function App() {
               Delete your account and all your progress? This cannot be undone.{' '}
               <button
                 className="primary"
+                disabled={deleting}
                 onClick={async () => {
+                  if (deleting) return;
+                  setDeleting(true);
                   try {
                     await api.deleteAccount();
                     const result = await api.logout();
                     finishSignOut(result.ok);
                   } catch (e) {
-                    setDeleteMsg(e instanceof Error ? e.message : 'Your account could not be deleted. Try again, or message Derek.');
+                    setDeleteMsg(e instanceof Error ? `${e.message} Try again, or message Derek below.` : 'Your account could not be deleted. Try again, or message Derek below.');
                     setConfirmDelete(false);
+                  } finally {
+                    setDeleting(false);
                   }
                 }}
               >
-                Yes, delete everything
+                {deleting ? 'Deleting...' : 'Yes, delete everything'}
               </button>{' '}
-              <button onClick={() => setConfirmDelete(false)}>Cancel</button>
+              <button disabled={deleting} onClick={() => setConfirmDelete(false)}>Cancel, keep my account</button>
             </span>
           )}{' '}
           {deleteMsg && <span>{deleteMsg}</span>}

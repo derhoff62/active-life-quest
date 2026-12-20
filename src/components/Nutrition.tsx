@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Ctx } from '../App';
 import Switch from './Switch';
 import AttentionBadge from './AttentionBadge';
@@ -64,12 +64,35 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
   const enabled = doc.nutritionEnabled;
   // Protein grams typed but not ticked yet, per meal. The tick is the
   // main action; grams are optional and never block it.
-  const [gramsDraft, setGramsDraft] = useState<Record<string, string>>({});
+  // Draft grams survive switching Health sections (the form unmounts),
+  // so typed work is not lost. Session only, cleared when logged.
+  const [gramsDraft, setGramsDraft] = useState<Record<string, string>>(() => {
+    try { return JSON.parse(window.sessionStorage.getItem('al-quest-protein-grams') || '{}') as Record<string, string>; } catch { return {}; }
+  });
+  useEffect(() => {
+    try { window.sessionStorage.setItem('al-quest-protein-grams', JSON.stringify(gramsDraft)); } catch { /* draft only */ }
+  }, [gramsDraft]);
+  const [gramsError, setGramsError] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<string | null>(null);
   const todayProtein = proteinToday(doc);
   const proteinGrams = proteinGramsToday(doc);
   const proteinLow = gw ? Math.round(gw * 0.7) : null;
   const proteinHigh = gw ? Math.round(gw * 1) : null;
-  const waterDone = (doc.quests || []).some((q) => (q as { kind?: string }).kind === 'water' && isTodayLocal(q.date));
+  const waterEntry = (doc.quests || []).find((q) => (q as { kind?: string }).kind === 'water' && isTodayLocal(q.date));
+  const waterDone = !!waterEntry;
+
+  // Grams are optional, but a typed number must make sense. Nothing is
+  // silently clamped or dropped: a bad number gets a plain error and
+  // the tick waits until it is fixed or cleared.
+  function checkGrams(draft: string): { ok: boolean; grams?: number; error: string } {
+    const v = draft.trim();
+    if (v === '') return { ok: true, grams: undefined, error: '' };
+    const g = Number(v);
+    if (!Number.isFinite(g) || !Number.isInteger(g) || g < 1 || g > 200) {
+      return { ok: false, error: 'Enter whole grams from 1 to 200, or clear the box. A bigger number looks like a typo.' };
+    }
+    return { ok: true, grams: g, error: '' };
+  }
   const proteinOpen = dailyUnlocked(doc, 'protein');
   const waterOpen = dailyUnlocked(doc, 'water');
 
@@ -119,9 +142,9 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
         <p><strong>{todayProtein.length} of 4 meals today.</strong>{' '}
           {proteinGrams.total > 0 || proteinHigh
             ? proteinHigh
-              ? `About ${proteinGrams.total}g so far today, target ${proteinLow} to ${proteinHigh}g.`
-              : `About ${proteinGrams.total}g logged today.`
-            : 'Add your goal weight in the assessment to see your daily target.'}
+              ? `${todayProtein.length > proteinGrams.withGrams ? 'At least' : 'About'} ${proteinGrams.total}g so far today, target ${proteinLow} to ${proteinHigh}g.`
+              : `${todayProtein.length > proteinGrams.withGrams ? 'At least' : 'About'} ${proteinGrams.total}g logged today.`
+            : 'No goal weight is saved, so there is no gram target yet. Ticking meals still counts. Tell Derek in a check-in if you want a target. Do not retake the assessment just for this.'}
           {todayProtein.length > proteinGrams.withGrams && todayProtein.length > 0 && ' Grams not entered for some meals.'}
         </p>
         {PROTEIN_MEALS.map((m) => {
@@ -130,27 +153,67 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
           return (
             <div key={m.id} style={{ marginBottom: 8 }}>
               <div className="row" style={{ alignItems: 'center' }}>
-                <span style={{ minWidth: 110 }}><strong>{m.label}</strong></span>
+                <span style={{ minWidth: '7rem' }}><strong>{m.label}</strong></span>
               {entry ? (
-                <span className="small ok">Logged</span>
+                <>
+                  <span className="small ok">Logged</span>
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    aria-label={`Undo protein at ${m.label}`}
+                    onClick={() => {
+                      if (busy) return;
+                      setBusy(m.id);
+                      window.setTimeout(() => setBusy(null), 700);
+                      update((d) => {
+                        const i = (d.proteinMeals || []).findIndex((x) => x.id === entry.id);
+                        if (i < 0) return;
+                        const removed = d.proteinMeals[i] as { manaGain?: boolean };
+                        d.proteinMeals.splice(i, 1);
+                        if (removed.manaGain) d.mana = Math.max(0, d.mana - 1);
+                      });
+                      setGramsDraft((prev) => { const next = { ...prev }; delete next[m.id]; return next; });
+                      toast(`Protein at ${m.label.toLowerCase()} removed. Tap I had protein to log it again.`);
+                    }}
+                  >
+                    Undo
+                  </button>
+                </>
               ) : proteinOpen ? (
                 <button
                   className="primary"
+                  type="button"
+                  disabled={busy !== null}
+                  style={{ flex: '1 1 12rem' }}
                   onClick={() => {
-                    const g = Number(draft);
-                    const grams = draft !== '' && Number.isFinite(g) ? Math.max(0, Math.min(200, Math.round(g))) : undefined;
-                    const manaGain = doc.mana < 10;
+                    if (busy) return;
+                    const checked = checkGrams(draft);
+                    if (!checked.ok) {
+                      setGramsError((prev) => ({ ...prev, [m.id]: checked.error }));
+                      return;
+                    }
+                    setBusy(m.id);
+                    window.setTimeout(() => setBusy(null), 700);
+                    let added = false;
+                    let manaGain = false;
                     update((d) => {
-                      d.proteinMeals.push({ id: `p${Date.now()}`, date: workoutDateIso(todayDayKey()), meal: m.id, grams });
+                      // Guard inside the update too, so a fast double tap
+                      // can never log the same meal twice.
+                      if ((d.proteinMeals || []).some((x) => x.meal === m.id && isTodayLocal(x.date))) return;
+                      manaGain = d.mana < 10;
+                      d.proteinMeals.push({ id: `p${Date.now()}`, date: workoutDateIso(todayDayKey()), meal: m.id, grams: checked.grams, manaGain } as typeof d.proteinMeals[number]);
                       if (manaGain) d.mana = Math.min(10, d.mana + 1);
+                      added = true;
                     });
-                    toast(manaGain ? `Protein at ${m.label.toLowerCase()} logged.` : `Protein at ${m.label.toLowerCase()} logged. Your mana is already full.`);
+                    if (!added) { toast(`Protein at ${m.label.toLowerCase()} is already logged today.`); return; }
+                    setGramsDraft((prev) => { const next = { ...prev }; delete next[m.id]; return next; });
+                    toast(manaGain ? `Protein at ${m.label.toLowerCase()} logged. Wrong tap? Use Undo.` : `Protein at ${m.label.toLowerCase()} logged. Your mana is already full. Wrong tap? Use Undo.`);
                   }}
                 >
-                  I had protein
+                  {busy === m.id ? 'Saving…' : 'I had protein'}
                 </button>
               ) : (
-                <button className="primary" disabled style={{ opacity: 0.5 }}>
+                <button className="primary" disabled style={{ opacity: 0.5, flex: '1 1 12rem' }}>
                   Unlocks at Level {DAILY_UNLOCK_LEVELS.protein}
                 </button>
               )}
@@ -164,50 +227,88 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
                     inputMode="numeric"
                     value={draft}
                     disabled={!proteinOpen && !entry}
+                    min={1}
+                    max={200}
+                    maxLength={3}
                     onChange={(e) => {
                       const v = e.target.value;
                       setGramsDraft((prev) => ({ ...prev, [m.id]: v }));
-                      // If the meal is already ticked, save the grams on
-                      // the entry. Grams never add attacks, the tick does.
-                      if (entry) {
-                        const g = Number(v);
-                        const grams = v !== '' && Number.isFinite(g) ? Math.max(0, Math.min(200, Math.round(g))) : undefined;
+                      const checked = checkGrams(v);
+                      setGramsError((prev) => ({ ...prev, [m.id]: checked.error }));
+                      // If the meal is already ticked, save valid grams on
+                      // the entry. A bad number is never saved or clamped.
+                      // Grams never add mana, the tick does.
+                      if (entry && checked.ok) {
                         update((d) => {
                           const found = (d.proteinMeals || []).find((p) => p.id === entry.id);
-                          if (found) found.grams = grams;
+                          if (found) found.grams = checked.grams;
                         });
                       }
                     }}
-                    placeholder="g"
-                    style={{ maxWidth: 80 }}
+                    placeholder="e.g. 30"
+                    style={{ maxWidth: 110 }}
                     aria-label={`Protein grams at ${m.label}`}
                   />
                 </div>
-                <p className="small muted" style={{ margin: '4px 0 0' }}>Grams are optional and never add attacks. The tick does.</p>
+                {gramsError[m.id] && <p className="error" role="alert">{gramsError[m.id]}</p>}
+                <p className="small muted" style={{ margin: '4px 0 0' }}>Whole grams from 1 to 200, or leave it blank. Grams are optional and never add mana. The I had protein tick does.</p>
               </details>
             </div>
           );
         })}
         <div className="row" style={{ marginTop: 8, alignItems: 'center' }}>
-          <span style={{ minWidth: 110 }}><strong>Water</strong></span>
-          {waterDone ? (
-            <span className="small ok">Logged today</span>
+          <span style={{ minWidth: '7rem' }}><strong>Water</strong></span>
+          {waterDone && waterEntry ? (
+            <>
+              <span className="small ok">Logged today</span>
+              <button
+                type="button"
+                disabled={busy !== null}
+                aria-label="Undo water logged today"
+                onClick={() => {
+                  if (busy) return;
+                  setBusy('water');
+                  window.setTimeout(() => setBusy(null), 700);
+                  update((d) => {
+                    const i = (d.quests || []).findIndex((q) => q.id === waterEntry.id);
+                    if (i < 0) return;
+                    const removed = d.quests[i] as { manaGain?: boolean };
+                    d.quests.splice(i, 1);
+                    if (removed.manaGain) d.mana = Math.max(0, d.mana - 1);
+                  });
+                  toast('Water removed. Tap I drank water today to log it again.');
+                }}
+              >
+                Undo
+              </button>
+            </>
           ) : waterOpen ? (
             <button
               className="primary"
+              type="button"
+              disabled={busy !== null}
+              style={{ flex: '1 1 14rem' }}
               onClick={() => {
-                const manaGain = doc.mana < 10;
+                if (busy) return;
+                setBusy('water');
+                window.setTimeout(() => setBusy(null), 700);
+                let added = false;
+                let manaGain = false;
                 update((d) => {
-                  d.quests.push({ id: `q${Date.now()}`, date: workoutDateIso(todayDayKey()), kind: 'water' });
+                  if ((d.quests || []).some((q) => (q as { kind?: string }).kind === 'water' && isTodayLocal(q.date))) return;
+                  manaGain = d.mana < 10;
+                  d.quests.push({ id: `q${Date.now()}`, date: workoutDateIso(todayDayKey()), kind: 'water', manaGain });
                   if (manaGain) d.mana = Math.min(10, d.mana + 1);
+                  added = true;
                 });
-                toast(manaGain ? 'Water logged.' : 'Water logged. Your mana is already full.');
+                if (!added) { toast('Water is already logged today.'); return; }
+                toast(manaGain ? 'Water logged. Wrong tap? Use Undo.' : 'Water logged. Your mana is already full. Wrong tap? Use Undo.');
               }}
             >
-              I drank water today (+1 mana)
+              {busy === 'water' ? 'Saving…' : 'I drank water today (+1 mana)'}
             </button>
           ) : (
-            <button className="primary" disabled style={{ opacity: 0.5 }}>
+            <button className="primary" disabled style={{ opacity: 0.5, flex: '1 1 14rem' }}>
               Unlocks at Level {DAILY_UNLOCK_LEVELS.water}
             </button>
           )}
@@ -215,7 +316,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
         <details>
           <summary className="small muted">How much water?</summary>
           <p>Aim for water with every meal, and a glass when you wake up. Most people do well with about 6 to 8 glasses a day.</p>
-          <p>Drink more when it is hot or you sweat a lot. Water with fiber helps digestion, so drink water with high fiber meals.</p>
+          <p>Drink more when it is hot or you sweat a lot. Water with fiber helps digestion, so drink water with high fiber meals. If a doctor has told you to limit fluids, follow that instead and tell Derek.</p>
         </details>
       </details>
 
@@ -243,7 +344,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
           <div className="nut-scale-fill" />
           <div className="nut-scale-marker" />
         </div>
-        <div className="nut-scale-labels">
+        <div className="nut-scale-labels" style={{ flexWrap: 'wrap' }}>
           <span>0% · Hungry</span>
           <span className="nut-scale-stop">80% · Satisfied, stop here</span>
           <span>100% · Full</span>
@@ -269,6 +370,16 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
         </ul>
       </details>
 
+      {!enabled && (
+        <div className="card">
+          <p style={{ margin: 0 }}><strong>More nutrition help is hidden while Nutrition is off.</strong> That is your protein and fiber numbers, food examples, a sample day, a grocery list, eating out swaps, and supplements. Protein and water above still work either way.</p>
+          <button className="primary" style={{ marginTop: 10 }} onClick={() => { update((d) => { d.nutritionEnabled = true; }); toast('Nutrition turned on.'); }}>
+            Turn Nutrition on to see it
+          </button>
+          <p className="small muted" style={{ marginBottom: 0 }}>Leaving it off is fine too. Nothing is lost.</p>
+        </div>
+      )}
+
       {enabled && (
         <>
           {/* Your numbers: Protein and Fiber on separate lines.
@@ -283,7 +394,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
                 <dt>Protein</dt>
                 <dd>
                   <strong>{proteinRange(gw)}</strong>
-                  <span className="nut-stat-note">{gw ? `Goal weight ${gw} lb` : 'Add your goal weight in the assessment to see grams'}</span>
+                  <span className="nut-stat-note">{gw ? `Goal weight ${gw} lb` : 'No goal weight saved, so this is the general range. Tell Derek in a check-in if you want your grams. Do not retake the assessment just for this.'}</span>
                 </dd>
               </div>
               <div className="nut-stat">
@@ -394,7 +505,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
                   calories a day to maintain your weight.
                 </p>
               ) : (
-                <p>Add your height, weight, and age in the assessment to see your number.</p>
+                <p>Your height, weight, or age is missing, so there is no number yet. Tell Derek in a check-in and he can sort it with you. Do not retake the assessment just for this.</p>
               )}
               <p className="small muted" style={{ marginBottom: 0 }}>
                 This is a rough estimate. It needs to be adjusted as you progress or regress. Derek adjusts it in check-ins.

@@ -114,8 +114,10 @@ export function TrendChart({ points, unit }: { points: Point[]; unit: string }) 
   const H = 150;
   const PAD = 8;
   const values = points.map((p) => p.value);
-  let min = Math.min(...values);
-  let max = Math.max(...values);
+  const realMin = Math.min(...values);
+  const realMax = Math.max(...values);
+  let min = realMin;
+  let max = realMax;
   if (min === max) { min -= 1; max += 1; }
   const span = max - min || 1;
   const x = (i: number) => PAD + (i * (W - PAD * 2)) / Math.max(1, points.length - 1);
@@ -132,7 +134,7 @@ export function TrendChart({ points, unit }: { points: Point[]; unit: string }) 
         <text x={W - PAD} y={H - 4} fontSize="11" fill="#124571" textAnchor="end">{fmtDate(points[points.length - 1].date)}</text>
       </svg>
       <p className="small muted" style={{ margin: '2px 0' }}>
-        Highest {max} {unit} · Lowest {min} {unit}
+        Highest {realMax} {unit} · Lowest {realMin} {unit}{realMin === realMax ? ' (every entry the same)' : ''}
       </p>
     </div>
   );
@@ -180,13 +182,24 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
   const [pickMetrics, setPickMetrics] = useState<string[]>([]);
   const [showMetricPick, setShowMetricPick] = useState(false);
   const [exercise, setExercise] = useState('');
-  const [measure, setMeasure] = useState<Record<string, string>>({});
-  const [clothes, setClothes] = useState('');
-  const [weigh, setWeigh] = useState('');
+  // Drafts survive switching tabs (the form unmounts), so typed work
+  // is not lost. Session only, cleared after a successful log.
+  const draft = (() => {
+    try { return JSON.parse(window.sessionStorage.getItem('al-quest-metrics-draft') || '{}') as { measure?: Record<string, string>; clothes?: string; weigh?: string; steps?: string }; } catch { return {}; }
+  })();
+  const [measure, setMeasure] = useState<Record<string, string>>(draft.measure || {});
+  const [clothes, setClothes] = useState(draft.clothes || '');
+  const [weigh, setWeigh] = useState(draft.weigh || '');
   const [weighMsg, setWeighMsg] = useState('');
   const [measureMsg, setMeasureMsg] = useState('');
   const [measureBusy, setMeasureBusy] = useState(false);
-  const [stepsToday, setStepsToday] = useState('');
+  const [stepsToday, setStepsToday] = useState(draft.steps || '');
+  const [stepsBusy, setStepsBusy] = useState(false);
+  const [weighBusy, setWeighBusy] = useState(false);
+  const [undoArm, setUndoArm] = useState<string | null>(null);
+  useEffect(() => {
+    try { window.sessionStorage.setItem('al-quest-metrics-draft', JSON.stringify({ measure, clothes, weigh, steps: stepsToday })); } catch { /* draft only */ }
+  }, [measure, clothes, weigh, stepsToday]);
   const [stepsMsg, setStepsMsg] = useState('');
   const [storageAvailable, setStorageAvailable] = useState<boolean | null>(null);
   useEffect(() => {
@@ -205,7 +218,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
   const meta = METRICS.find((m) => m.key === effectiveMetric)!;
   const latest = points.length ? points[points.length - 1] : null;
   const first = points.length ? points[0] : null;
-  const change = latest && first && points.length >= 2 ? latest.value - first.value : null;
+  const change = latest && first && points.length >= 2 ? Math.round((latest.value - first.value) * 10) / 10 : null;
   const cardioWeek = effectiveMetric === 'cardio'
     ? (doc.cardio || [])
       .filter((c) => Date.now() - new Date(String(c.date)).getTime() < 7 * 24 * 60 * 60 * 1000)
@@ -220,13 +233,15 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
     : null;
 
   function logSteps() {
-    if (!update || !toast) return;
+    if (!update || !toast || stepsBusy) return;
     const check = sanityCheck('steps', stepsToday);
-    if (!stepsToday || !check.ok) {
-      setStepsMsg(stepsToday ? check.reason : 'Enter your steps for today.');
+    if (!stepsToday.trim() || !check.ok || check.value < 1 || !Number.isInteger(check.value)) {
+      setStepsMsg(!check.ok && stepsToday.trim() ? check.reason : 'Enter your whole steps for today, 1 or more. For example, 6500. Zero steps earns nothing, so it does not log.');
       return;
     }
-    const steps = Math.round(check.value);
+    setStepsBusy(true);
+    window.setTimeout(() => setStepsBusy(false), 700);
+    const steps = check.value;
     const wren = metCompanionIds(doc).has('wren');
     // First steps log of the day is the walk attack: +1 mana
     // in Combat. Logging steps again today adds to the count,
@@ -237,7 +252,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
     const walkOpen = dailyUnlocked(doc, 'walk');
     const manaGain = firstWalkToday && walkOpen && doc.mana < 10;
     update((d) => {
-      d.steps.push({ id: `s${Date.now()}`, date: new Date().toISOString(), steps });
+      d.steps.push({ id: `s${Date.now()}`, date: new Date().toISOString(), steps, xpGain: wren && firstWalkToday ? 5 : 0, manaGain });
       // Wren's +5 XP is once a day, on the first steps log: logging
       // steps again today still adds to the count, never to XP.
       if (wren && firstWalkToday) d.xp += 5;
@@ -253,15 +268,17 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
   function logMeasurement() {
     if (!update || !toast || measureBusy) return;
     const filled: Record<string, string> = {};
+    const ranges: Record<string, [number, number]> = { waist: [15, 100], chest: [15, 100], hips: [15, 100], arms: [5, 40], thighs: [8, 60] };
     for (const f of visibleBodyFields) {
       const raw = (measure[f.key] || '').trim();
       if (!raw) continue;
       const n = Number(raw);
-      if (Number.isNaN(n) || n <= 0 || n > 100) {
-        setMeasureMsg(`Enter ${f.label.toLowerCase()} in inches, as a number over 0 and no more than 100. A bigger number looks like a typo.`);
+      const [lo, hi] = ranges[f.key] || [1, 100];
+      if (!Number.isFinite(n) || n < lo || n > hi) {
+        setMeasureMsg(`Enter ${f.label.toLowerCase()} in inches, from ${lo} to ${hi}. For example, 38.5. A number outside that looks like a typo, so nothing was saved. Check it and try again.`);
         return;
       }
-      filled[f.key] = raw;
+      filled[f.key] = String(Math.round(n * 10) / 10);
     }
     if (Object.keys(filled).length === 0 && !clothes.trim()) {
       setMeasureMsg('Enter at least one measurement, or how clothes fit.');
@@ -269,13 +286,13 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
     }
     setMeasureBusy(true);
     window.setTimeout(() => setMeasureBusy(false), 700);
-    const entry = { ...filled, clothesFit: clothes.trim() || undefined };
+    const entry = { ...filled, clothesFit: clothes.trim().slice(0, 120) || undefined };
     const fern = metCompanionIds(doc).has('fern');
     // Fern's +5 XP is once a day, on the first measurement of the day:
     // logging measurements again today still saves them, never XP.
     const firstMeasureToday = !loggedToday(doc.measurements);
     update((d) => {
-      d.measurements.push({ id: `m${Date.now()}`, date: new Date().toISOString(), ...entry });
+      d.measurements.push({ id: `m${Date.now()}`, date: new Date().toISOString(), ...entry, xpGain: fern && firstMeasureToday ? 5 : 0 });
       if (fern && firstMeasureToday) d.xp += 5;
       // Badges fire when the measurement is saved, not on the next
       // workout: the measurement-tracker badge is earned here.
@@ -288,12 +305,14 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
   }
 
   function logWeighIn() {
-    if (!update || !toast) return;
+    if (!update || !toast || weighBusy) return;
     const weighCheck = validateWeightLb(weigh);
-    if (!weigh || !weighCheck.ok || weighCheck.value <= 0) {
-      setWeighMsg(weigh && !weighCheck.ok ? weighCheck.reason : 'Enter your weight in pounds.');
+    if (!weigh.trim() || !weighCheck.ok || weighCheck.value < 50) {
+      setWeighMsg(weigh.trim() && !weighCheck.ok ? weighCheck.reason : 'Enter your weight in pounds, from 50 to 700. For example, 188. A smaller number looks like a typo, and a wrong weigh-in blocks the next one for a week, so nothing was saved.');
       return;
     }
+    setWeighBusy(true);
+    window.setTimeout(() => setWeighBusy(false), 700);
     // Once a week, same day and time: a weigh-in in the last 6 days is
     // already this week's one. Daily weigh-ins stay blocked.
     const sixDaysAgo = Date.now() - 6 * 24 * 60 * 60 * 1000;
@@ -301,11 +320,11 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
       (m) => (m as { kind?: string }).kind === 'weigh-in' && new Date(String(m.date)).getTime() >= sixDaysAgo,
     );
     if (recent) {
-      setWeighMsg('You already weighed in this week. Same day and time next week, and only the trend over weeks matters.');
+      setWeighMsg('You already weighed in this week. Same day and time next week, and only the trend over weeks matters. If that weigh-in was a typo, undo it below, then log the right number.');
       return;
     }
     update((d) => {
-      d.measurements.push({ id: `m${Date.now()}`, date: new Date().toISOString(), weight: Number(weigh), kind: 'weigh-in' });
+      d.measurements.push({ id: `m${Date.now()}`, date: new Date().toISOString(), weight: Math.round(Number(weigh) * 10) / 10, kind: 'weigh-in', xpGain: metCompanionIds(doc).has('fern') ? 5 : 0 });
       if (metCompanionIds(doc).has('fern')) d.xp += 5;
       // Badges fire when the weigh-in is logged, not on the next workout.
       awardBadges(d);
@@ -348,6 +367,13 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
               </label>
             );
           })}
+          <p className="small muted" aria-live="polite">
+            {pickMetrics.length === 0
+              ? 'Tick at least 1 box above, then Save my metrics turns on.'
+              : pickMetrics.length >= 2
+                ? 'That is 2 picked, the most allowed. Untick one if you want a different one.'
+                : 'One picked. You can pick one more, or save now.'}
+          </p>
           <button
             className="primary"
             style={{ marginTop: 8 }}
@@ -381,7 +407,8 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
             key={m.key}
             type="button"
             onClick={() => setMetric(m.key)}
-            style={effectiveMetric === m.key ? { background: '#124571', color: '#fff' } : {}}
+            aria-pressed={effectiveMetric === m.key}
+            style={{ flex: '1 1 30%', minWidth: 0, paddingLeft: 8, paddingRight: 8, ...(effectiveMetric === m.key ? { background: '#124571', color: '#fff' } : {}) }}
           >
             {m.label}
           </button>
@@ -420,10 +447,10 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
           <p className="muted">
             {effectiveMetric === 'weight' && 'No weigh-ins yet. Log one below, once a week, same day and time.'}
             {isBody && 'No measurements for this one yet. Log one below.'}
-            {effectiveMetric === 'strength' && 'No personal records yet. A personal record means beating your all-time best on a move. Your first log of a move is the baseline, not a record.'}
-            {effectiveMetric === 'sleep' && 'No sleep logged yet. Log it in Health, under Sleep.'}
+            {effectiveMetric === 'strength' && 'No personal records yet. A personal record means beating your all-time best on a move. Your first log of a move is the baseline, not a record. Next step: do a workout in Train. Records appear here on their own.'}
+            {effectiveMetric === 'sleep' && 'No sleep logged yet. Next step: tap Health at the bottom, then Sleep, then Log sleep.'}
             {effectiveMetric === 'steps' && 'No steps logged yet. Log them below.'}
-            {effectiveMetric === 'cardio' && 'No cardio logged yet. Log it in Health, under Cardio. Target 150 to 300 minutes a week, Zone 2.'}
+            {effectiveMetric === 'cardio' && 'No cardio logged yet. Next step: tap Health at the bottom, then Cardio, then Log cardio. Target 150 to 300 minutes a week, Zone 2, easy enough to talk in full sentences.'}
           </p>
         ) : (
           <>
@@ -459,16 +486,43 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
                   value={measure[f.key] || ''}
                   onChange={(e) => setMeasure((prev) => ({ ...prev, [f.key]: e.target.value }))}
                   placeholder="e.g. 38.5"
+                  maxLength={6}
                 />
               </div>
             ))}
           </div>
           <label htmlFor="metric-clothes">How do clothes fit?</label>
-          <input id="metric-clothes" value={clothes} onChange={(e) => setClothes(e.target.value)} placeholder="e.g. Belt one notch tighter" />
+          <input id="metric-clothes" value={clothes} maxLength={120} onChange={(e) => setClothes(e.target.value)} placeholder="e.g. Belt one notch tighter" />
+          <p className="small muted">Short is fine. {clothes.length} of 120 characters.</p>
           <button className="primary" style={{ marginTop: 10 }} disabled={measureBusy} onClick={logMeasurement}>
             {measureBusy ? 'Saving…' : 'Log measurement'}
           </button>
-          {measureMsg && <p className={measureMsg.startsWith('Enter') ? 'error' : 'ok'}>{measureMsg}</p>}
+          {measureMsg && <p className={measureMsg.startsWith('Measurement saved') || measureMsg.startsWith('Last measurement removed') ? 'ok' : 'error'} role={measureMsg.startsWith('Measurement saved') ? 'status' : 'alert'}>{measureMsg}</p>}
+          {(() => {
+            const todays = (doc.measurements || []).filter((m) => (m as { kind?: string }).kind !== 'weigh-in' && loggedToday([m]));
+            const last = todays[todays.length - 1];
+            if (!last) return null;
+            const confirming = undoArm === 'measure';
+            return (
+              <div className="row" style={{ marginTop: 8 }}>
+                <span className="small muted" style={{ flex: '1 1 12rem' }}>Wrong measurement today? Undo the last one, then log it again.</span>
+                <button type="button" onClick={() => {
+                  if (!confirming) { setUndoArm('measure'); return; }
+                  setUndoArm(null);
+                  update((d) => {
+                    const i = (d.measurements || []).findIndex((m) => m.id === last.id);
+                    if (i < 0) return;
+                    const removed = d.measurements[i] as { xpGain?: number };
+                    d.measurements.splice(i, 1);
+                    if (removed.xpGain) d.xp = Math.max(0, d.xp - removed.xpGain);
+                  });
+                  setMeasureMsg('Last measurement removed. Log it again above with the right numbers.');
+                  toast('Last measurement removed.');
+                }}>{confirming ? 'Tap again to undo' : 'Undo last measurement'}</button>
+                {confirming && <button type="button" onClick={() => setUndoArm(null)}>Keep it</button>}
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -479,39 +533,91 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
             const weighIns = (doc.measurements || []).filter((m) => (m as { kind?: string }).kind === 'weigh-in');
             return weighIns.length > 0 ? <p className="small muted">Last logged {new Date(String(weighIns[weighIns.length - 1].date)).toLocaleDateString()}.</p> : <p className="small muted">No weigh-in logged yet.</p>;
           })()}
-          <input id="metric-weigh" inputMode="decimal" value={weigh} onChange={(e) => { setWeigh(e.target.value); setWeighMsg(''); }} placeholder="e.g. 188" />
-          <button style={{ marginTop: 8 }} onClick={logWeighIn}>Log weigh-in</button>
-          {weighMsg && <p className={weighMsg.startsWith('Weigh-in logged') ? 'ok' : 'error'}>{weighMsg}</p>}
+          <input id="metric-weigh" inputMode="decimal" min={50} max={700} maxLength={6} value={weigh} onChange={(e) => { setWeigh(e.target.value); setWeighMsg(''); }} placeholder="e.g. 188" />
+          <button className="primary" style={{ marginTop: 8 }} disabled={weighBusy} onClick={logWeighIn}>{weighBusy ? 'Saving…' : 'Log weigh-in'}</button>
+          {weighMsg && <p className={weighMsg.startsWith('Weigh-in logged') || weighMsg.startsWith('Weigh-in removed') ? 'ok' : 'error'} role={weighMsg.startsWith('Weigh-in logged') ? 'status' : 'alert'}>{weighMsg}</p>}
+          {(() => {
+            const weighIns = (doc.measurements || []).filter((m) => (m as { kind?: string }).kind === 'weigh-in');
+            const last = weighIns[weighIns.length - 1];
+            if (!last || Date.now() - new Date(String(last.date)).getTime() >= 6 * 24 * 60 * 60 * 1000) return null;
+            const confirming = undoArm === 'weigh';
+            return (
+              <div className="row" style={{ marginTop: 8 }}>
+                <span className="small muted" style={{ flex: '1 1 12rem' }}>Was that weigh-in a typo? Undo it, then log the right number. This is the only way to weigh in again this week.</span>
+                <button type="button" onClick={() => {
+                  if (!confirming) { setUndoArm('weigh'); return; }
+                  setUndoArm(null);
+                  update((d) => {
+                    const i = (d.measurements || []).findIndex((m) => m.id === last.id);
+                    if (i < 0) return;
+                    const removed = d.measurements[i] as { xpGain?: number };
+                    d.measurements.splice(i, 1);
+                    if (removed.xpGain) d.xp = Math.max(0, d.xp - removed.xpGain);
+                  });
+                  setWeighMsg('Weigh-in removed. Log the right number above.');
+                  toast('Weigh-in removed.');
+                }}>{confirming ? 'Tap again to undo' : 'Undo this weigh-in'}</button>
+                {confirming && <button type="button" onClick={() => setUndoArm(null)}>Keep it</button>}
+              </div>
+            );
+          })()}
         </div>
       )}
 
       {!readOnly && effectiveMetric === 'strength' && (
-        <p className="small muted" style={{ marginTop: 12 }}>Personal records are recorded when you finish a workout. Beat your all-time best on a move and it counts here. Your first log of a move is the baseline, not a record.</p>
+        <p className="small muted" style={{ marginTop: 12 }}>Personal records are recorded when you finish a workout in Train. There is nothing to type here. Beat your all-time best on a move and it counts here. Your first log of a move is the baseline, not a record.</p>
       )}
       {!readOnly && effectiveMetric === 'sleep' && (
-        <p className="small muted" style={{ marginTop: 12 }}>Sleep is logged in Health, under Sleep.</p>
+        <p className="small muted" style={{ marginTop: 12 }}>Sleep is logged in Health, under Sleep. Tap Health at the bottom, then Sleep. There is nothing to type here.</p>
       )}
       {!readOnly && effectiveMetric === 'steps' && (
         <div style={{ marginTop: 12 }}>
           <h4 style={{ margin: '0 0 6px' }}>Steps (optional)</h4>
           <p className="small muted">Steps are optional. Log today's count if you track them. XP means experience points, earned for showing up, and mana is the fuel for your spells in a boss round.{dailyUnlocked(doc, 'walk') ? '' : ` Walk attacks unlock at Level ${DAILY_UNLOCK_LEVELS.walk}.`}</p>
           {lastLoggedLabel(doc.steps || []) && <p className="small muted">{lastLoggedLabel(doc.steps || [])}.</p>}
+          <label htmlFor="metric-steps">Steps today</label>
           <div className="row">
-            <input inputMode="numeric" value={stepsToday} onChange={(e) => { setStepsToday(e.target.value); setStepsMsg(''); }} placeholder="Steps today" style={{ maxWidth: 140 }} aria-label="Steps today" />
-            <button className="primary" onClick={logSteps}>
-              Log steps
+            <input id="metric-steps" inputMode="numeric" min={1} max={100000} maxLength={6} value={stepsToday} onChange={(e) => { setStepsToday(e.target.value); setStepsMsg(''); }} placeholder="e.g. 6500" style={{ maxWidth: 160 }} aria-label="Steps today" />
+            <button className="primary" disabled={stepsBusy} onClick={logSteps}>
+              {stepsBusy ? 'Saving…' : 'Log steps'}
             </button>
           </div>
-          {stepsMsg && <p className={stepsMsg.startsWith('Steps logged') ? 'ok' : 'error'}>{stepsMsg}</p>}
+          {stepsMsg && <p className={stepsMsg.startsWith('Steps logged') || stepsMsg.startsWith('Last steps entry removed') ? 'ok' : 'error'} role={stepsMsg.startsWith('Steps logged') ? 'status' : 'alert'}>{stepsMsg}</p>}
+          {(() => {
+            const todays = (doc.steps || []).filter((x) => loggedToday([x]));
+            const last = todays[todays.length - 1];
+            if (!last) return null;
+            const confirming = undoArm === 'steps';
+            return (
+              <div className="row" style={{ marginTop: 8 }}>
+                <span className="small muted" style={{ flex: '1 1 12rem' }}>Wrong steps today? Undo the last entry, then log the right count. Logging again adds to today, it does not replace it.</span>
+                <button type="button" onClick={() => {
+                  if (!confirming) { setUndoArm('steps'); return; }
+                  setUndoArm(null);
+                  update((d) => {
+                    const i = (d.steps || []).findIndex((x) => x.id === last.id);
+                    if (i < 0) return;
+                    const removed = d.steps[i] as { xpGain?: number; manaGain?: boolean };
+                    d.steps.splice(i, 1);
+                    if (removed.xpGain) d.xp = Math.max(0, d.xp - removed.xpGain);
+                    if (removed.manaGain) d.mana = Math.max(0, d.mana - 1);
+                  });
+                  setStepsMsg('Last steps entry removed. Log the right count above.');
+                  toast('Last steps entry removed.');
+                }}>{confirming ? 'Tap again to undo' : 'Undo last steps'}</button>
+                {confirming && <button type="button" onClick={() => setUndoArm(null)}>Keep it</button>}
+              </div>
+            );
+          })()}
         </div>
       )}
       {!readOnly && effectiveMetric === 'cardio' && (
-        <p className="small muted" style={{ marginTop: 12 }}>Log cardio in Health, under Cardio. It shows up here. Target 150 to 300 minutes a week, Zone 2, easy enough to talk. High intensity counts double automatically when you log it as HIIT.</p>
+        <p className="small muted" style={{ marginTop: 12 }}>Log cardio in Health, under Cardio. Tap Health at the bottom, then Cardio. It shows up here. There is nothing to type here. Target 150 to 300 minutes a week, Zone 2, easy enough to talk in full sentences. HIIT means short hard efforts with rest between, and only the hard minutes count double.</p>
       )}
 
       {points.length > 5 && (
         <div style={{ marginTop: 12 }}>
-          <button onClick={() => setShowHistory((v) => !v)}>{showHistory ? 'Hide history' : 'Show all history'}</button>
+          <button aria-expanded={showHistory} onClick={() => setShowHistory((v) => !v)}>{showHistory ? 'Hide history' : `Show all history (${points.length - 5} older)`}</button>
           {showHistory && points.slice(0, points.length - 5).reverse().map((p, i) => (
             <p key={i} className="small" style={{ margin: '2px 0' }}>{fmtDate(p.date)}: {p.label}</p>
           ))}
