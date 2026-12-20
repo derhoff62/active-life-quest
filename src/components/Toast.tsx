@@ -16,7 +16,7 @@ function RewardPic({ picture }: { picture: RewardPicture }) {
     case 'guardian':
       return (
         <span className="reward-pic reward-pic-guardian" aria-hidden="true">
-          <GuardianAvatar guardian={picture.guardian} level={picture.level} size="small" face="celebrate" />
+          <GuardianAvatar guardian={picture.guardian} level={picture.level} size="small" action={picture.action ?? 'celebrate'} />
         </span>
       );
     case 'gear': {
@@ -164,6 +164,7 @@ export default function ToastHost() {
           {toast.rewards.map((r, i) => (
             <li key={i}>
               <RewardPic picture={r.picture} />
+              {r.actionPic && <RewardPic picture={r.actionPic} />}
               <span>{r.text}</span>
             </li>
           ))}

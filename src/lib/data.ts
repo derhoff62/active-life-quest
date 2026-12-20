@@ -554,6 +554,28 @@ const EXERCISE_DEMO_LINKS: Record<string, string> = {
   'Dumbbell Overhead Press': 'https://www.youtube.com/watch?v=yizMbcuwCj4',
   'Leg Press': 'https://www.youtube.com/watch?v=D9ek5ejc4-I',
   'Kettlebell Swing': 'https://www.youtube.com/watch?v=lFXqK9NVxdo',
+  // Added Dec 20, 2026, Derek approved. Eight moves that had no
+  // demo, each checked Dec 19, 2026 against the app how-to from
+  // thumbnail and storyboard frames, embeddable confirmed:
+  // lateral lunge (E3 Rehab Exercise Library, deep full version,
+  // the how-to cues a shorter step), Russian twist feet on floor
+  // (OriGym), lateral raise to shoulder height (REP University),
+  // chest fly flat bench (ShapeSense), leg curl lying face down
+  // (ShapeSense), pike push-up feet on floor (LivestrongWoman),
+  // walking lunge bodyweight (ShapeSense), bodyweight squat
+  // (Girls Gone Strong, talky tutorial and deeper than the app
+  // parallel cue, the how-to says parallel is enough).
+  // Dumbbell Biceps Curl and Standing Trunk Rotation stay unwired:
+  // their candidates could not be verified from frames, so they
+  // show the plain no-video line until Derek watches or films.
+  'Lateral Lunge': 'https://www.youtube.com/watch?v=tmhESsZcpDY',
+  'Russian Twist': 'https://www.youtube.com/watch?v=ph1mHi0Ntb8',
+  'Dumbbell Lateral Raise': 'https://www.youtube.com/watch?v=6CidVinYCME',
+  'Dumbbell Chest Fly': 'https://www.youtube.com/watch?v=dwNSyFxcjz0',
+  'Leg Curl': 'https://www.youtube.com/watch?v=Pdbs-ABVlNo',
+  'Pike Push-Up': 'https://www.youtube.com/watch?v=x7_I5SUAd00',
+  'Walking Lunge': 'https://www.youtube.com/watch?v=ZtOMyTX2Y6I',
+  'Bodyweight Squat': 'https://www.youtube.com/watch?v=k3joOwL4cvg',
 };
 
 function e(
@@ -579,9 +601,10 @@ function e(
 // in one workout (overhead press then seated press): Dumbbell Chest
 // Fly, Dumbbell Lateral Raise, Dumbbell Biceps Curl, and Leg Curl.
 // Each one replaces a same-pattern variant at the same sets, so weekly
-// volume per muscle is unchanged. They have no demo link yet, so the
-// player shows the plain no-video line for them, never an invented
-// link. Defined here, before WORKOUTS,
+// volume per muscle is unchanged. Chest fly, lateral raise, and
+// leg curl got verified demo links Dec 20, 2026. Biceps curl still
+// has none, so the player shows the plain no-video line for it,
+// never an invented link. Defined here, before WORKOUTS,
 // so findExerciseByName can search them without hitting a TDZ error
 // during module load (the planned workouts look names up as they load).
 export const CUSTOM_ONLY_EXERCISES: Exercise[] = [
@@ -687,8 +710,8 @@ export const CUSTOM_ONLY_EXERCISES: Exercise[] = [
     'Use a lighter kettlebell, or a dumbbell held with both hands.',
     'Romanian Deadlift', '4/2/1', undefined, 'romanian-deadlift'),
   e('bodyweight-squat', 'Bodyweight Squat', 3, '12 reps', 45,
-    ['Stand with feet shoulder width apart, arms in front of you.', 'Sit back and down until your thighs are about parallel to the floor.', 'Push through your whole foot to stand.'],
-    'Squat to a chair.',
+    ['Stand with feet shoulder width apart, arms in front of you.', 'Sit back and down until your thighs are about parallel to the floor. That is deep enough, even if the video goes lower.', 'Push through your whole foot to stand.'],
+    'Squat to a chair, or sit back only partway.',
     'Dumbbell Goblet Squat', '4/2/1'),
   e('dumbbell-lunge', 'Dumbbell Lunge', 3, '10 reps each leg', 60,
     ['Hold a dumbbell in each hand at your sides.', 'Step forward into a long lunge.', 'Push through your front foot and step back. Switch legs.'],
@@ -699,7 +722,7 @@ export const CUSTOM_ONLY_EXERCISES: Exercise[] = [
     'Squat to a chair with feet wide.',
     'Dumbbell Goblet Squat', '4/2/1', undefined, 'goblet-squat'),
   e('lateral-lunge', 'Lateral Lunge', 3, '10 reps each leg', 60,
-    ['Stand tall and step wide to one side, toes pointing forward.', 'Sit your hips back over that foot and bend that knee. Keep the other leg straight.', 'Push through the bent leg to stand. Hold a chair or wall for balance if you need to.'],
+    ['Stand tall and step wide to one side, toes pointing forward.', 'Sit your hips back over that foot and bend that knee. Keep the other leg straight. A shorter step and a shallower sit-back are fine, even though the video goes deep.', 'Push through the bent leg to stand. Hold a chair or wall for balance if you need to.'],
     'Step shorter and sit back only a little, holding a chair.',
     'Split Squat', '4/2/1', undefined, 'split-squat'),
   e('pike-push-up', 'Pike Push-Up', 3, '8 reps', 60,

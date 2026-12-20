@@ -23,15 +23,19 @@ const LOCAL_FAQS = [
   },
   {
     q: 'How do I change my password or email?',
-    a: 'There is no change-password button in the app yet. Email Derek at activelifepersonal@gmail.com for a one-time reset code, then sign out, tap "Forgot password", then "I have a reset code". Codes work once and last 1 hour, so ask when you are ready to use it. To change your account email, email Derek. Do not create a second account with a new email, because your progress would not carry over.',
+    a: 'Password: on this Settings screen, under Change my password, type your current password and pick a new one. You stay signed in here and other devices are signed out. Forgot your current password? Email Derek at activelifepersonal@gmail.com for a one-time reset code, then sign out, tap "Forgot password", then "I have a reset code". Codes work once and last 1 hour, so ask when you are ready to use it. Account email: email Derek and he moves it for you, because the app cannot verify a new email yet. Do not create a second account with a new email, because your progress would not carry over.',
   },
   {
     q: 'Do I have to film myself for the assessment?',
     a: 'No. Filming is always optional, and skipping every video never blocks you from finishing. There is no upload button to hunt for. If Derek asks to see your movement, prop your phone where your whole body fits in the frame, film your overhead squat and single-leg squat, and email the video to activelifepersonal@gmail.com with your name and the week in the subject, like: Your Name - Week 1 Assessment. To have an emailed video deleted, ask Derek.',
   },
   {
+    q: 'Does the app work without internet?',
+    a: 'Partly, and here is the honest line. After the app has loaded once with a connection, reopening it offline shows the app and your last saved copy on this device instead of an error page. Logging offline saves on this device and syncs to your account when the connection returns. Sign-in, messages to Derek, photo and video uploads, and anything Derek changed in Coach still need a connection, so reconnect before you rely on those.',
+  },
+  {
     q: 'Can I upload photos or videos in the app?',
-    a: 'Only when Derek says photo and video storage is turned on. Until then, the app does not offer an upload button that would fail. Assessment videos go by email to activelifepersonal@gmail.com if you choose to film, and filming is always optional. To have an emailed video or a photo deleted, ask Derek and he will delete it.',
+    a: 'Only when Derek says photo and video storage is turned on. Until then, the app does not offer an upload button that would fail. Assessment videos go by email to activelifepersonal@gmail.com if you choose to film, and filming is always optional. A progress photo you uploaded in the app is yours to view and delete in Progress, under Progress photos. To have an emailed video deleted, ask Derek and he will delete it.',
   },
 ];
 
@@ -42,7 +46,7 @@ const ANSWER_FIXES: Record<string, string> = {
   'How many rest days do I need between strength days?':
     'Take 1 to 2 rest days between strength days. Training tells your body to get stronger, and rest is when it does the work. Rest days can still include an easy walk.',
   'What do I do if a move hurts?':
-    'Stop the move. Sharp, new, or worsening pain is a sign to see a doctor or physical therapist. Derek cannot fix, treat, diagnose, or cure pain. Try the easier version or the swap the app offers instead, and tell Derek what happened.',
+    'Stop the move and stop the workout for today. Tap "This hurts" and the app flags it for Derek and swaps the move out for later, but training stays blocked until Derek clears it, even if it feels minor. That block is deliberate: Derek reviews every pain flag himself. Sharp, new, or worsening pain is a sign to see a doctor or physical therapist. Derek cannot fix, treat, diagnose, or cure pain.',
   'Do I have to count calories?':
     'No. The app does not count calories by default. Eat whole foods, stop when you feel satisfied at about 80 percent full, and hit your protein target. A rough calorie estimate is available only if Derek turns it on for you, and it is a starting guess Derek adjusts as your weight changes.',
   'What do XP, mana, and HP mean?':
@@ -92,7 +96,7 @@ export default function Faq({ ctx }: { ctx: Ctx }) {
         <p><strong>Feedback is part of the deal.</strong> Tell Derek what breaks, what confuses you, and what helps. That is how the app gets better before anyone pays for it.</p>
         <p><strong>Progress may not carry over.</strong> If the app changes or restarts after the beta, your progress, badges, and gear may not carry over.</p>
         <p><strong>What Derek sees.</strong> What you log for coaching: assessment and health screen answers, workouts, check-ins, messages, and any photo or video you send him. He uses it to coach you, and does not sell it.</p>
-        <p><strong>Photos and videos stay private.</strong> Only you and Derek see a photo or video you send him. Posting one anywhere else takes your separate permission first. To have one deleted, ask Derek. Filming is always optional.</p>
+        <p><strong>Photos and videos stay private.</strong> Only you and Derek see a photo or video you send him. Posting one anywhere else takes your separate permission first. A progress photo you uploaded in the app can be viewed and deleted by you in Progress. For an emailed video, ask Derek to delete it. Filming is always optional.</p>
         <p><strong>The board is the one public place.</strong> It is off unless you turn it on. Your guardian name is public there, so do not use your real name as your guardian name if you want to stay anonymous. Your real name, email, weight, measurements, and photos are never on the board.</p>
         <p><strong>Scope.</strong> Derek cannot fix, treat, diagnose, or cure pain. This is general coaching education, not medical care. For pain or a health condition, see your doctor or physical therapist, and tell Derek so he can adjust your plan.</p>
         <p><strong>Deleting your information.</strong> Ask Derek at <a href="mailto:activelifepersonal@gmail.com">activelifepersonal@gmail.com</a> and he will delete your account information, plus any photo or video you emailed him. Deleting your whole account yourself is on this Settings screen, under Delete my account at the bottom. It asks you to confirm first, because it cannot be undone.</p>

@@ -11,6 +11,7 @@ import { autoMood } from '../lib/mood';
 import AttentionBadge from './AttentionBadge';
 import GuardianAvatar from './GuardianAvatar';
 import BackToTop from './BackToTop';
+import { readDraft, writeDraft } from '../lib/drafts';
 
 // The full badge list lives in ./Badges.tsx now, shown on the Gear tab,
 // so this tab only shows the count and a link there. Unlock logic in
@@ -31,7 +32,10 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
   const retests = doc.retests || [];
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState('');
-  const [photoNote, setPhotoNote] = useState('');
+  const [photoNote, setPhotoNote] = useState(() => readDraft<string>('al-quest-photo-note-draft') || '');
+  const [viewPhotoKey, setViewPhotoKey] = useState('');
+  const [confirmDeletePhotoKey, setConfirmDeletePhotoKey] = useState('');
+  const [deletingPhotoKey, setDeletingPhotoKey] = useState('');
   const [photoUploading, setPhotoUploading] = useState(false);
   const [photoMsg, setPhotoMsg] = useState('');
   const [photoError, setPhotoError] = useState('');
@@ -45,6 +49,9 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
     return () => { live = false; };
   }, []);
   const [showAllPhotos, setShowAllPhotos] = useState(false);
+  useEffect(() => {
+    writeDraft('al-quest-photo-note-draft', photoNote || null);
+  }, [photoNote]);
 
   const level = levelForXp(doc.xp);
   // Streak is worked out from the dates of workouts and check-ins, so it
@@ -111,6 +118,9 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
   const activeDays = new Set([
     ...workouts.map((w) => new Date(String(w.date)).toDateString()),
     ...checkins.map((w) => new Date(String(w.date)).toDateString()),
+    ...(doc.quests || [])
+      .filter((q) => (q as { kind?: string }).kind === 'rest-day')
+      .map((w) => new Date(String(w.date)).toDateString()),
   ]);
 
   // Your charts (Dec 17, 2026): weight and strength up front instead
@@ -152,7 +162,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
       <details className="card">
         <summary>Your progress so far {(assessmentPending(doc) || retestDue(doc)) && <AttentionBadge />}</summary>
         <p>Streak {streak} {streak === 1 ? 'day' : 'days'}</p>
-        <p className="small muted">A streak day is a day with a workout or a check-in. On a planned rest day, check in to keep the streak. Rest still counts as training.</p>
+        <p className="small muted">A streak day is a day with a workout, a check-in, or a logged rest day. On a planned rest day, log the rest day in Train (a check-in works too) and the streak keeps going. Rest is part of the plan, not a missed day. Check-in streak bonuses still need actual check-ins.</p>
         <p>{weekLabelForDoc(doc)} · {yearStretch.stretchLabel}: {yearStretch.name} · {yearStretch.goal}</p>
         <p className="small">{nextRetestLabel(yearNextRetest)} {nextBossLabel(yearNextBoss)}</p>
         <p>Workouts in the last 7 days: {workoutsThisWeek} · Cardio logged in total: {cardioTotal} min · Check-ins: {checkins.length}</p>
@@ -196,7 +206,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
             );
           })}
         </div>
-        <p className="small muted">Navy days are days you trained, green days are active rest days, and a half navy, half green day is both. The gold ring is today. {activeDays.size} active {activeDays.size === 1 ? 'day' : 'days'} logged all time, workouts and check-ins together.</p>
+        <p className="small muted">Navy days are days you trained, green days are active rest days, and a half navy, half green day is both. The gold ring is today. {activeDays.size} active {activeDays.size === 1 ? 'day' : 'days'} logged all time, workouts, check-ins, and rest days together.</p>
       </details>
 
       {/* Community board: opt-in only, anonymous, ranked on showing up.
@@ -373,18 +383,85 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
           </div>
         )}
         {progressPhotos.length > 0 && (
-          <p className="small muted">Uploaded photos are listed by date below, without the picture, so this screen stays private if someone looks over your shoulder. There is no delete button for an uploaded photo in the app yet. To have one removed, message Derek on Today and say which date. He will delete it and confirm.</p>
+          <p className="small muted">Your uploaded photos are listed by date below. The picture stays hidden until you tap View, so this screen stays private if someone looks over your shoulder. Tap Delete to remove one for good; it asks you to confirm first.{storageAvailable === false ? ' Photo storage is not turned on right now, so photos cannot be viewed or deleted in the app yet. Nothing has been deleted. Message Derek on Today if one must go now.' : ''}</p>
         )}
         {photoMsg && <p className="ok" role="status">{photoMsg}</p>}
         {photoError && <p className="error" role="alert">{photoError}</p>}
         {progressPhotos.length > 0 && (
           <div style={{ marginTop: 10 }}>
-            <p className="small">{new Date(progressPhotos[0].date).toLocaleDateString()}{progressPhotos[0].note ? ` · ${progressPhotos[0].note}` : ''} · {(progressPhotos[0].sizeBytes / 1024 / 1024).toFixed(1)} MB</p>
-            {showAllPhotos && progressPhotos.slice(1).map((ph) => (
-              <p key={ph.id} className="small">{new Date(ph.date).toLocaleDateString()}{ph.note ? ` · ${ph.note}` : ''} · {(ph.sizeBytes / 1024 / 1024).toFixed(1)} MB</p>
-            ))}
+            {(showAllPhotos ? progressPhotos : progressPhotos.slice(0, 1)).map((ph) => {
+              const dateLabel = new Date(ph.date).toLocaleDateString();
+              const viewing = viewPhotoKey === ph.key;
+              const confirming = confirmDeletePhotoKey === ph.key;
+              const deleting = deletingPhotoKey === ph.key;
+              return (
+                <div key={ph.id} style={{ marginBottom: 14 }}>
+                  <p className="small" style={{ margin: '0 0 6px' }}>{dateLabel}{ph.note ? ` · ${ph.note}` : ''} · {(ph.sizeBytes / 1024 / 1024).toFixed(1)} MB</p>
+                  {viewing && storageAvailable === true && (
+                    <img
+                      src={api.progressPhotoUrl(ph.key)}
+                      alt={`Your progress photo from ${dateLabel}`}
+                      style={{ width: '100%', maxHeight: 360, objectFit: 'contain', display: 'block', marginBottom: 8 }}
+                      onError={() => { setViewPhotoKey(''); setPhotoError('That photo could not be loaded. It has not been deleted. Check your connection and tap View again.'); }}
+                    />
+                  )}
+                  {!confirming ? (
+                    <div className="row">
+                      <button
+                        disabled={storageAvailable !== true || deleting}
+                        onClick={() => { setPhotoError(''); setViewPhotoKey(viewing ? '' : ph.key); }}
+                      >
+                        {viewing ? 'Hide photo' : `View photo (${dateLabel})`}
+                      </button>
+                      <button
+                        disabled={storageAvailable !== true || deleting}
+                        onClick={() => { setPhotoError(''); setConfirmDeletePhotoKey(ph.key); }}
+                      >
+                        Delete photo ({dateLabel})
+                      </button>
+                    </div>
+                  ) : (
+                    <div>
+                      <p style={{ margin: '0 0 8px' }}>
+                        Delete your progress photo from {dateLabel} for good? Derek will no longer see it, and it cannot be undone.
+                      </p>
+                      <div className="row">
+                        <button className="primary" disabled={deleting} onClick={() => setConfirmDeletePhotoKey('')}>
+                          Keep this photo
+                        </button>
+                        <button
+                          disabled={deleting}
+                          onClick={async () => {
+                            if (deletingPhotoKey) return;
+                            setDeletingPhotoKey(ph.key);
+                            setPhotoError('');
+                            setPhotoMsg('');
+                            try {
+                              await api.deleteProgressPhoto(ph.key);
+                              update((d) => {
+                                d.progressPhotos = (d.progressPhotos || []).filter((x) => x.key !== ph.key);
+                              });
+                              if (viewPhotoKey === ph.key) setViewPhotoKey('');
+                              setConfirmDeletePhotoKey('');
+                              setPhotoMsg(`Photo from ${dateLabel} deleted.`);
+                              toast('Progress photo deleted.');
+                            } catch (e) {
+                              setPhotoError(e instanceof Error ? e.message : 'That photo could not be deleted. It has not been deleted.');
+                            } finally {
+                              setDeletingPhotoKey('');
+                            }
+                          }}
+                        >
+                          {deleting ? 'Deleting...' : 'Yes, delete it for good'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
             {progressPhotos.length > 1 && (
-              <button onClick={() => setShowAllPhotos((v) => !v)}>{showAllPhotos ? 'Hide photos' : 'Show all photos'}</button>
+              <button onClick={() => setShowAllPhotos((v) => !v)}>{showAllPhotos ? 'Hide older photos' : 'Show all photos'}</button>
             )}
           </div>
         )}

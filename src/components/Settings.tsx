@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Ctx } from '../App';
 import Faq from './Faq';
 import Switch from './Switch';
+import * as api from '../lib/api';
 
 const DEREK_EMAIL = 'activelifepersonal@gmail.com';
 
@@ -100,6 +101,43 @@ export default function Settings(props: SettingsProps) {
     toast('Reminder contact saved.');
   };
 
+  // Self-serve password change (dummy-proof round 4). The server
+  // checks the current password and rate-limits guesses, so this is
+  // safe to offer signed in. Fields clear on success and are never
+  // stored as drafts. Email change still runs through Derek: there
+  // is no verification email yet, and an unverified email change
+  // could lock the client out of their own account.
+  const [pwCurrent, setPwCurrent] = useState('');
+  const [pwNew, setPwNew] = useState('');
+  const [pwConfirm, setPwConfirm] = useState('');
+  const [pwShow, setPwShow] = useState(false);
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwMsg, setPwMsg] = useState('');
+  const [pwError, setPwError] = useState('');
+  const changePassword = async () => {
+    if (pwBusy) return;
+    setPwMsg('');
+    setPwError('');
+    if (!pwCurrent) { setPwError('Type your current password first.'); return; }
+    if (pwNew.length < 8) { setPwError(`Your new password is ${pwNew.length} character${pwNew.length === 1 ? '' : 's'} long. It needs at least 8.`); return; }
+    if (pwNew !== pwNew.trim()) { setPwError('Your new password starts or ends with a space. Remove the space at the start or end, then try again.'); return; }
+    if (pwNew === pwCurrent) { setPwError('That is the same as your current password. Pick a different new password.'); return; }
+    if (pwNew !== pwConfirm) { setPwError('The two new passwords do not match. Type the new password the same way in both boxes.'); return; }
+    setPwBusy(true);
+    try {
+      await api.changePassword(pwCurrent, pwNew);
+      setPwCurrent('');
+      setPwNew('');
+      setPwConfirm('');
+      setPwMsg('Password changed. Use the new password next time you sign in. Other devices were signed out.');
+      toast('Password changed.');
+    } catch (e) {
+      setPwError(e instanceof Error ? e.message : 'Your password could not be changed. It has not changed. Try again.');
+    } finally {
+      setPwBusy(false);
+    }
+  };
+
   return (
     <div>
       <div className="card">
@@ -114,12 +152,38 @@ export default function Settings(props: SettingsProps) {
           {doc.displayName ? <> ({doc.displayName})</> : null}
         </p>
         <p className="small muted">That email is the one you sign in with. Your plan: {planStatus}.</p>
-        <p><strong>Password and email.</strong> There is no change-password button in the app yet. To change your password, email Derek for a one-time reset code, then sign out on this screen, tap "Forgot password", then "I have a reset code". Codes work once and last 1 hour, so ask when you are ready to use it. To change your account email, email Derek. Do not create a second account with the new email: your progress stays on this account and would not carry over.</p>
+        <h4>Change my password</h4>
+        {ctx.serverMode ? (
+          <>
+            <p className="small muted">Type your current password and pick a new one. You stay signed in here, and other devices are signed out.</p>
+            <label htmlFor="pw-current">Current password</label>
+            <input id="pw-current" type={pwShow ? 'text' : 'password'} autoComplete="current-password" value={pwCurrent} onChange={(e) => setPwCurrent(e.target.value)} />
+            <label htmlFor="pw-new">New password (at least 8 characters)</label>
+            <input id="pw-new" type={pwShow ? 'text' : 'password'} autoComplete="new-password" value={pwNew} onChange={(e) => setPwNew(e.target.value)} />
+            {pwNew.length > 0 && <p className="small muted" style={{ margin: '4px 0' }}>{pwNew.length} of 8 characters{pwNew.length >= 8 ? '. Long enough.' : '. Keep typing.'}</p>}
+            <label htmlFor="pw-confirm">Type the new password again</label>
+            <input id="pw-confirm" type={pwShow ? 'text' : 'password'} autoComplete="new-password" value={pwConfirm} onChange={(e) => setPwConfirm(e.target.value)} />
+            <div className="row" style={{ marginTop: 8 }}>
+              <button type="button" className="primary" disabled={pwBusy} onClick={() => void changePassword()}>
+                {pwBusy ? 'Changing...' : 'Change my password'}
+              </button>
+              <button type="button" aria-pressed={pwShow} onClick={() => setPwShow((v) => !v)}>
+                {pwShow ? 'Hide passwords' : 'Show passwords'}
+              </button>
+            </div>
+            {pwMsg && <p className="ok" role="status">{pwMsg}</p>}
+            {pwError && <p className="error" role="alert">{pwError}</p>}
+            <p className="small muted">Forgot your current password? Email Derek for a one-time reset code, then sign out on this screen, tap "Forgot password", then "I have a reset code". Codes work once and last 1 hour, so ask when you are ready to use it.</p>
+          </>
+        ) : (
+          <p>The app cannot reach its server right now, so your password cannot be changed here. Check your connection and reload. If you forgot your password, email Derek for a one-time reset code, then sign out, tap "Forgot password", then "I have a reset code". Codes work once and last 1 hour.</p>
+        )}
         <div className="row" style={{ marginBottom: 12 }}>
           <button onClick={() => { window.location.href = `mailto:${DEREK_EMAIL}?subject=${encodeURIComponent('Active Life Quest reset code')}&body=${encodeURIComponent(`Hi Derek, I need a one-time reset code for my Active Life Quest account. My email is ${email || doc.email || ''}.`)}`; }}>
             Email Derek for a reset code
           </button>
         </div>
+        <p><strong>Account email.</strong> To change the email you sign in with, email Derek. He moves it for you, because the app cannot verify a new email yet and a typo could lock you out. Do not create a second account with the new email: your progress stays on this account and would not carry over.</p>
         {betaCard}
       </div>
 
@@ -159,20 +223,40 @@ export default function Settings(props: SettingsProps) {
       <div className="card">
         <h3>Reminders</h3>
         <h4>Reminder times in the app</h4>
-        <p className="small muted">Pick when you want a reminder card on Today. Times save as you pick them. In-app reminders only, no phone notifications yet, so the card shows when you open the app after that time.</p>
+        <p className="small muted">Pick when you want a reminder card on Today, or turn a reminder off. Times save as you pick them. In-app reminders only, no phone notifications yet, so the card shows when you open the app after that time.</p>
         <div className="grid2">
-          <div>
-            <label htmlFor="rt-workout">Workout reminder</label>
-            <input id="rt-workout" type="time" value={doc.reminderTimes.workout} onChange={(e) => { const v = e.target.value; if (/^\d{2}:\d{2}$/.test(v)) update((d) => { d.reminderTimes.workout = v; }); }} />
-          </div>
-          <div>
-            <label htmlFor="rt-checkin">Check-in reminder</label>
-            <input id="rt-checkin" type="time" value={doc.reminderTimes.checkin} onChange={(e) => { const v = e.target.value; if (/^\d{2}:\d{2}$/.test(v)) update((d) => { d.reminderTimes.checkin = v; }); }} />
-          </div>
-          <div>
-            <label htmlFor="rt-streak">Streak reminder</label>
-            <input id="rt-streak" type="time" value={doc.reminderTimes.streak} onChange={(e) => { const v = e.target.value; if (/^\d{2}:\d{2}$/.test(v)) update((d) => { d.reminderTimes.streak = v; }); }} />
-          </div>
+          {([
+            ['workout', 'Workout reminder', '07:30'],
+            ['checkin', 'Check-in reminder', '20:00'],
+            ['streak', 'Streak reminder', '18:00'],
+          ] as const).map(([key, label, fallback]) => {
+            const value = doc.reminderTimes[key];
+            const on = !!value;
+            return (
+              <div key={key}>
+                <label htmlFor={`rt-${key}`}>{label}{on ? '' : ' (off)'}</label>
+                <input
+                  id={`rt-${key}`}
+                  type="time"
+                  value={value}
+                  disabled={!on}
+                  onChange={(e) => { const v = e.target.value; if (/^\d{2}:\d{2}$/.test(v)) update((d) => { d.reminderTimes[key] = v; }); }}
+                />
+                <div className="switch-row" style={{ marginTop: 6 }}>
+                  <span className="small">{on ? `${label} on` : `${label} off. No card on Today.`}</span>
+                  <Switch
+                    checked={on}
+                    onChange={() => {
+                      update((d) => { d.reminderTimes[key] = on ? '' : fallback; });
+                      toast(on ? `${label} off.` : `${label} on.`);
+                    }}
+                    label={`${label} on or off`}
+                    hint={`Tap to turn the ${label.toLowerCase()} on or off`}
+                  />
+                </div>
+              </div>
+            );
+          })}
         </div>
         <h4>Email and phone for reminders</h4>
         <p>Email and phone for reminders if you forget to log in. We only use them to remind you, never to share them.</p>

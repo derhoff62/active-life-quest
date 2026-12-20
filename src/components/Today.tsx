@@ -7,13 +7,14 @@ import { PHASES, WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT, WEE
 import { phaseForDoc, recoveryScore, levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, checkinPreferenceText, checkinFrequenciesForMode, normalizeCheckinFrequency, loggedToday, isTodayLocal, todayDayKey, yesterdayDayKey, awardBadges, streakDaysForDoc, awardStreakBonuses, messageXpEarnedToday, lastLoggedLabel, cardioCreditedSum, hasApprovedRetest, pendingRetests, assessmentApproved, assessmentPending, hasFullAccess, volumeTierForDoc, volumeChoiceForDoc, applyRecoveryToExercises, recoveryPartsLine, latestWorkout, lastSplitIndex, DAILY_UNLOCK_LEVELS, dailyUnlocked, monthlyChallengeForDoc, weekLabelForDoc, isDeloadForDoc, truePrCount, correctiveBlockActive, CORRECTIVE_BLOCK_LINE, correctivePlanForDoc, latestWorkoutSplitGroups, painNoteMatches } from '../lib/store';
 import { stretchForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
 import type { AssessmentVideo } from '../lib/store';
-import GuardianAvatar from './GuardianAvatar';
+import GuardianAvatar, { type PuppetAction } from './GuardianAvatar';
 import GuidedToday from './GuidedToday';
 import { guidedTodaySteps } from '../lib/guidedToday';
 import AttentionBadge from './AttentionBadge';
 import { retestDue, unreadCount, mainGoalType } from '../lib/badges';
 import GuardianEmote, { EMOTES } from './GuardianEmote';
 import { autoMood } from '../lib/mood';
+import { readDraft, writeDraft } from '../lib/drafts';
 
 
 // Must-fix slice (Dec 19, 2026 audit items 1, 3, 8, 10): new
@@ -27,18 +28,8 @@ function callAny(fn: unknown, ...args: unknown[]): unknown {
   try { return (fn as (...a: unknown[]) => unknown)(...args); } catch { return undefined; }
 }
 
-function readDraft<T>(key: string): T | null {
-  try {
-    const raw = window.sessionStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : null;
-  } catch { return null; }
-}
-function writeDraft(key: string, value: unknown) {
-  try {
-    if (value === null) window.sessionStorage.removeItem(key);
-    else window.sessionStorage.setItem(key, JSON.stringify(value));
-  } catch { /* Draft saving is a nicety. Never block the form. */ }
-}
+// Drafts persist across closing the app (lib/drafts.ts), expire
+// after 7 days, and clear on sign-out.
 
 export default function Today({ ctx }: { ctx: Ctx }) {
   const { doc, update, go, toast } = ctx;
@@ -50,8 +41,8 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   const [checkinMsg, setCheckinMsg] = useState('');
   const [energy, setEnergy] = useState(checkinDraft?.energy ?? 7);
   const [soreness, setSoreness] = useState(checkinDraft?.soreness ?? 3);
-  const [goalPick, setGoalPick] = useState('');
-  const [goalWhy, setGoalWhy] = useState('');
+  const [goalPick, setGoalPick] = useState(() => readDraft<{ pick: string; why: string }>('today-goal-draft')?.pick || '');
+  const [goalWhy, setGoalWhy] = useState(() => readDraft<{ pick: string; why: string }>('today-goal-draft')?.why || '');
   const [goalMsg, setGoalMsg] = useState('');
   const [msgVideoFile, setMsgVideoFile] = useState<File | null>(null);
   const [msgVideoPreview, setMsgVideoPreview] = useState('');
@@ -88,8 +79,8 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   });
   const sendBusyRef = useRef(false);
 
-  // Keep typed drafts if the client leaves Today and comes back in
-  // this visit. Session storage only, cleared when the form sends.
+  // Keep typed drafts if the client leaves Today, or closes the app
+  // and comes back. Cleared when the form sends, and on sign-out.
   useEffect(() => {
     writeDraft('today-checkin-draft', { day: todayDayKey(), energy, soreness, note: checkinNote });
   }, [energy, soreness, checkinNote]);
@@ -97,6 +88,9 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   useEffect(() => {
     writeDraft('today-call-draft', callWhen || callTopic ? { when: callWhen, topic: callTopic } : null);
   }, [callWhen, callTopic]);
+  useEffect(() => {
+    writeDraft('today-goal-draft', goalPick || goalWhy ? { pick: goalPick, why: goalWhy } : null);
+  }, [goalPick, goalWhy]);
 
   const phase = phaseForDoc(doc);
   const phaseInfo = PHASES.find((p) => p.phase === phase);
@@ -476,6 +470,27 @@ export default function Today({ ctx }: { ctx: Ctx }) {
     )
   );
 
+  // Puppet emote for today (Dec 20, 2026): pain first (gentle hurt),
+  // then wind-down/rest, trained cheer, check-in thumbs, missed-day
+  // sad, comeback determined, assessment-approved bow, guided next
+  // step point, first-open wave. Face follows the action unless the
+  // auto mood is struggling/tired, which always wins.
+  const todayAction: PuppetAction = (() => {
+    if (painFlag.active) return 'hurt';
+    const hour = new Date().getHours();
+    const nextStep = guidedSteps.find((st) => st.status === 'todo' || st.status === 'blocked');
+    if (nextStep?.id === 'winddown' && hour >= 18) return 'sleep';
+    if (guidedRestDay && !trainedToday) return hour >= 18 ? 'sleep' : 'kneel';
+    if (trainedToday) return 'cheer';
+    if (moodToday?.face === 'struggling') return 'sad';
+    if (moodToday?.face === 'tired') return 'determined';
+    if (assessmentApproved(doc) && doc.workouts.length === 0) return 'bow';
+    if (loggedToday(doc.checkins)) return 'thumbs';
+    if (doc.workouts.length === 0 && doc.checkins.length === 0) return 'wave';
+    if (nextStep) return 'point';
+    return 'idle';
+  })();
+
   return (
     <div>
       {/* Avatar visible (Derek, Nov 28, 2026): the guardian stays
@@ -483,7 +498,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           collapsed. Small card, avatar + name and level only. The
           hero below stays collapsed by default with its badge. */}
       <div className="card gold-frame">
-        <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={moodToday?.face} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
+        <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={moodToday?.face === 'struggling' || moodToday?.face === 'tired' ? moodToday.face : undefined} action={todayAction} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
       </div>
 
       <GuidedToday ctx={ctx} steps={guidedSteps} />
@@ -524,15 +539,15 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         const checkedToday = loggedToday(doc.checkins);
         const canTrainToday = assessmentApproved(doc) && !painFlag.active && !guidedRestDay && !trainedToday;
         const cards: { text: string; label: string; action: () => void }[] = [];
-        if (hhmm >= doc.reminderTimes.workout && canTrainToday) {
+        if (doc.reminderTimes.workout && hhmm >= doc.reminderTimes.workout && canTrainToday) {
           cards.push(unfinished
             ? { text: 'Reminder: your workout is partway. Resume it when you are ready.', label: 'Resume my workout', action: () => go('train') }
             : { text: 'Reminder: time for your workout today.', label: 'Start my workout', action: () => go('train') });
         }
-        if (hhmm >= doc.reminderTimes.checkin && !checkedToday) {
+        if (doc.reminderTimes.checkin && hhmm >= doc.reminderTimes.checkin && !checkedToday) {
           cards.push({ text: 'Reminder: your daily check-in is waiting.', label: 'Do my check-in', action: () => go('today', undefined, 'today-checkin') });
         }
-        if (hhmm >= doc.reminderTimes.streak && doc.workouts.length > 0 && canTrainToday && hhmm < doc.reminderTimes.workout) {
+        if (doc.reminderTimes.streak && hhmm >= doc.reminderTimes.streak && doc.workouts.length > 0 && canTrainToday && (!doc.reminderTimes.workout || hhmm < doc.reminderTimes.workout)) {
           cards.push({ text: 'Reminder: keep your streak going with one small step today.', label: 'See my next step', action: () => go('train') });
         }
         return cards.map((c) => (

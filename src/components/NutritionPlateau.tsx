@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Ctx } from '../App';
 import { journalCycle, nutritionPlateauVisible, plateauMessageBody } from '../lib/nutritionPlateau';
 import { localDayKey, messageXpEarnedToday, metCompanionIds } from '../lib/store';
+import { readDraft, writeDraft } from '../lib/drafts';
 
 // Nutrition plateau prompt (Derek, Dec 20, 2026): shows only when the
 // logged data says training is consistent but results are not moving,
@@ -12,7 +13,8 @@ import { localDayKey, messageXpEarnedToday, metCompanionIds } from '../lib/store
 export default function NutritionPlateau({ ctx }: { ctx: Ctx }) {
   const { doc, update, toast } = ctx;
   const plateau = nutritionPlateauVisible(doc);
-  const [journalText, setJournalText] = useState('');
+  // Typed journal words survive closing the app (lib/drafts.ts).
+  const [journalText, setJournalText] = useState(() => readDraft<string>('al-quest-journal-draft') || '');
   const [confirmMessage, setConfirmMessage] = useState(false);
   const [confirmDismiss, setConfirmDismiss] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -37,10 +39,19 @@ export default function NutritionPlateau({ ctx }: { ctx: Ctx }) {
   const [loadedEntryId, setLoadedEntryId] = useState<string | null>(null);
   useEffect(() => {
     if (todayEntry && loadedEntryId !== todayEntry.id) {
-      setJournalText(todayEntry.text);
+      // A restored draft that differs from the saved entry is newer
+      // typing, so it wins; otherwise prefill the saved entry.
+      const draft = readDraft<string>('al-quest-journal-draft');
+      if (!draft || draft === todayEntry.text) setJournalText(todayEntry.text);
       setLoadedEntryId(todayEntry.id);
     }
   }, [todayEntry, loadedEntryId]);
+  useEffect(() => {
+    writeDraft(
+      'al-quest-journal-draft',
+      journalText && journalText !== (todayEntry?.text || '') ? journalText : null,
+    );
+  }, [journalText, todayEntry]);
 
   if (!plateau && !journalStarted) return null;
   if (!plateau && journalDone) return null;

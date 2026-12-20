@@ -479,6 +479,9 @@ export default function JourneyMap({
           // drop it, full when the round opens, empty when beaten. No new
           // rules, no new XP.
           const bossHpLeft = boss ? (bossHp[boss.id] ?? boss.maxHp) : 0;
+          // A future boss is a silhouette with ??? health, same as
+          // Combat: the map must not spoil a round before it opens.
+          const bossHidden = !!boss && !bossBeaten && boss.week > week;
           const companions = CREATURES.filter((c) => c.meetWeek >= s.from && c.meetWeek <= s.to);
           const isCurrent = status === 'current';
           const isDone = status === 'done';
@@ -582,7 +585,7 @@ export default function JourneyMap({
                 <div style={{ position: 'relative', marginBottom: 4 }}>
                   <TrailScene step={s.n} />
                   {boss && (
-                    <div style={{ position: 'absolute', right: 8, top: 8, width: 56, height: 56, borderRadius: '50%', background: '#fff3c4', boxShadow: '0 0 0 2px rgba(168,50,50,0.75), 0 0 12px rgba(168,50,50,0.45)' }}>
+                    <div aria-hidden style={{ position: 'absolute', right: 8, top: 8, width: 56, height: 56, borderRadius: '50%', background: '#fff3c4', boxShadow: '0 0 0 2px rgba(168,50,50,0.75), 0 0 12px rgba(168,50,50,0.45)', ...(bossHidden ? { filter: 'grayscale(1) brightness(0.25)', opacity: 0.8 } : {}) }}>
                       <BossAvatar id={BOSS_AVATAR[boss.id] || 'the-slump'} />
                     </div>
                   )}
@@ -628,11 +631,13 @@ export default function JourneyMap({
                   {boss && (
                     <div style={{ flex: 1, minWidth: 140 }}>
                       <p className="small" style={{ margin: '0 0 4px' }}>
-                        ★ Boss, Week {boss.week}: {bossBeaten ? 'Beaten.' : `${bossHpLeft} of ${boss.maxHp} HP`}
+                        ★ Boss, Week {boss.week}: {bossBeaten ? 'Beaten.' : bossHidden ? '??? HP. It shows itself when the round opens.' : `${bossHpLeft} of ${boss.maxHp} HP`}
                       </p>
-                      <div className="progress-bar boss-bar" style={{ width: '100%' }} role="img" aria-label={bossBeaten ? `Boss beaten, 0 of ${boss.maxHp} HP left` : `Boss health, ${Math.max(0, bossHpLeft)} of ${boss.maxHp} HP left`}>
-                        <div style={{ width: `${Math.max(0, Math.min(100, (bossHpLeft / boss.maxHp) * 100))}%` }} />
-                      </div>
+                      {!bossHidden && (
+                        <div className="progress-bar boss-bar" style={{ width: '100%' }} role="img" aria-label={bossBeaten ? `Boss beaten, 0 of ${boss.maxHp} HP left` : `Boss health, ${Math.max(0, bossHpLeft)} of ${boss.maxHp} HP left`}>
+                          <div style={{ width: `${Math.max(0, Math.min(100, (bossHpLeft / boss.maxHp) * 100))}%` }} />
+                        </div>
+                      )}
                       {isBossStep && (
                         <p className="small muted" style={{ margin: '4px 0 0' }}>{CASTLE_NAME[LAND_FOR_STEP[s.n]]} is at the end of this land. Beat the boss to open the next land.</p>
                       )}

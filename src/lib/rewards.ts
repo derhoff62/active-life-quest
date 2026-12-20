@@ -6,9 +6,10 @@
 // nothing can be awarded twice by showing it.
 import { ARMOR, BADGES, BOSS_ROUNDS, CREATURES } from './data';
 import { levelForXp, metCompanionIds, titleForLevel, STREAK_BONUSES, type GuardianState, type ProfileDoc } from './store';
+import type { PuppetAction } from '../components/GuardianAvatar';
 
 export type RewardPicture =
-  | { kind: 'guardian'; guardian: GuardianState | null; level: number }
+  | { kind: 'guardian'; guardian: GuardianState | null; level: number; action?: PuppetAction }
   | { kind: 'gear'; pieceId: string }
   | { kind: 'badge'; badgeId: string }
   | { kind: 'companion'; companionId: string }
@@ -20,6 +21,10 @@ export type RewardPicture =
 export interface RewardLine {
   text: string;
   picture: RewardPicture;
+  // Puppet emote guardian shown beside the picture (Dec 20, 2026):
+  // the original gear/badge/streak/PR/boss/companion picture stays,
+  // the guardian reacts next to it.
+  actionPic?: RewardPicture;
 }
 
 const BOSS_AVATAR: Record<string, string> = {
@@ -48,7 +53,7 @@ export function bossAvatarId(bossId: string): string {
 export function diffRewards(before: ProfileDoc, next: ProfileDoc): RewardLine[] {
   const lines: RewardLine[] = [];
   const level = levelForXp(next.xp || 0);
-  const guardianPic: RewardPicture = { kind: 'guardian', guardian: next.guardian, level };
+  const guardianPic: RewardPicture = { kind: 'guardian', guardian: next.guardian, level, action: 'celebrate' };
 
   const xpGain = (next.xp || 0) - (before.xp || 0);
   if (xpGain > 0) lines.push({ text: `+${xpGain} XP`, picture: guardianPic });
@@ -67,7 +72,7 @@ export function diffRewards(before: ProfileDoc, next: ProfileDoc): RewardLine[] 
 
   const beforeLevel = levelForXp(before.xp || 0);
   if (level > beforeLevel) {
-    lines.push({ text: `Level up. You are Level ${level}, ${titleForLevel(level)}.`, picture: guardianPic });
+    lines.push({ text: `Level up. You are Level ${level}, ${titleForLevel(level)}.`, picture: { kind: 'guardian', guardian: next.guardian, level, action: 'levelup' } });
   }
 
   const beforeBadges = new Set(before.badges || []);
@@ -76,6 +81,7 @@ export function diffRewards(before: ProfileDoc, next: ProfileDoc): RewardLine[] 
     lines.push({
       text: badge ? `New badge: ${badge.name}. See it in Gear.` : 'New badge earned. See it in Gear.',
       picture: { kind: 'badge', badgeId: id },
+      actionPic: { kind: 'guardian', guardian: next.guardian, level, action: 'dance' },
     });
   }
 
@@ -87,6 +93,7 @@ export function diffRewards(before: ProfileDoc, next: ProfileDoc): RewardLine[] 
     lines.push({
       text: `New gear: ${piece.name} (${piece.tier}). Equip it in Gear.`,
       picture: { kind: 'gear', pieceId: id },
+      actionPic: { kind: 'guardian', guardian: next.guardian, level, action: 'spin' },
     });
   }
 
@@ -101,6 +108,7 @@ export function diffRewards(before: ProfileDoc, next: ProfileDoc): RewardLine[] 
         ? `${days}-day streak bonus included in the totals above.`
         : `${days}-day streak bonus earned.`,
       picture: { kind: 'streak', days },
+      actionPic: { kind: 'guardian', guardian: next.guardian, level, action: 'jump' },
     });
   }
 
@@ -115,6 +123,7 @@ export function diffRewards(before: ProfileDoc, next: ProfileDoc): RewardLine[] 
           ? `${boss?.name || 'Boss'} beaten. ${dealt} damage.`
           : `Boss damage: ${dealt}. ${hp} of ${boss?.maxHp ?? prev} HP left.`,
         picture: { kind: 'boss', bossId },
+        actionPic: { kind: 'guardian', guardian: next.guardian, level, action: hp <= 0 ? 'cheer' : next.guardian?.classId === 'Ranger' ? 'bow-draw' : next.guardian?.classId === 'Spellweaver' ? 'cast' : 'shield-slam' },
       });
     }
   }
@@ -127,6 +136,7 @@ export function diffRewards(before: ProfileDoc, next: ProfileDoc): RewardLine[] 
     lines.push({
       text: `New companion met: ${c.name}. See them in Journey.`,
       picture: { kind: 'companion', companionId: id },
+      actionPic: { kind: 'guardian', guardian: next.guardian, level, action: 'wave' },
     });
   }
 
@@ -135,6 +145,7 @@ export function diffRewards(before: ProfileDoc, next: ProfileDoc): RewardLine[] 
     lines.push({
       text: `New personal record: ${pr.exercise}, ${pr.weight} lb for ${pr.reps} reps.`,
       picture: { kind: 'pr' },
+      actionPic: { kind: 'guardian', guardian: next.guardian, level, action: 'flex' },
     });
   }
 

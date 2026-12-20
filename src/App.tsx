@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, Component, type ReactNode } from 'react';
 import type { ProfileDoc } from './lib/store';
-import { defaultProfile, loadLocal, saveLocal, clearLocal, loadLocalAuth, saveLocalAuth, hasFullAccess, trialEndsAt, levelForXp, normalizeCheckinFrequency, normalizeProfile, refillMana, earnedArmorIds } from './lib/store';
+import { defaultProfile, loadLocal, saveLocal, clearLocal, loadLocalAuth, saveLocalAuth, hasFullAccess, trialEndsAt, levelForXp, normalizeCheckinFrequency, normalizeProfile, refillMana, earnedArmorIds, assessmentApproved, assessmentPending } from './lib/store';
+import { clearAllDrafts } from './lib/drafts';
 import { tabBadges } from './lib/badges';
 import { tabNotice, type NoticeAction } from './lib/tabNotices';
 import * as api from './lib/api';
@@ -182,6 +183,9 @@ function clearAssessmentDraft(email: string) {
   } catch {
     /* storage unavailable */
   }
+  // Typed drafts now persist across closing the app (lib/drafts.ts),
+  // so sign-out must clear them all, not just the assessment.
+  clearAllDrafts();
 }
 
 const UNION_KEYS = ['badges', 'armorEarned', 'armorEarnedEver', 'rarityEarned'];
@@ -1071,7 +1075,17 @@ export default function App() {
                 <p>Paid coaching is not set up in the app yet. This is a beta, and no one is charged in beta. Message Derek if you want to keep going.</p>
               </>
             ) : (
-              <p>The assessment and Week 1 are free. After that, you can start a 14-day trial. No card is taken for the trial, and nothing auto-charges when it ends. Paid coaching is not set up in the app yet. This is a beta, and no one is charged in beta.</p>
+              <>
+                <p>The assessment and Week 1 are free. After that, you can start a 14-day trial. No card is taken for the trial, and nothing auto-charges when it ends. Paid coaching is not set up in the app yet. This is a beta, and no one is charged in beta.</p>
+                {!doc.trialStartedAt && !assessmentApproved(doc) && (
+                  <p><strong>Wait to start the trial.</strong> {assessmentPending(doc)
+                    ? 'Derek is still reviewing your assessment. The trial runs 14 days from the day you start it and cannot be paused, so starting it now wastes trial days while you wait. The best time to start is after Derek approves your assessment.'
+                    : 'Your assessment is not approved yet. The trial runs 14 days from the day you start it and cannot be paused, so starting it now wastes trial days. The best time to start is after Derek approves your assessment. Week 1 is free either way.'}</p>
+                )}
+                {!doc.trialStartedAt && assessmentApproved(doc) && (
+                  <p><strong>Good time to start:</strong> Derek has approved your assessment. The trial still runs 14 days from the day you start it and cannot be paused, so start it on a day you can train.</p>
+                )}
+              </>
             )}
             <div className="row">
               {doc.guardianPicked && !doc.trialStartedAt && !confirmTrial && (
@@ -1081,7 +1095,7 @@ export default function App() {
               )}
               {doc.guardianPicked && !doc.trialStartedAt && confirmTrial && (
                 <span>
-                  Start the trial today? It runs 14 days from today and cannot be paused.{' '}
+                  Start the trial today? It runs 14 days from today and cannot be paused.{!assessmentApproved(doc) ? ' Derek has not approved your assessment yet, so some of those 14 days would be spent waiting. Waiting costs nothing: Week 1 is free.' : ''}{' '}
                   <button
                     className="primary"
                     onClick={() => {

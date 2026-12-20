@@ -15,6 +15,7 @@ export type WeaponKind =
   | 'bow'
   | 'staff'
   | 'hammer'
+  | 'axe'
   | 'dagger'
   | 'claws'
   | 'lasso'
@@ -37,6 +38,7 @@ export function equipSlot(piece: ArmorPiece): EquipSlot {
 export function weaponKind(piece: ArmorPiece): WeaponKind | null {
   const n = piece.name.toLowerCase();
   if (n.includes('claw')) return 'claws';
+  if (n.includes('axe')) return 'axe';
   if (n.includes('hammer')) return 'hammer';
   if (n.includes('shield')) return 'shield';
   if (n.includes('lasso')) return 'lasso';

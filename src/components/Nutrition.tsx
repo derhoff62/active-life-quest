@@ -6,6 +6,7 @@ import { NUTRITION } from '../lib/data';
 import { proteinRange, fiberTarget, PROTEIN_MEALS, proteinToday, proteinGramsToday, workoutDateIso, todayDayKey, isTodayLocal, DAILY_UNLOCK_LEVELS, dailyUnlocked } from '../lib/store';
 import { proteinIsCoreForGoal } from '../lib/badges';
 import NutritionPlateau from './NutritionPlateau';
+import { readDraft, writeDraft } from '../lib/drafts';
 
 const RULES = [
   { n: 1, title: 'Eat mostly whole foods', text: 'Food that looks like food, most of the time.' },
@@ -65,13 +66,13 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
   const enabled = doc.nutritionEnabled;
   // Protein grams typed but not ticked yet, per meal. The tick is the
   // main action; grams are optional and never block it.
-  // Draft grams survive switching Health sections (the form unmounts),
-  // so typed work is not lost. Session only, cleared when logged.
-  const [gramsDraft, setGramsDraft] = useState<Record<string, string>>(() => {
-    try { return JSON.parse(window.sessionStorage.getItem('al-quest-protein-grams') || '{}') as Record<string, string>; } catch { return {}; }
-  });
+  // Draft grams survive switching Health sections and closing the
+  // app (lib/drafts.ts), cleared when logged and on sign-out.
+  const [gramsDraft, setGramsDraft] = useState<Record<string, string>>(
+    () => readDraft<Record<string, string>>('al-quest-protein-grams') || {},
+  );
   useEffect(() => {
-    try { window.sessionStorage.setItem('al-quest-protein-grams', JSON.stringify(gramsDraft)); } catch { /* draft only */ }
+    writeDraft('al-quest-protein-grams', Object.keys(gramsDraft).length ? gramsDraft : null);
   }, [gramsDraft]);
   const [gramsError, setGramsError] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);

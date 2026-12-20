@@ -6,7 +6,7 @@ import { levelForXp, titleForLevel, metCompanionIds, currentWeekForDoc, dailyAtt
 import { readyBoss, retestDue } from '../lib/badges';
 import { autoMood } from '../lib/mood';
 import AttentionBadge from './AttentionBadge';
-import GuardianAvatar from './GuardianAvatar';
+import GuardianAvatar, { type PuppetAction } from './GuardianAvatar';
 import JourneyMap from './JourneyMap';
 import CompanionAvatar, { BossAvatar } from './CompanionAvatar';
 import BackToTop from './BackToTop';
@@ -38,6 +38,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
   const [showStory, setShowStory] = useState(false);
   const [bossHit, setBossHit] = useState('');
   const [castLock, setCastLock] = useState(false);
+  const [castAction, setCastAction] = useState<PuppetAction | null>(null);
   // Show more collapsing (Derek, Nov 25, 2026): long reference lists
   // start short, one tap expands them, one tap hides them again. The
   // current stretch, the selected boss, and the companions you have met
@@ -101,17 +102,27 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
   // the rest of the rounds behind Show all boss rounds.
   const bossRow = (r: (typeof BOSS_ROUNDS)[number]) => {
     const hp = hpOf(r);
-    const locked = !bossUnlockedForDoc(doc, r);
+    const locked = !bossUnlockedForDoc(doc, r) && hp > 0;
+    // Future bosses stay hidden (dummy-proof round 4): a locked
+    // round shows a silhouette and ???, never its name, land, or HP,
+    // so Show all cannot spoil the whole road on day one. Beaten and
+    // open rounds show in full.
     return (
       <div className="creature" key={r.id} style={{ margin: '12px 0' }}>
-        <div className="avatar" aria-hidden><BossAvatar id={BOSS_AVATAR[r.id]} /></div>
+        <div
+          className="avatar"
+          aria-hidden
+          style={locked ? { filter: 'grayscale(1) brightness(0.25)', opacity: 0.75 } : undefined}
+        >
+          <BossAvatar id={BOSS_AVATAR[r.id]} />
+        </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <button
             onClick={() => {
               setSelectedBoss(r.id);
               if (selectedBoss === r.id) return;
               setBossHit(locked
-                ? `${r.name} is locked. Keep training and this round will open. Nothing here blocks your workouts.`
+                ? 'That boss round is locked. Keep training and it will open. Nothing here blocks your workouts.'
                 : hp <= 0
                   ? `${r.name} is already beaten. Pick an open boss round to attack.`
                   : `Now attacking: ${r.name}. The spell buttons are in Combat, above the boss list.`);
@@ -120,17 +131,19 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
             aria-pressed={selectedBoss === r.id}
           >
             {locked
-              ? `Locked: ${r.name} · ${r.land}`
+              ? 'Locked: ??? · A land ahead'
               : hp <= 0
                 ? `Beaten: ${r.name} · ${r.land}`
                 : `${selectedBoss === r.id ? 'Attacking: ' : 'Tap to attack: '}${r.name} · ${r.land}`}
           </button>
-          <div className="progress-bar boss-bar" style={{ marginTop: 8 }} role="progressbar" aria-label={`${r.name} health`} aria-valuemin={0} aria-valuemax={r.maxHp} aria-valuenow={Math.max(0, Math.min(hp, r.maxHp))} aria-valuetext={locked ? `${r.maxHp} HP, locked` : hp <= 0 ? 'Beaten' : `${hp} of ${r.maxHp} HP left`}>
-            <div style={{ width: `${Math.max(0, Math.min(100, (hp / r.maxHp) * 100))}%` }} />
-          </div>
+          {!locked && (
+            <div className="progress-bar boss-bar" style={{ marginTop: 8 }} role="progressbar" aria-label={`${r.name} health`} aria-valuemin={0} aria-valuemax={r.maxHp} aria-valuenow={Math.max(0, Math.min(hp, r.maxHp))} aria-valuetext={hp <= 0 ? 'Beaten' : `${hp} of ${r.maxHp} HP left`}>
+              <div style={{ width: `${Math.max(0, Math.min(100, (hp / r.maxHp) * 100))}%` }} />
+            </div>
+          )}
           <p className="small" style={{ margin: '4px 0 0' }}>
             {locked
-              ? `${r.maxHp} HP · Locked. Keep training and this round will open.`
+              ? '??? HP · Locked. Keep training and this round will open. Its name and health stay hidden until then.'
               : hp <= 0
                 ? 'Beaten. You move on to the next land.'
                 : `${hp} of ${r.maxHp} HP`}
@@ -194,7 +207,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
           visible at the top of Journey even when every section is
           collapsed, same small card as on Today. */}
       <div className="card gold-frame">
-        <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={autoMood(doc)?.face} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
+        <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={castAction ? undefined : autoMood(doc)?.face} action={castAction ?? (bossBeaten ? 'cheer' : bossUnlocked && castsLeftToday(doc) > 0 ? 'taunt' : bossUnlocked ? 'block' : undefined)} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
       </div>
       {/* Collapse (Derek, Nov 28, 2026): "Your journey" (the map)
           starts closed like every other section, with a badge when
@@ -259,7 +272,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
         })()}
         <p><strong>What to do here:</strong> {bossBeaten ? 'This boss is beaten. Pick another boss below, or keep training for the next land.' : !bossUnlocked ? 'This boss round is locked. Keep training and it will open. Nothing here blocks your workouts.' : castsLeftToday(doc) <= 0 ? 'You have used today\'s attacks. Log a check-in, sleep, cardio, or a workout tomorrow to earn more. Your workouts still count today.' : 'Tap one spell button below to attack. Each tap uses 1 attack for today, so tap once and read the result.'}</p>
         {bossRow(boss)}
-        <p className="small"><strong>{bossBeaten || !bossUnlocked ? 'Viewing:' : 'Attacking:'}</strong> {boss.name}. {bossBeaten ? 'Already beaten.' : bossUnlocked ? `${bossHp} of ${boss.maxHp} HP left.` : `${boss.maxHp} HP · Locked. Keep training and this round will open.`} Attacks left today: {castsLeftToday(doc)}.</p>
+        <p className="small"><strong>{bossBeaten || !bossUnlocked ? 'Viewing:' : 'Attacking:'}</strong> {bossBeaten || bossUnlocked ? boss.name : '???'}. {bossBeaten ? 'Already beaten.' : bossUnlocked ? `${bossHp} of ${boss.maxHp} HP left.` : '??? HP · Locked. Keep training and this round will open.'} Attacks left today: {castsLeftToday(doc)}.</p>
         {(bossBeaten || !bossUnlocked) && firstOpen.id !== boss.id && bossUnlockedForDoc(doc, firstOpen) && hpOf(firstOpen) > 0 && (
           <p>
             <button className="primary" onClick={() => { setSelectedBoss(firstOpen.id); setBossHit(`Now attacking: ${firstOpen.name}. Tap one spell button below to attack.`); }}>
@@ -284,8 +297,8 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
             const isChargedStrike = s.id === 'second-wind' && powerCharged(doc);
             const costOverride = isChargedStrike ? 0 : undefined;
             const verdict = canCastSpell(doc, s, boss, costOverride);
-            const reason = boss.week >= 52 && !verdict.ok && verdict.reason.includes('Week 52')
-              ? 'This boss round opens at the review retest. Keep training and it will open.'
+            const reason = !bossUnlocked && !bossBeaten
+              ? 'This boss round is locked. Keep training and it will open. Nothing here blocks your workouts.'
               : verdict.reason;
             return (
               <span key={s.id}>
@@ -323,6 +336,8 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
                         ? `${boss.name} beaten. You move on to the next land.${larkBonus ? ' Lark sings (+5 XP).' : ''}${xpText} Attacks left today: ${cast.castsLeft}.`
                         : `${s.name} dealt ${cast.dealt} damage. Boss took ${cast.dealt} damage, ${cast.newHp} of ${boss.maxHp} HP left.${isChargedStrike ? ' Power Strike was charged, so it cost no mana.' : ''}${xpText} Attacks left today: ${cast.castsLeft}.`,
                     );
+                    setCastAction(cast.beaten ? 'cheer' : doc.guardian?.classId === 'Ranger' ? 'bow-draw' : doc.guardian?.classId === 'Spellweaver' ? 'cast' : 'shield-slam');
+                    window.setTimeout(() => setCastAction(null), 3200);
                     toast(cast.beaten ? `${boss.name} beaten.` : `${s.name} cast.`);
                   }}
                 >
@@ -335,7 +350,8 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
         </div>
         {bossHit && <p className="ok" role="status" aria-live="polite">{bossHit}</p>}
         <p className="small muted">Your class: {doc.guardian?.classId || 'not picked yet'}. {CLASSES.find((c) => c.id === doc.guardian?.classId)?.description || ''}</p>
-        <button onClick={() => setShowAllBosses((v) => !v)}>{showAllBosses ? 'Hide boss rounds' : `Show all boss rounds (${otherBosses.length} more)`}</button>
+        <button onClick={() => setShowAllBosses((v) => !v)}>{showAllBosses ? 'Hide boss rounds' : 'Show boss rounds ahead'}</button>
+        {showAllBosses && <p className="small muted">Locked rounds show as ??? with a silhouette. Their names, lands, and health appear when they open.</p>}
         {showAllBosses && otherBosses.map((r) => bossRow(r))}
       </details>
 

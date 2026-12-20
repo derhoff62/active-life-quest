@@ -12,6 +12,7 @@ import BackToTop from './BackToTop';
 import { stretchForWeek, nextRetestWeek, nextRetestLabel } from '../lib/yearPlan';
 import type { Workout } from '../lib/types';
 import ExampleVideo from './ExampleVideo';
+import { readDraft, writeDraft } from '../lib/drafts';
 
 // Display-layer dedupe by workout id (Dec 17, 2026): data.ts pushes
 // PPL_WORKOUTS and UPPER_LOWER_WORKOUTS into WORKOUTS, and the lists
@@ -327,18 +328,10 @@ function dateChipOptions(): { day: string; label: string }[] {
   return out;
 }
 
-function readSessionDraft<T>(key: string): T | null {
-  try {
-    const raw = window.sessionStorage.getItem(key);
-    return raw ? (JSON.parse(raw) as T) : null;
-  } catch { return null; }
-}
-function writeSessionDraft(key: string, value: unknown) {
-  try {
-    if (value === null) window.sessionStorage.removeItem(key);
-    else window.sessionStorage.setItem(key, JSON.stringify(value));
-  } catch { /* Draft saving is a nicety. Never block logging. */ }
-}
+// Set drafts persist across closing the app (lib/drafts.ts), so a
+// workout interrupted by a dead phone keeps its typed weights.
+const readSessionDraft = readDraft;
+const writeSessionDraft = writeDraft;
 
 export default function Workouts({ ctx }: { ctx: Ctx }) {
   const { doc, update, toast, go } = ctx;

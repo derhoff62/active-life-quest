@@ -9,7 +9,7 @@ import { armorKind, equipSlot, equippedArmorPieces, equippedWeaponName, weaponKi
 import { showToast } from '../lib/toast';
 import type { GuardianState } from '../lib/store';
 import type { ClassId } from '../lib/types';
-import GuardianAvatar from './GuardianAvatar';
+import GuardianAvatar, { type PuppetAction } from './GuardianAvatar';
 import GuardianEmote, { EMOTES } from './GuardianEmote';
 
 // Same color, gem, hair, and build options as onboarding, so a client can
@@ -61,6 +61,8 @@ export function GearIcon({ piece, size = 40 }: { piece: ArmorPiece; size?: numbe
     <svg width={size} height={size} viewBox="0 0 40 40" role="img" aria-label={piece.name} style={{ flexShrink: 0 }}>
       {n.includes('claw') ? (
         <g {...common}><path d="M12 28 L16 28 L13 8 L9 12 Z" fill={tierColor} stroke="none" /><path d="M18 28 L22 28 L20 5 L18 5 Z" fill={tierColor} stroke="none" /><path d="M24 28 L28 28 L31 12 L27 8 Z" fill={tierColor} stroke="none" /><rect x="8" y="28" width="24" height="6" rx="3" fill={tierColor} stroke="none" opacity="0.9" /></g>
+      ) : n.includes('axe') ? (
+        <g {...common}><path d="M14 36 L24 10" stroke="#7a4a21" strokeWidth="4" /><path d="M23 5 Q36 8 35 20 Q28 16 22 18 Q20 10 23 5 Z" fill={tierColor} stroke="none" /><path d="M33 9 Q35 14 34 19" stroke="#fff" strokeWidth="2" /><circle cx="23" cy="12" r="2" fill="#fff" stroke="none" /></g>
       ) : n.includes('hammer') ? (
         <g {...common}><rect x="10" y="7" width="20" height="11" rx="3" fill={tierColor} stroke="none" opacity="0.9" /><path d="M20 18 L20 36" strokeWidth="4" /><circle cx="20" cy="12" r="2" fill="#fff" stroke="none" /></g>
       ) : n.includes('shield') ? (
@@ -201,6 +203,7 @@ const GEAR_GROUPS: { id: string; label: string; test: (a: ArmorPiece) => boolean
 
 export default function Armor({ ctx }: { ctx: Ctx }) {
   const { doc, update, go } = ctx;
+  const [equipAction, setEquipAction] = useState<PuppetAction | null>(null);
   // The "new gear" badge and the top notice stay while you are on this
   // tab, and clear when you leave it: the seen count is only ever raised
   // on unmount. Refs, not the first render's closure, so leaving never
@@ -329,6 +332,8 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
   const toggleEquip = (piece: ArmorPiece) => {
     if (!doc.guardian) return;
     if (!earned.has(piece.id) && !equippedIds.has(piece.id)) return;
+    setEquipAction('spin');
+    window.setTimeout(() => setEquipAction(null), 2600);
     const slot = equipSlot(piece);
     if (slot === 'weapon') {
       const isEquipped = doc.guardian.equippedWeaponId === piece.id;
@@ -369,7 +374,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           non-negotiable. The vault below collapses; this card
           never does. */}
       <div className="card gold-frame">
-        <GuardianAvatar guardian={doc.guardian} level={levelForXp(doc.xp)} size="large" label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${levelForXp(doc.xp)} ${titleForLevel(levelForXp(doc.xp))} · ${doc.xp} XP`} />
+        <GuardianAvatar guardian={doc.guardian} level={levelForXp(doc.xp)} size="large" action={equipAction ?? undefined} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${levelForXp(doc.xp)} ${titleForLevel(levelForXp(doc.xp))} · ${doc.xp} XP`} />
         {/* Name, level, title, and XP ride in the avatar label, once,
             same as every other tab (Dec 17, 2026 dedupe). */}
 
@@ -408,7 +413,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           <h3>Customize guardian</h3>
           <p className="small muted">Change how your guardian looks, any time. Your XP, level, earned gear, workouts, and progress stay the same, including a class weapon you already earned. Changing class changes your spells and workout focus.</p>
           <div className="guardian-sticky-preview">
-            <GuardianAvatar guardian={draft} level={levelForXp(doc.xp)} size="compact" label={`${draft.name.trim() || 'Your guardian'} the ${draft.classId} · Level ${levelForXp(doc.xp)}`} />
+            <GuardianAvatar guardian={draft} level={levelForXp(doc.xp)} size="compact" action="wave" label={`${draft.name.trim() || 'Your guardian'} the ${draft.classId} · Level ${levelForXp(doc.xp)}`} />
             <div className="guardian-preview-text">
               <strong>{draft.name.trim() || 'Your guardian'} the {draft.classId}</strong>
               <p className="small muted" style={{ margin: '2px 0 0' }}>Level {levelForXp(doc.xp)} · {draft.look} · {HAIR_LABELS[draft.hair ?? 'Long'] || draft.hair}</p>

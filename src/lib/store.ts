@@ -269,6 +269,9 @@ export interface ProfileDoc {
   nutritionEnabled: boolean;
   calorieCalcEnabled: boolean;
   largeText: boolean;
+  // Reminder card times on Today. An empty string means that
+  // reminder is off (dummy-proof round 4: times could be changed
+  // but never turned off, so a card always showed).
   reminderTimes: { workout: string; checkin: string; streak: string };
   reminderPhone: string;
   reminderEmail: string;
@@ -522,6 +525,15 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
   }
   out.body = { ...base.body, ...((r.body as object) || {}) };
   out.reminderTimes = { ...base.reminderTimes, ...((r.reminderTimes as object) || {}) };
+  // Each reminder time is either a real HH:MM time or '' (off).
+  // Anything else (a stale or hand-edited value) falls back to the
+  // default time instead of breaking the Today reminder cards.
+  for (const k of ['workout', 'checkin', 'streak'] as const) {
+    const v = out.reminderTimes[k];
+    if (v !== '' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(v || ''))) {
+      out.reminderTimes[k] = base.reminderTimes[k];
+    }
+  }
   // Reminder contact (Derek, Nov 24, 2026): optional email and phone so
   // reminders can be sent later if a client forgets to log in. Nothing
   // is sent yet. Old profiles have neither field, so the sign-up email
@@ -2253,14 +2265,22 @@ export function daysInMonthSet(entries: { date?: string }[] | undefined, year: n
 }
 
 /** Current streak: consecutive days ending today or yesterday with a
- * workout or a check-in. Worked out from the dates, so it can never get
- * stuck at 0 the way the stored streakDays field did. Local days, not
- * UTC: stored dates are UTC instants, so the raw slice would read
- * tomorrow after about 4 PM Pacific. */
+ * workout, a check-in, or a logged rest day. A planned rest day is
+ * part of the plan, so logging it keeps the streak (dummy-proof
+ * round 4: rest used to break the streak unless the client also
+ * checked in, which punished following the plan). Check-in streak
+ * bonuses and badges stay check-in only (checkinStreakDays below),
+ * and the copy says so. Worked out from the dates, so it can never
+ * get stuck at 0 the way the stored streakDays field did. Local
+ * days, not UTC: stored dates are UTC instants, so the raw slice
+ * would read tomorrow after about 4 PM Pacific. */
 export function streakDaysForDoc(doc: ProfileDoc): number {
   const days = new Set<string>();
   for (const w of doc.workouts || []) days.add(localDayKeyOf(w.date));
   for (const c of doc.checkins || []) days.add(localDayKeyOf(c.date));
+  for (const q of doc.quests || []) {
+    if ((q as { kind?: string }).kind === 'rest-day') days.add(localDayKeyOf(q.date));
+  }
   let streak = 0;
   const d = new Date();
   // A streak is still alive if the last active day was yesterday.

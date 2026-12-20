@@ -180,6 +180,12 @@ export async function forgotPassword(email: string) {
 export async function resetPassword(token: string, newPassword: string) {
   return req<{ ok: boolean }>('/api/auth/reset', { method: 'POST', body: JSON.stringify({ token, newPassword }) });
 }
+export async function changePassword(currentPassword: string, newPassword: string) {
+  return req<{ ok: boolean }>('/api/auth/change-password', {
+    method: 'POST',
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+}
 export async function deleteAccount() {
   return req<{ ok: boolean }>('/api/auth/account', { method: 'DELETE' });
 }
@@ -467,6 +473,16 @@ export async function uploadProgressPhoto(file: File, note: string) {
     ok: boolean;
     photo: { id: string; key: string; date: string; note: string; sizeBytes: number; contentType: string };
   };
+}
+export function progressPhotoUrl(key: string) {
+  const fileName = key.split("/").pop() || "";
+  return `/api/progress/photo/${encodeURIComponent(fileName)}`;
+}
+export async function deleteProgressPhoto(key: string) {
+  const fileName = key.split("/").pop() || "";
+  return req<{ ok: boolean }>(`/api/progress/photo/${encodeURIComponent(fileName)}`, {
+    method: "DELETE",
+  });
 }
 export function coachPhotoUrl(userId: string, key: string) {
   const fileName = key.split("/").pop() || "";

@@ -9,6 +9,7 @@
 // come first; the scale is last. Steps are logged here in the Steps view.
 import { useEffect, useState } from 'react';
 import * as api from '../lib/api';
+import { readDraft, writeDraft } from '../lib/drafts';
 import type { ProfileDoc } from '../lib/store';
 import { metCompanionIds, cardioCreditMinutes, loggedToday, lastLoggedLabel, awardBadges, DAILY_UNLOCK_LEVELS, dailyUnlocked, sanityCheck, validateWeightLb, zone2TargetForDoc } from '../lib/store';
 import { goalMetricPlan, goalMetricsForDoc, mainGoalType } from '../lib/badges';
@@ -182,11 +183,9 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
   const [pickMetrics, setPickMetrics] = useState<string[]>([]);
   const [showMetricPick, setShowMetricPick] = useState(false);
   const [exercise, setExercise] = useState('');
-  // Drafts survive switching tabs (the form unmounts), so typed work
-  // is not lost. Session only, cleared after a successful log.
-  const draft = (() => {
-    try { return JSON.parse(window.sessionStorage.getItem('al-quest-metrics-draft') || '{}') as { measure?: Record<string, string>; clothes?: string; weigh?: string; steps?: string }; } catch { return {}; }
-  })();
+  // Drafts survive switching tabs and closing the app
+  // (lib/drafts.ts), cleared after a successful log and on sign-out.
+  const draft = readDraft<{ measure?: Record<string, string>; clothes?: string; weigh?: string; steps?: string }>('al-quest-metrics-draft') || {};
   const [measure, setMeasure] = useState<Record<string, string>>(draft.measure || {});
   const [clothes, setClothes] = useState(draft.clothes || '');
   const [weigh, setWeigh] = useState(draft.weigh || '');
@@ -207,7 +206,8 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
   const [measureConfirm, setMeasureConfirm] = useState<{ asInches: Record<string, string>; converted: Record<string, string>; lines: string[] } | null>(null);
   const [stepsArm, setStepsArm] = useState(false);
   useEffect(() => {
-    try { window.sessionStorage.setItem('al-quest-metrics-draft', JSON.stringify({ measure, clothes, weigh, steps: stepsToday })); } catch { /* draft only */ }
+    const hasDraft = clothes || weigh || stepsToday || Object.values(measure).some((v) => v);
+    writeDraft('al-quest-metrics-draft', hasDraft ? { measure, clothes, weigh, steps: stepsToday } : null);
   }, [measure, clothes, weigh, stepsToday]);
   const [stepsMsg, setStepsMsg] = useState('');
   const [storageAvailable, setStorageAvailable] = useState<boolean | null>(null);

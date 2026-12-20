@@ -15,14 +15,13 @@ import { metCompanionIds, dayKeyOf, cardioCreditMinutes, lastLoggedLabel, logged
 import { cardioThisWeek, cardioIsCoreForGoal } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
 import { metricSeries, TrendChart } from './Metrics';
+import { readDraft, writeDraft } from '../lib/drafts';
 
 export default function Cardio({ ctx }: { ctx: Ctx }) {
   const { doc, update, toast, go } = ctx;
-  // Drafts survive switching Health sections (the form unmounts), so
-  // typed work is not lost. Session only, cleared after a log.
-  const draft = (() => {
-    try { return JSON.parse(window.sessionStorage.getItem('al-quest-cardio-draft') || '{}') as { min?: string; interval?: string; zone?: 'Zone 2' | 'HIIT'; date?: string }; } catch { return {}; }
-  })();
+  // Drafts survive switching Health sections and closing the app
+  // (lib/drafts.ts), cleared after a log and on sign-out.
+  const draft = readDraft<{ min?: string; interval?: string; zone?: 'Zone 2' | 'HIIT'; date?: string }>('al-quest-cardio-draft') || {};
   const [cardioMin, setCardioMin] = useState(draft.min || '');
   const [intervalMin, setIntervalMin] = useState(draft.interval || '');
   const [cardioZone, setCardioZone] = useState<'Zone 2' | 'HIIT'>(draft.zone === 'HIIT' ? 'HIIT' : 'Zone 2');
@@ -41,7 +40,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
   // would otherwise fill the weekly target and earn badges.
   const [longArm, setLongArm] = useState(false);
   useEffect(() => {
-    try { window.sessionStorage.setItem('al-quest-cardio-draft', JSON.stringify({ min: cardioMin, interval: intervalMin, zone: cardioZone, date: cardioDate })); } catch { /* draft only */ }
+    writeDraft('al-quest-cardio-draft', cardioMin || intervalMin ? { min: cardioMin, interval: intervalMin, zone: cardioZone, date: cardioDate } : null);
   }, [cardioMin, intervalMin, cardioZone, cardioDate]);
   // Backdate preview, clamped to the same 7-day window as workouts.
   // Local today by default, never a future or older date.

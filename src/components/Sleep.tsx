@@ -10,19 +10,18 @@ import { metCompanionIds, loggedToday, recoveryScore, recoveryPartsLine, lastSle
 import { sleepIsCoreForGoal } from '../lib/badges';
 import AttentionBadge from './AttentionBadge';
 import { metricSeries, TrendChart } from './Metrics';
+import { readDraft, writeDraft } from '../lib/drafts';
 
 export default function Sleep({ ctx }: { ctx: Ctx }) {
   const { doc, update, toast, go } = ctx;
-  // The slider position survives switching Health sections (the form
-  // unmounts), so a set value is not lost. Session only.
+  // The slider position survives switching Health sections and
+  // closing the app (lib/drafts.ts), so a set value is not lost.
   const [sleepH, setSleepH] = useState(() => {
-    try {
-      const v = Number(window.sessionStorage.getItem('al-quest-sleep-hours'));
-      return Number.isFinite(v) && v >= 0 && v <= 12 ? v : 7;
-    } catch { return 7; }
+    const v = Number(readDraft<number>('al-quest-sleep-hours'));
+    return Number.isFinite(v) && v > 0 && v <= 12 ? v : 7;
   });
   useEffect(() => {
-    try { window.sessionStorage.setItem('al-quest-sleep-hours', String(sleepH)); } catch { /* draft only */ }
+    writeDraft('al-quest-sleep-hours', sleepH);
   }, [sleepH]);
   const [sleepMsg, setSleepMsg] = useState('');
   const [sleepBusy, setSleepBusy] = useState(false);

@@ -1298,6 +1298,59 @@ app.post("/api/auth/reset", async (c) => {
   return c.json({ ok: true });
 });
 
+// Self-serve password change (dummy-proof round 4): signed in, the
+// current password must check out, guesses are rate-limited per
+// account and IP, and every other session is signed out. The
+// current session stays, so the client is not bounced to sign-in
+// for doing the safe thing. Email change stays with Derek: there
+// is no verification email yet, and an unverified change could
+// lock the client out of their own account.
+app.post("/api/auth/change-password", async (c) => {
+  const body = await readJson(c);
+  const currentPassword =
+    body && typeof body.currentPassword === "string" ? body.currentPassword : "";
+  const newPassword =
+    body && typeof body.newPassword === "string" ? body.newPassword : "";
+  if (!currentPassword || newPassword.length < 8) {
+    return apiError(c, 400, "PASSWORD_TOO_SHORT", "Your new password needs at least 8 characters.");
+  }
+  if (newPassword !== newPassword.trim()) {
+    return apiError(c, 400, "PASSWORD_SPACES", "Your new password starts or ends with a space. Remove the space at the start or end, then try again.");
+  }
+  if (newPassword === currentPassword) {
+    return apiError(c, 400, "PASSWORD_SAME", "That is the same as your current password. Pick a different new password.");
+  }
+  const db = getDb(c);
+  if (!db) {
+    return dbMissing(c);
+  }
+  const user = await requireSession(c, db);
+  if (!user) {
+    return sessionExpired(c);
+  }
+  const changeKey = await rateKey("change-password", `${clientIp(c)}|${user.id}`);
+  const changeLock = await rateLockRemaining(db, changeKey);
+  if (changeLock > 0) return rateLimited(c, changeLock, "changing your password");
+  const rows = (await db`SELECT password_hash AS "passwordHash" FROM users WHERE id = ${user.id}`) as unknown as Array<{
+    passwordHash: string;
+  }>;
+  const row = rows[0];
+  if (!row || !(await verifyPassword(currentPassword, row.passwordHash))) {
+    await recordRateFailure(db, changeKey, { limit: 5, windowSeconds: 900, lockSeconds: 900, escalate: true });
+    return apiError(c, 401, "CURRENT_PASSWORD_WRONG", "That current password is not correct. Your password has not changed. Check it and try again, or email Derek for a reset code.");
+  }
+  await clearRateLimit(db, changeKey);
+  const passwordHash = await hashPassword(newPassword);
+  await db`UPDATE users SET password_hash = ${passwordHash}, updated_at = now() WHERE id = ${user.id}`;
+  const sessionId = getCookie(c, SESSION_COOKIE);
+  if (sessionId) {
+    await db`DELETE FROM sessions WHERE user_id = ${user.id} AND id <> ${sessionId}`;
+  } else {
+    await db`DELETE FROM sessions WHERE user_id = ${user.id}`;
+  }
+  return c.json({ ok: true });
+});
+
 app.delete("/api/auth/account", async (c) => {
   const db = getDb(c);
   if (!db) {
@@ -2270,6 +2323,86 @@ app.post("/api/progress/photo", async (c) => {
   doc.progressPhotos = photos;
   await saveProfileDoc(db, user.id, doc);
   return c.json({ ok: true, photo }, 201);
+});
+
+// The client's own progress photos (dummy-proof round 4): view and
+// delete in the app, not only through Derek. The key must sit under
+// the signed-in client's own prefix AND be listed in their profile,
+// so one client can never reach another client's photo by guessing
+// a file name. Delete removes the stored bytes first, then the
+// listing; if storage is off it refuses plainly instead of dropping
+// the listing and orphaning the bytes.
+app.get("/api/progress/photo/:key", async (c) => {
+  const db = getDb(c);
+  if (!db) {
+    return dbMissing(c);
+  }
+  const user = await requireSession(c, db);
+  if (!user) {
+    return sessionExpired(c);
+  }
+  const key = `progress/${user.id}/${c.req.param("key")}`;
+  if (!isOwnPhotoKey(user.id, key)) {
+    return c.json({ error: "Photo not found." }, 404);
+  }
+  const doc = await getProfileDoc(db, user.id);
+  const listed = (Array.isArray(doc?.progressPhotos) ? doc.progressPhotos : []).some(
+    (v) => v && typeof v === "object" && (v as Record<string, unknown>).key === key,
+  );
+  if (!listed) {
+    return c.json({ error: "Photo not found." }, 404);
+  }
+  const bucket = c.env.VIDEOS;
+  if (!bucket) {
+    return apiError(c, 503, "UPLOAD_UNAVAILABLE", "Photo storage is not turned on, so this photo cannot be viewed in the app yet. It has not been deleted.");
+  }
+  const obj = await bucket.get(key);
+  if (!obj) {
+    return c.json({ error: "Photo not found." }, 404);
+  }
+  return new Response(obj.body, {
+    headers: {
+      "Content-Type": obj.httpMetadata?.contentType || "image/jpeg",
+      "Content-Length": String(obj.size),
+      "Cache-Control": "private, max-age=3600",
+    },
+  });
+});
+
+app.delete("/api/progress/photo/:key", async (c) => {
+  const db = getDb(c);
+  if (!db) {
+    return dbMissing(c);
+  }
+  const user = await requireSession(c, db);
+  if (!user) {
+    return sessionExpired(c);
+  }
+  const key = `progress/${user.id}/${c.req.param("key")}`;
+  if (!isOwnPhotoKey(user.id, key)) {
+    return c.json({ error: "Photo not found." }, 404);
+  }
+  const doc = await getProfileDoc(db, user.id);
+  if (!doc) {
+    return c.json({ error: "Photo not found." }, 404);
+  }
+  const photos = Array.isArray(doc.progressPhotos) ? doc.progressPhotos : [];
+  const listed = photos.some(
+    (v) => v && typeof v === "object" && (v as Record<string, unknown>).key === key,
+  );
+  if (!listed) {
+    return c.json({ error: "Photo not found." }, 404);
+  }
+  const bucket = c.env.VIDEOS;
+  if (!bucket) {
+    return apiError(c, 503, "UPLOAD_UNAVAILABLE", "Photo storage is not turned on, so this photo cannot be deleted in the app yet. It has not been deleted. Message Derek and he will delete it.");
+  }
+  await bucket.delete(key);
+  doc.progressPhotos = photos.filter(
+    (v) => v === null || typeof v !== "object" || (v as Record<string, unknown>).key !== key,
+  );
+  await saveProfileDoc(db, user.id, doc);
+  return c.json({ ok: true });
 });
 
 app.get("/api/coach/photos/:userId/:key", async (c) => {
