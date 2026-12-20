@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Ctx } from '../App';
 import * as api from '../lib/api';
 import { CES_TEMPLATES, CONTRAINDICATIONS, contraindicationRulesFor } from '../lib/data';
@@ -129,8 +129,28 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
   // plain. The panel is tied to one client, clears when the client
   // changes, and stays open after a failed save so Yes retries.
   const [reviewConfirm, setReviewConfirm] = useState<{ clientId: string; kind: 'assessment' | 'retest'; week: number; approved: boolean } | null>(null);
+  // Dummy-proof round 3: two-step guards for the other one-tap traps.
+  // Beta save kills the old code at once, a reset code replaces the
+  // last one, and clearing a saved CES sheet wipes its findings, so
+  // each first tap only opens a confirm naming what will happen.
+  const [confirmBeta, setConfirmBeta] = useState<{ code: string; uses: number; expires: string } | null>(null);
+  const [betaLoadFailed, setBetaLoadFailed] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmCesClear, setConfirmCesClear] = useState(false);
+  const [confirmOpenId, setConfirmOpenId] = useState('');
+  const [confirmClose, setConfirmClose] = useState(false);
+  // Which client is open right now, for async completions: a save
+  // that finishes after Derek switched clients must never patch the
+  // newly open client or show a reset code under their name.
+  const selectedIdRef = useRef('');
+  useEffect(() => { selectedIdRef.current = selected?.id || ''; }, [selected]);
   async function withBusy(key: string, fn: () => Promise<void>) {
-    if (busy) return;
+    if (busy) {
+      // A tap during another save used to do nothing at all, which
+      // reads as a dead button. Say why, every time.
+      toast('One save at a time. Wait for it to finish, then tap again.');
+      return;
+    }
     setBusy(key);
     try {
       await fn();
@@ -163,7 +183,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
       // Reading `data` here used to normalize an empty profile, so
       // every client showed as Phase 1 with no workouts in Coach.
       void loadClients();
-      api.coachSettings().then(setBetaInfo).catch(() => undefined);
+      api.coachSettings().then((s) => { setBetaInfo(s); setBetaLoadFailed(false); }).catch(() => setBetaLoadFailed(true));
       api.fetchUploadsAvailable().then(setStorageAvailable).catch(() => setStorageAvailable(false));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -187,6 +207,12 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
 
   async function unlock() {
     setError('');
+    // The disabled button cannot stop the Enter key. A try during
+    // the rate-limit wait must not reach the server at all.
+    if (Date.now() < pinWaitUntil) {
+      setError('Too many PIN tries. Wait for the timer to finish, then try again. Nothing retries on its own.');
+      return;
+    }
     if (!/^\d{4,8}$/.test(pin)) {
       setError('Enter a PIN of 4 to 8 digits, numbers only.');
       return;
@@ -194,12 +220,15 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
     try {
       const r = await api.coachUnlock(pin, needsBootstrap && bootstrapCode.trim() ? bootstrapCode.trim() : undefined);
       setFirstSet(!!r.firstSet);
+      setPin('');
+      setBootstrapCode('');
       setUnlocked(true);
     } catch (e) {
       // No auto-retry on any of these. A rate limit means wait the
       // stated time, then Derek taps Unlock again himself.
       if (e instanceof api.ApiError && e.code === 'RATE_LIMITED') {
         const wait = Math.max(1, Math.ceil(e.retryAfterSeconds || 60));
+        setPin('');
         setPinWaitUntil(Date.now() + wait * 1000);
         const waitText = wait >= 120 ? `${Math.ceil(wait / 60)} minutes` : `${wait} seconds`;
         setError(`Too many PIN tries. Wait ${waitText}, then try again. Nothing retries on its own.`);
@@ -207,7 +236,8 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
         setNeedsBootstrap(true);
         setError('Coach PIN is not set up yet. To set it up the first time, enter the setup code Derek saved in the server settings, pick a PIN of 4 to 8 digits, and tap Unlock Coach. If you are not Derek, stop here.');
       } else if (e instanceof api.ApiError && e.code === 'PIN_INVALID') {
-        setError('That PIN did not work. Check the digits and try again.');
+        setPin('');
+        setError('That PIN did not work. The PIN box is cleared. Type it again and tap Unlock Coach.');
       } else {
         setError(e instanceof Error ? e.message : 'That PIN did not work.');
       }
@@ -279,7 +309,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
         {firstSet && <div className="ok">PIN created. Keep it somewhere safe.</div>}
         {error && <div className="error">{error}</div>}
         <label htmlFor="coach-pin">Coach PIN (4 to 8 digits)</label>
-        <input id="coach-pin" type="password" inputMode="numeric" autoComplete="current-password" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} onKeyDown={(e) => { if (e.key === 'Enter') void withBusy('unlock', unlock); }} maxLength={8} placeholder="4 to 8 digits" />
+        <input id="coach-pin" type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} onKeyDown={(e) => { if (e.key === 'Enter') void withBusy('unlock', unlock); }} maxLength={8} placeholder="4 to 8 digits" />
         {needsBootstrap && (
           <>
             <label htmlFor="coach-bootstrap">First-time setup code</label>
@@ -307,6 +337,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
     <div>
       <div className="card gold-frame">
         <h2>Coach dashboard</h2>
+        {firstSet && <p className="ok" role="status">Coach PIN created. Keep it somewhere safe. You will type it each time you open Coach.</p>}
         <p><strong>Reminders: who needs you today</strong></p>
         <p>Needs you: {alerts.length} {alerts.length === 1 ? 'item' : 'items'}</p>
         {alerts.length === 0 && <p>Nothing needs you right now.</p>}
@@ -335,24 +366,29 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
           <div className="card">
             <h4 style={{ margin: '0 0 4px' }}>Change the beta code</h4>
             <p className="small muted">Clients enter this code to unlock beta access. Saving a new code stops the old code right away: anyone who has not redeemed yet must use the new one. Clients who already unlocked beta access keep it.</p>
+            {betaLoadFailed && <p className="error" role="alert">The current beta code could not be loaded, so do not save a new one yet. You would be replacing a code you cannot see. <button type="button" onClick={() => api.coachSettings().then((s) => { setBetaInfo(s); setBetaLoadFailed(false); }).catch(() => setBetaLoadFailed(true))}>Load the current code again</button></p>}
             <div className="grid2">
               <div>
                 <label htmlFor="beta-code">New code</label>
-                <input id="beta-code" value={newBetaCode} onChange={(e) => setNewBetaCode(e.target.value)} placeholder="Type a new code" autoComplete="off" autoCapitalize="characters" />
+                <input id="beta-code" value={newBetaCode} onChange={(e) => { setNewBetaCode(e.target.value); setConfirmBeta(null); }} placeholder="Type a new code" autoComplete="off" autoCapitalize="characters" />
               </div>
               <div>
                 <label htmlFor="beta-uses">Max uses</label>
-                <input id="beta-uses" inputMode="numeric" value={newBetaUses} onChange={(e) => setNewBetaUses(e.target.value)} />
+                <input id="beta-uses" inputMode="numeric" value={newBetaUses} onChange={(e) => { setNewBetaUses(e.target.value); setConfirmBeta(null); }} />
               </div>
               <div>
                 <label htmlFor="beta-exp">Expires</label>
-                <input id="beta-exp" type="date" value={newBetaExpires} onChange={(e) => setNewBetaExpires(e.target.value)} />
+                <input id="beta-exp" type="date" value={newBetaExpires} onChange={(e) => { setNewBetaExpires(e.target.value); setConfirmBeta(null); }} />
               </div>
             </div>
             <button
               className="primary"
               style={{ marginTop: 10 }}
-              onClick={() => withBusy('beta', async () => {
+              onClick={() => {
+                if (betaLoadFailed) {
+                  setBetaMsg('Load the current code first, above. Nothing was saved.');
+                  return;
+                }
                 const codeToSave = newBetaCode.trim().toUpperCase();
                 if (!codeToSave) {
                   setBetaMsg('Type the new code first. The old code keeps working until you save a new one.');
@@ -371,34 +407,53 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                   setBetaMsg('Pick an expiry date in the future. Nothing was saved, and the old code keeps working.');
                   return;
                 }
-                try {
-                  await api.coachSetBeta(codeToSave, uses, newBetaExpires);
-                  const s = await api.coachSettings();
-                  setBetaInfo(s);
-                  setNewBetaCode('');
-                  setBetaMsg('Beta code updated. The old code no longer works.');
-                  toast('Beta code updated. The old code no longer works.');
-                } catch {
-                  setBetaMsg('That could not be saved. Check the code, uses, and expiry.');
-                }
-              })}
+                setBetaMsg('');
+                setConfirmBeta({ code: codeToSave, uses, expires: newBetaExpires });
+              }}
               disabled={busy === 'beta'}
             >
-              {busy === 'beta' ? 'Saving…' : 'Save beta code'}
+              Save beta code
             </button>
-            {betaMsg && <p className={betaMsg.includes('updated') ? 'ok' : 'error'}>{betaMsg}</p>}
+            {confirmBeta && (
+              <div className="notice" role="group" aria-label="Confirm beta code change" style={{ marginTop: 10 }}>
+                <p style={{ margin: '0 0 8px' }}>
+                  <strong>Replace {betaInfo?.configured && betaInfo.code ? `the current code ${betaInfo.code}` : 'the beta code'} with {confirmBeta.code}?</strong>{' '}
+                  It allows {confirmBeta.uses} {confirmBeta.uses === 1 ? 'use' : 'uses'} and expires {confirmBeta.expires}. The old code stops working right away. Anyone who has not redeemed yet must use {confirmBeta.code}. Clients who already unlocked beta access keep it. Check the spelling before you tap Yes.
+                </p>
+                <div className="row">
+                  <button type="button" className="primary" disabled={busy === 'beta'} onClick={() => setConfirmBeta(null)}>Keep the current code</button>
+                  <button type="button" disabled={busy === 'beta'} onClick={() => withBusy('beta', async () => {
+                    try {
+                      await api.coachSetBeta(confirmBeta.code, confirmBeta.uses, confirmBeta.expires);
+                      const s = await api.coachSettings();
+                      setBetaInfo(s);
+                      setBetaLoadFailed(false);
+                      setNewBetaCode('');
+                      setConfirmBeta(null);
+                      setBetaMsg(`Beta code updated to ${confirmBeta.code}. The old code no longer works.`);
+                      toast('Beta code updated. The old code no longer works.');
+                    } catch {
+                      setBetaMsg('That could not be saved. The old code keeps working. Tap Yes to try again, or Keep the current code.');
+                    }
+                  })}>
+                    {busy === 'beta' ? 'Saving…' : `Yes, use ${confirmBeta.code}`}
+                  </button>
+                </div>
+              </div>
+            )}
+            {betaMsg && <p className={betaMsg.includes('updated') ? 'ok' : 'error'} role={betaMsg.includes('updated') ? 'status' : 'alert'}>{betaMsg}</p>}
           </div>
         )}
         {api.getMode() === 'local' && (
           <p className="small muted">Local mode: only this device's client is visible here. Connect the Neon database to see all clients.</p>
         )}
         {!confirmLock ? (
-          <button onClick={() => { if (reply.trim() || nudge.trim() || callTime.trim() || cesNotes.trim()) { setConfirmLock(true); } else { api.coachLogout(); setUnlocked(false); setPin(''); setSelected(null); setReviewConfirm(null); setClients([]); setResetToken(''); setBootstrapCode(''); } }}>Lock Coach</button>
+          <button disabled={!!busy} onClick={() => { if (reply.trim() || nudge.trim() || callTime.trim() || cesNotes.trim() || newBetaCode.trim()) { setConfirmLock(true); } else { api.coachLogout(); setUnlocked(false); setPin(''); setSelected(null); setReviewConfirm(null); setClients([]); setResetToken(''); setBootstrapCode(''); setConfirmBeta(null); setConfirmReset(false); } }}>{busy ? 'Wait for the save, then lock' : 'Lock Coach'}</button>
         ) : (
           <span>
-            Lock Coach? Unsaved reply, nudge, call time, or check sheet notes will be thrown away.{' '}
-            <button className="primary" onClick={() => { api.coachLogout(); setUnlocked(false); setPin(''); setSelected(null); setReviewConfirm(null); setClients([]); setResetToken(''); setReply(''); setNudge(''); setCallTime(''); setCesNotes(''); setBootstrapCode(''); setConfirmLock(false); }}>Yes, lock Coach</button>{' '}
-            <button onClick={() => setConfirmLock(false)}>Keep working</button>
+            Lock Coach? Unsaved reply, nudge, call time, check sheet notes, or a typed beta code will be thrown away.{' '}
+            <button className="primary" onClick={() => setConfirmLock(false)}>Keep working</button>{' '}
+            <button onClick={() => { api.coachLogout(); setUnlocked(false); setPin(''); setSelected(null); setReviewConfirm(null); setClients([]); setResetToken(''); setReply(''); setNudge(''); setCallTime(''); setCesNotes(''); setBootstrapCode(''); setNewBetaCode(''); setConfirmBeta(null); setConfirmReset(false); setConfirmLock(false); }}>Yes, lock Coach</button>
           </span>
         )}
       </div>
@@ -424,7 +479,22 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
               return n > 0 ? <p className="small"><strong>Needs you: {n} {n === 1 ? 'item' : 'items'}</strong></p> : null;
             })()}
             <div className="row">
-              <button onClick={() => { setSelected(c); setCesMarks(c.data.cesSheet?.marks || []); setCesSides(c.data.cesSheet?.sides || {}); setDaviesR(c.data.cesSheet?.davies?.right != null ? String(c.data.cesSheet.davies.right) : ''); setDaviesL(c.data.cesSheet?.davies?.left != null ? String(c.data.cesSheet.davies.left) : ''); setCesNotes(c.data.cesSheet?.notes || ''); setCesSaved(''); setPhase5Msg(''); setCalorieMsg(''); setCorrectiveMsg(''); setSafetyMsg(''); setRetestMsg(''); setAssessmentMsg(''); setVideoMsg(''); setNudgeMsg(''); setUnflagMsg(''); setPrefMsg(''); setActionMsg(''); setReply(''); setReplyFor(''); setNudge(''); setCallTime(''); setCallFor(''); setResetToken(''); setResetMsg(''); setDeleteVideoKey(''); setConfirmUnflagId(''); setStrengthEx(''); setReviewConfirm(null); window.setTimeout(() => document.getElementById('coach-selected-client')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }}>{selected?.id === c.id ? 'Client open below' : 'Open client'}</button>
+              <button
+                type="button"
+                disabled={!!busy}
+                onClick={() => {
+                  const scrollToClient = () => window.setTimeout(() => document.getElementById('coach-selected-client')?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('.reduced-motion') ? 'auto' : 'smooth', block: 'start' }), 50);
+                  if (selected?.id === c.id) { scrollToClient(); return; }
+                  const cesDirty = !!selected && (JSON.stringify(cesMarks) !== JSON.stringify(selected.data.cesSheet?.marks || []) || JSON.stringify(cesSides) !== JSON.stringify(selected.data.cesSheet?.sides || {}) || cesNotes !== (selected.data.cesSheet?.notes || ''));
+                  const dirty = !!selected && (reply.trim() || nudge.trim() || callTime.trim() || cesDirty);
+                  if (dirty && confirmOpenId !== c.id) { setConfirmOpenId(c.id); return; }
+                  setConfirmOpenId('');
+                  setConfirmClose(false);
+                  setSelected(c); setCesMarks(c.data.cesSheet?.marks || []); setCesSides(c.data.cesSheet?.sides || {}); setDaviesR(c.data.cesSheet?.davies?.right != null ? String(c.data.cesSheet.davies.right) : ''); setDaviesL(c.data.cesSheet?.davies?.left != null ? String(c.data.cesSheet.davies.left) : ''); setCesNotes(c.data.cesSheet?.notes || ''); setCesSaved(''); setPhase5Msg(''); setCalorieMsg(''); setCorrectiveMsg(''); setSafetyMsg(''); setRetestMsg(''); setAssessmentMsg(''); setVideoMsg(''); setNudgeMsg(''); setUnflagMsg(''); setPrefMsg(''); setActionMsg(''); setReply(''); setReplyFor(''); setNudge(''); setCallTime(''); setCallFor(''); setResetToken(''); setResetMsg(''); setDeleteVideoKey(''); setConfirmUnflagId(''); setStrengthEx(''); setReviewConfirm(null); setConfirmReset(false); setConfirmCesClear(false); scrollToClient();
+                }}
+              >
+                {busy ? 'Wait for the save to finish' : selected?.id === c.id ? 'Client open below. Tap to jump to them' : confirmOpenId === c.id ? `Throw away unsaved work for ${selected?.displayName || selected?.email} and open ${c.displayName || c.email}? Tap again` : 'Open client'}
+              </button>
             </div>
           </div>
         ))}
@@ -432,9 +502,28 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
 
       {selected && (
         <div className="card gold-frame" id="coach-selected-client">
-          <h3 style={{ overflowWrap: 'anywhere' }}>{selected.displayName || selected.email}</h3>
-          <p className="small muted">Everything below is for this client only. Check the name before you approve, reply, or delete anything.</p>
-          <button onClick={() => { setSelected(null); setReviewConfirm(null); setResetToken(''); setReply(''); setNudge(''); setCallTime(''); }}>Close this client</button>
+          {/* Sticky name bar: this card is very long, and the name used
+              to scroll away, so an approve, grant, or delete far down
+              the page had no client name next to it. The name now
+              stays on screen for the whole card. */}
+          <div style={{ position: 'sticky', top: 'calc(env(safe-area-inset-top))', zIndex: 14, background: '#fffdf4', border: '2px solid #c9a227', borderRadius: 12, padding: '8px 12px', marginBottom: 10 }}>
+            <h3 style={{ overflowWrap: 'anywhere', margin: 0 }}>{selected.displayName || selected.email}</h3>
+            <p className="small muted" style={{ margin: '2px 0 0', overflowWrap: 'anywhere' }}>{selected.email}. Everything below is for this client only.</p>
+          </div>
+          <p className="small muted">Check the name in the gold bar before you approve, reply, or delete anything. It stays on screen while you scroll this client.</p>
+          {!confirmClose ? (
+            <button type="button" disabled={!!busy} onClick={() => {
+              const cesDirty = JSON.stringify(cesMarks) !== JSON.stringify(selected.data.cesSheet?.marks || []) || JSON.stringify(cesSides) !== JSON.stringify(selected.data.cesSheet?.sides || {}) || cesNotes !== (selected.data.cesSheet?.notes || '');
+              if (reply.trim() || nudge.trim() || callTime.trim() || cesDirty) setConfirmClose(true);
+              else { setSelected(null); setReviewConfirm(null); setResetToken(''); setConfirmReset(false); setConfirmOpenId(''); setReply(''); setNudge(''); setCallTime(''); }
+            }}>{busy ? 'Wait for the save to finish' : 'Close this client'}</button>
+          ) : (
+            <span>
+              Close {selected.displayName || selected.email}? Unsaved reply, nudge, call time, or check sheet changes will be thrown away.{' '}
+              <button type="button" className="primary" onClick={() => setConfirmClose(false)}>Keep working</button>{' '}
+              <button type="button" onClick={() => { setSelected(null); setReviewConfirm(null); setResetToken(''); setConfirmReset(false); setConfirmClose(false); setConfirmOpenId(''); setReply(''); setNudge(''); setCallTime(''); setCesNotes(selected.data.cesSheet?.notes || ''); }}>Yes, close and throw it away</button>
+            </span>
+          )}
           <p>Phase {phaseForDoc(selected.data)} · Findings: {selected.data.assessment?.findings.join(', ') || 'none'} · Workouts: {selected.data.workouts.length} · Check-ins: {selected.data.checkins.length} · Cardio: {cardioCreditedSum(selected.data.cardio)} min · Protein today: {proteinToday(selected.data).length} of 4 meals</p>
           {(() => {
             const parts = [(selected.data.reminderEmail || '').trim(), (selected.data.reminderPhone || '').trim()].filter(Boolean);
@@ -583,7 +672,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
               const age = selected.data.body?.age;
               const patchDoc = (patch: (doc: ProfileDoc) => ProfileDoc) => {
                 setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
-                setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
+                setSelected((prev) => (prev && prev.id === selected.id ? { ...prev, data: patch(prev.data) } : prev));
               };
               return (
                 <div>
@@ -619,7 +708,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                           if (api.getMode() === 'server') await coachPost('/api/coach/pain-clear', { userId: selected.id });
                           if (api.getMode() === 'local') update((doc) => { (doc as unknown as Record<string, unknown>).painClearedAt = now; });
                           patchDoc((doc) => ({ ...doc, painClearedAt: now } as ProfileDoc));
-                          setSafetyMsg('Pain flag cleared. The reports stay on file.');
+                          setSafetyMsg(`Pain flag cleared for ${selected.displayName || selected.email}. The reports stay on file.`);
                           toast('Pain flag cleared.');
                         } catch { setSafetyMsg('That could not be saved. Try again.'); }
                       })}
@@ -640,7 +729,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                           if (api.getMode() === 'server') await coachPost('/api/coach/hiit-clear', { userId: selected.id, cleared: true });
                           if (api.getMode() === 'local') update((doc) => { const dd = doc as unknown as Record<string, unknown>; dd.hiitClearedByCoach = true; dd.hiitClearedReviewedAt = now; });
                           patchDoc((doc) => ({ ...doc, hiitClearedByCoach: true, hiitClearedReviewedAt: now } as ProfileDoc));
-                          setSafetyMsg('HIIT cleared for this client.');
+                          setSafetyMsg(`HIIT cleared for ${selected.displayName || selected.email}.`);
                           toast('HIIT cleared.');
                         } catch { setSafetyMsg('That could not be saved. Try again.'); }
                       })}
@@ -655,7 +744,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                           if (api.getMode() === 'server') await coachPost('/api/coach/hiit-clear', { userId: selected.id, cleared: false });
                           if (api.getMode() === 'local') update((doc) => { const dd = doc as unknown as Record<string, unknown>; dd.hiitClearedByCoach = false; dd.hiitClearedReviewedAt = now; });
                           patchDoc((doc) => ({ ...doc, hiitClearedByCoach: false, hiitClearedReviewedAt: now } as ProfileDoc));
-                          setSafetyMsg('HIIT clearance removed. HIIT locks again unless the gate opens it another way.');
+                          setSafetyMsg(`HIIT clearance removed for ${selected.displayName || selected.email}. HIIT locks again unless the gate opens it another way.`);
                           toast('HIIT clearance removed.');
                         } catch { setSafetyMsg('That could not be saved. Try again.'); }
                       })}
@@ -663,7 +752,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                       {busy === 'hiit-clear' ? 'Saving…' : 'Remove HIIT clearance'}
                     </button>
                   </div>
-                  {safetyMsg && <p className="ok">{safetyMsg}</p>}
+                  {safetyMsg && <p className={safetyMsg.includes('could not') ? 'error' : 'ok'} role={safetyMsg.includes('could not') ? 'alert' : 'status'}>{safetyMsg}</p>}
                 </div>
               );
             })()}
@@ -687,7 +776,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                       if (api.getMode() === 'local') update((d) => { d.checkinMode = v; d.checkinFrequency = freq; });
                       const patch = (d: ProfileDoc) => ({ ...d, checkinMode: v, checkinFrequency: freq });
                       setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
-                      setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
+                      setSelected((prev) => (prev && prev.id === selected.id ? { ...prev, data: patch(prev.data) } : prev));
                       setPrefMsg('Check-in preference saved.');
                       toast('Check-in preference saved.');
                     } catch { setPrefMsg('That could not be saved. Try again.'); }
@@ -715,7 +804,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                           if (api.getMode() === 'local') update((d) => { d.checkinFrequency = v; });
                           const patch = (d: ProfileDoc) => ({ ...d, checkinFrequency: v });
                           setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
-                          setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
+                          setSelected((prev) => (prev && prev.id === selected.id ? { ...prev, data: patch(prev.data) } : prev));
                           setPrefMsg('Check-in preference saved.');
                           toast('Check-in preference saved.');
                         } catch { setPrefMsg('That could not be saved. Try again.'); }
@@ -731,7 +820,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
             {selected.data.checkinMode === 'text' && (
               <p className="small muted">Daily only. The daily check-in is in the app every day. There is no other text frequency to pick.</p>
             )}
-            {prefMsg && <p className="ok">{prefMsg}</p>}
+            {prefMsg && <p className={prefMsg.includes('could not') ? 'error' : 'ok'} role={prefMsg.includes('could not') ? 'alert' : 'status'}>{prefMsg}</p>}
           </div>
 
           <div className="card">
@@ -1142,8 +1231,8 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                           if (api.getMode() === 'local') update((d) => { const now = new Date().toISOString(); d.correctiveOverrideApproved = true; d.correctiveOverrideReviewedAt = now; (d as unknown as Record<string, unknown>).correctiveOverrideAt = now; });
                           const patch = (d: ProfileDoc) => { const now = new Date().toISOString(); return { ...d, correctiveOverrideApproved: true, correctiveOverrideReviewedAt: now, correctiveOverrideAt: now } as ProfileDoc; };
                           setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
-                          setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
-                          setCorrectiveMsg('Approved to move forward. Strength workouts open.');
+                          setSelected((prev) => (prev && prev.id === selected.id ? { ...prev, data: patch(prev.data) } : prev));
+                          setCorrectiveMsg(`Approved to move forward for ${selected.displayName || selected.email}. Strength workouts open.`);
                           toast('Corrective override approved.');
                         } catch { setCorrectiveMsg('That could not be saved. Try again.'); }
                       })}
@@ -1158,7 +1247,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                           if (api.getMode() === 'local') update((d) => { const now = new Date().toISOString(); d.correctiveOverrideApproved = false; d.correctiveOverrideReviewedAt = now; (d as unknown as Record<string, unknown>).correctiveOverrideAt = now; });
                           const patch = (d: ProfileDoc) => { const now = new Date().toISOString(); return { ...d, correctiveOverrideApproved: false, correctiveOverrideReviewedAt: now, correctiveOverrideAt: now } as ProfileDoc; };
                           setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
-                          setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
+                          setSelected((prev) => (prev && prev.id === selected.id ? { ...prev, data: patch(prev.data) } : prev));
                           setCorrectiveMsg('Override removed. The corrective-first block applies again if the threshold is still met.');
                           toast('Corrective override removed.');
                         } catch { setCorrectiveMsg('That could not be saved. Try again.'); }
@@ -1167,7 +1256,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                       {busy === 'corrective-override' ? 'Saving…' : 'Remove override'}
                     </button>
                   </div>
-                  {correctiveMsg && <p className="ok">{correctiveMsg}</p>}
+                  {correctiveMsg && <p className={correctiveMsg.includes('could not') ? 'error' : 'ok'} role={correctiveMsg.includes('could not') ? 'alert' : 'status'}>{correctiveMsg}</p>}
                 </div>
               );
             })()}
@@ -1187,8 +1276,8 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                     if (api.getMode() === 'local') update((d) => { d.phase5Approved = true; });
                     const patch = (d: ProfileDoc) => ({ ...d, phase5Approved: true });
                     setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
-                    setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
-                    setPhase5Msg('Phase 5 approved. The client also needs a clean retest to open it.');
+                    setSelected((prev) => (prev && prev.id === selected.id ? { ...prev, data: patch(prev.data) } : prev));
+                    setPhase5Msg(`Phase 5 approved for ${selected.displayName || selected.email}. The client also needs a clean retest to open it.`);
                     toast('Phase 5 approved.');
                   } catch { setPhase5Msg('That could not be saved. Try again.'); }
                 })}
@@ -1203,7 +1292,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                     if (api.getMode() === 'local') update((d) => { d.phase5Approved = false; });
                     const patch = (d: ProfileDoc) => ({ ...d, phase5Approved: false });
                     setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
-                    setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
+                    setSelected((prev) => (prev && prev.id === selected.id ? { ...prev, data: patch(prev.data) } : prev));
                     setPhase5Msg('Phase 5 approval removed.');
                     toast('Phase 5 approval removed.');
                   } catch { setPhase5Msg('That could not be saved. Try again.'); }
@@ -1212,7 +1301,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                 {busy === 'phase5' ? 'Saving…' : 'Remove approval'}
               </button>
             </div>
-            {phase5Msg && <p className="ok">{phase5Msg}</p>}
+            {phase5Msg && <p className={phase5Msg.includes('could not') ? 'error' : 'ok'} role={phase5Msg.includes('could not') ? 'alert' : 'status'}>{phase5Msg}</p>}
           </div>
 
           <div className="card">
@@ -1229,8 +1318,8 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                     if (api.getMode() === 'local') update((d) => { d.calorieCalcEnabled = true; });
                     const patch = (d: ProfileDoc) => ({ ...d, calorieCalcEnabled: true });
                     setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
-                    setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
-                    setCalorieMsg('Calorie calculator turned on for this client.');
+                    setSelected((prev) => (prev && prev.id === selected.id ? { ...prev, data: patch(prev.data) } : prev));
+                    setCalorieMsg(`Calorie calculator turned on for ${selected.displayName || selected.email}.`);
                     toast('Calorie calculator turned on.');
                   } catch { setCalorieMsg('That could not be saved. Try again.'); }
                 })}
@@ -1245,8 +1334,8 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                     if (api.getMode() === 'local') update((d) => { d.calorieCalcEnabled = false; });
                     const patch = (d: ProfileDoc) => ({ ...d, calorieCalcEnabled: false });
                     setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
-                    setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
-                    setCalorieMsg('Calorie calculator turned off for this client.');
+                    setSelected((prev) => (prev && prev.id === selected.id ? { ...prev, data: patch(prev.data) } : prev));
+                    setCalorieMsg(`Calorie calculator turned off for ${selected.displayName || selected.email}.`);
                     toast('Calorie calculator turned off.');
                   } catch { setCalorieMsg('That could not be saved. Try again.'); }
                 })}
@@ -1262,24 +1351,49 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
             <p className="small muted">No reset email is sent in beta. Make a one-time code here, send it to the client in a message, and they enter it on the sign-in screen under "I have a reset code". It works for 1 hour, once.</p>
             {api.getMode() === 'server' ? (
               <>
-                <button
-                  className="primary"
-                  disabled={busy === 'reset'}
-                  onClick={() => withBusy('reset', async () => {
-                    try {
-                      const r = await api.coachResetToken(selected.id);
-                      setResetToken(r.token);
-                      setResetMsg('Code made. Send it to the client. It works for 1 hour, once.');
-                      toast('Reset code made.');
-                    } catch {
-                      setResetMsg('That could not be made. Try again.');
-                    }
-                  })}
-                >
-                  {busy === 'reset' ? 'Making a code…' : 'Make a reset code'}
-                </button>
-                {resetToken && <p className="notice" style={{ wordBreak: 'break-all' }}>Reset code for {selected.displayName || selected.email}: <strong>{resetToken}</strong> Send it to that client only. It works for 1 hour, once. Making a new code replaces this one.</p>}
-                {resetMsg && <p className="ok">{resetMsg}</p>}
+                {!confirmReset ? (
+                  <button type="button" className="primary" disabled={busy === 'reset'} onClick={() => { setResetMsg(''); setConfirmReset(true); }}>
+                    Make a reset code
+                  </button>
+                ) : (
+                  <div className="notice" role="group" aria-label="Confirm reset code">
+                    <p style={{ margin: '0 0 8px' }}>
+                      <strong>Make a reset code for {selected.displayName || selected.email} ({selected.email})?</strong>{' '}
+                      It works for 1 hour, once, and replaces any code you made for them before. The old code stops working. Send the new code to that client only.
+                    </p>
+                    <div className="row">
+                      <button type="button" className="primary" disabled={busy === 'reset'} onClick={() => setConfirmReset(false)}>Not now</button>
+                      <button
+                        type="button"
+                        disabled={busy === 'reset'}
+                        onClick={() => withBusy('reset', async () => {
+                          const forId = selected.id;
+                          try {
+                            const r = await api.coachResetToken(forId);
+                            // Never show a code under another client's name.
+                            if (selectedIdRef.current !== forId) return;
+                            setResetToken(r.token);
+                            setConfirmReset(false);
+                            setResetMsg(`Code made for ${selected.displayName || selected.email}. Send it to that client only. It works for 1 hour, once.`);
+                            toast('Reset code made.');
+                          } catch {
+                            setResetMsg('That could not be made. No code was changed. Tap Yes to try again, or Not now.');
+                          }
+                        })}
+                      >
+                        {busy === 'reset' ? 'Making a code…' : `Yes, make a code for ${selected.displayName || selected.email}`}
+                      </button>
+                    </div>
+                  </div>
+                )}
+                {resetToken && (
+                  <div className="notice" style={{ wordBreak: 'break-all' }}>
+                    <p style={{ margin: '0 0 8px' }}>Reset code for {selected.displayName || selected.email}: <strong>{resetToken}</strong> Send it to that client only. It works for 1 hour, once. Making a new code replaces this one.</p>
+                    <button type="button" onClick={() => setResetToken('')}>Hide this code</button>
+                    <span className="small muted"> Hiding only takes it off this screen. The code still works for 1 hour.</span>
+                  </div>
+                )}
+                {resetMsg && <p className={resetMsg.includes('could not') ? 'error' : 'ok'} role={resetMsg.includes('could not') ? 'alert' : 'status'}>{resetMsg}</p>}
               </>
             ) : (
               <p className="small muted">Reset codes need the live app with the database connected.</p>
@@ -1303,15 +1417,15 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
               <div className="row" style={{ marginTop: 8 }}>
                 {deleteVideoKey === v.key ? (
                   <span>
-                    Delete this video for good? This cannot be undone.{' '}
+                    Delete {selected.displayName || selected.email}&apos;s {v.label} video (Week {v.week}, {new Date(v.date).toLocaleDateString()}) for good? This cannot be undone.{' '}
                     <button
-                      className="primary"
+                      type="button"
                       disabled={busy === 'delete'}
                       onClick={() => withBusy('delete', async () => {
                         try {
                           if (api.getMode() === 'server') await api.coachDeleteVideo(selected.id, v.key);
                           setClients((prev) => prev.map((c) => (c.id === selected.id ? { ...c, data: { ...c.data, assessmentVideos: (c.data.assessmentVideos || []).filter((x) => x.key !== v.key) } } : c)));
-                          setSelected((prev) => (prev ? { ...prev, data: { ...prev.data, assessmentVideos: (prev.data.assessmentVideos || []).filter((x) => x.key !== v.key) } } : prev));
+                          setSelected((prev) => (prev && prev.id === selected.id ? { ...prev, data: { ...prev.data, assessmentVideos: (prev.data.assessmentVideos || []).filter((x) => x.key !== v.key) } } : prev));
                           setVideoMsg('Video deleted.');
                         } catch (e) {
                           setVideoMsg(e instanceof Error ? e.message : 'That video could not be deleted. It has not been deleted.');
@@ -1321,7 +1435,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                     >
                       {busy === 'delete' ? 'Deleting...' : 'Yes, delete'}
                     </button>{' '}
-                    <button disabled={busy === 'delete'} onClick={() => setDeleteVideoKey('')}>Cancel, keep it</button>
+                    <button type="button" className="primary" disabled={busy === 'delete'} onClick={() => setDeleteVideoKey('')}>Cancel, keep it</button>
                   </span>
                 ) : (
                   <button disabled={mediaBlocked} onClick={() => setDeleteVideoKey(v.key)}>Delete video</button>
@@ -1329,7 +1443,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
               </div>
             </div>
           ))}
-          {videoMsg && <p className="ok">{videoMsg}</p>}
+          {videoMsg && <p className={videoMsg.includes('deleted.') && !videoMsg.includes('could not') && !videoMsg.includes('has not been deleted') ? 'ok' : 'error'} role={videoMsg.includes('deleted.') && !videoMsg.includes('could not') && !videoMsg.includes('has not been deleted') ? 'status' : 'alert'}>{videoMsg}</p>}
 
           <h3>Check-in videos</h3>
           {selected.data.checkins.filter((c) => (c as { video?: { key: string } }).video).length === 0 && (
@@ -1340,7 +1454,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
             return (
               <div key={c.id} style={{ borderTop: '1px solid #d7e3ee', padding: '8px 0' }}>
                 <p><strong>{v.label}</strong> · {new Date(c.date).toLocaleDateString()} · {(v.sizeBytes / 1024 / 1024).toFixed(1)} MB</p>
-                {api.getMode() === 'server' ? (
+                {api.getMode() === 'server' && !mediaBlocked ? (
                   <video src={api.coachCheckinVideoUrl(selected.id, v.key)} controls style={{ width: '100%', maxHeight: 280 }} />
                 ) : (
                   <p className="small muted">{mediaBlocked ? 'Video storage is not turned on, so this video cannot be played or deleted here yet. It has not been deleted.' : 'Video playback needs the live app with video storage set up.'}</p>
@@ -1348,18 +1462,18 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                 <div className="row" style={{ marginTop: 8 }}>
                   {deleteVideoKey === v.key ? (
                     <span>
-                      Delete this video for good? This cannot be undone.{' '}
-                      <button className="primary" disabled={busy === 'delete'} onClick={() => withBusy('delete', async () => {
+                      Delete {selected.displayName || selected.email}&apos;s {v.label} check-in video ({new Date(c.date).toLocaleDateString()}) for good? This cannot be undone.{' '}
+                      <button type="button" disabled={busy === 'delete'} onClick={() => withBusy('delete', async () => {
                         try {
                           if (api.getMode() === 'server') await api.coachDeleteCheckinVideo(selected.id, v.key);
                           const strip = (arr: unknown[]) => (arr as { video?: { key: string } }[]).map((x) => (x.video && x.video.key === v.key ? { ...x, video: undefined } : x)) as never;
                           setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: { ...cl.data, checkins: strip(cl.data.checkins as never), messages: strip(cl.data.messages as never) } } : cl)));
-                          setSelected((prev) => (prev ? { ...prev, data: { ...prev.data, checkins: strip(prev.data.checkins as never), messages: strip(prev.data.messages as never) } } : prev));
+                          setSelected((prev) => (prev && prev.id === selected.id ? { ...prev, data: { ...prev.data, checkins: strip(prev.data.checkins as never), messages: strip(prev.data.messages as never) } } : prev));
                           setVideoMsg('Video deleted.');
                         } catch (e) { setVideoMsg(e instanceof Error ? e.message : 'That video could not be deleted. It has not been deleted.'); }
                         setDeleteVideoKey('');
                       })}>{busy === 'delete' ? 'Deleting...' : 'Yes, delete'}</button>{' '}
-                      <button disabled={busy === 'delete'} onClick={() => setDeleteVideoKey('')}>Cancel, keep it</button>
+                      <button type="button" className="primary" disabled={busy === 'delete'} onClick={() => setDeleteVideoKey('')}>Cancel, keep it</button>
                     </span>
                   ) : (
                     <button disabled={mediaBlocked} onClick={() => setDeleteVideoKey(v.key)}>Delete video</button>
@@ -1384,17 +1498,17 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
               <div className="row" style={{ marginTop: 8 }}>
                 {deleteVideoKey === ph.key ? (
                   <span>
-                    Delete this photo for good? This cannot be undone.{' '}
-                    <button className="primary" disabled={busy === 'delete'} onClick={() => withBusy('delete', async () => {
+                    Delete {selected.displayName || selected.email}&apos;s progress photo ({new Date(ph.date).toLocaleDateString()}) for good? This cannot be undone.{' '}
+                    <button type="button" disabled={busy === 'delete'} onClick={() => withBusy('delete', async () => {
                       try {
                         if (api.getMode() === 'server') await api.coachDeletePhoto(selected.id, ph.key);
                         setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: { ...cl.data, progressPhotos: (cl.data.progressPhotos || []).filter((x) => x.key !== ph.key) } } : cl)));
-                        setSelected((prev) => (prev ? { ...prev, data: { ...prev.data, progressPhotos: (prev.data.progressPhotos || []).filter((x) => x.key !== ph.key) } } : prev));
+                        setSelected((prev) => (prev && prev.id === selected.id ? { ...prev, data: { ...prev.data, progressPhotos: (prev.data.progressPhotos || []).filter((x) => x.key !== ph.key) } } : prev));
                         setVideoMsg('Photo deleted.');
                       } catch (e) { setVideoMsg(e instanceof Error ? e.message : 'That photo could not be deleted. It has not been deleted.'); }
                       setDeleteVideoKey('');
                     })}>{busy === 'delete' ? 'Deleting...' : 'Yes, delete'}</button>{' '}
-                    <button disabled={busy === 'delete'} onClick={() => setDeleteVideoKey('')}>Cancel, keep it</button>
+                    <button type="button" className="primary" disabled={busy === 'delete'} onClick={() => setDeleteVideoKey('')}>Cancel, keep it</button>
                   </span>
                 ) : (
                   <button disabled={mediaBlocked} onClick={() => setDeleteVideoKey(ph.key)}>Delete photo</button>
@@ -1422,15 +1536,15 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                 <div className="row" style={{ marginTop: 4 }}>
                   {deleteVideoKey === `msg-${m.id}` ? (
                     <span>
-                      Delete this video for good? This cannot be undone.{' '}
+                      Delete the video on {selected.displayName || selected.email}&apos;s message for good? This cannot be undone.{' '}
                       <button
-                        className="primary"
+                        type="button"
                         disabled={busy === 'delete'}
                         onClick={() => withBusy('delete', async () => {
                           try {
                             if (api.getMode() === 'server') await api.coachDeleteCheckinVideo(selected.id, m.video!.key);
                             setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: { ...cl.data, messages: cl.data.messages.map((x) => (x.id === m.id ? { ...x, video: undefined } : x)) } } : cl)));
-                            setSelected((prev) => (prev ? { ...prev, data: { ...prev.data, messages: prev.data.messages.map((x) => (x.id === m.id ? { ...x, video: undefined } : x)) } } : prev));
+                            setSelected((prev) => (prev && prev.id === selected.id ? { ...prev, data: { ...prev.data, messages: prev.data.messages.map((x) => (x.id === m.id ? { ...x, video: undefined } : x)) } } : prev));
                             setVideoMsg('Video deleted.');
                           } catch (e) { setVideoMsg(e instanceof Error ? e.message : 'That video could not be deleted. It has not been deleted.'); }
                           setDeleteVideoKey('');
@@ -1438,7 +1552,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                       >
                         {busy === 'delete' ? 'Deleting...' : 'Yes, delete'}
                       </button>{' '}
-                      <button disabled={busy === 'delete'} onClick={() => setDeleteVideoKey('')}>Cancel, keep it</button>
+                      <button type="button" className="primary" disabled={busy === 'delete'} onClick={() => setDeleteVideoKey('')}>Cancel, keep it</button>
                     </span>
                   ) : (
                     <button disabled={mediaBlocked} onClick={() => setDeleteVideoKey(`msg-${m.id}`)}>Delete this video</button>
@@ -1463,7 +1577,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                       }
                       const patch = (arr: typeof selected.data.messages) => arr.map((x) => (x.id === m.id ? { ...x, callStatus: 'confirmed' as const, callTime: callTime.trim(), coachReply: `Video call confirmed for ${callTime.trim()}. I will send the call link before then.` } : x));
                       setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: { ...cl.data, messages: patch(cl.data.messages) } } : cl)));
-                      setSelected((prev) => (prev ? { ...prev, data: { ...prev.data, messages: patch(prev.data.messages) } } : prev));
+                      setSelected((prev) => (prev && prev.id === selected.id ? { ...prev, data: { ...prev.data, messages: patch(prev.data.messages) } } : prev));
                       setCallTime('');
                       setCallFor('');
                       setActionMsg('');
@@ -1492,6 +1606,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                         });
                       }
                       setClients((prev) => prev.map((c) => (c.id === selected.id ? { ...c, data: { ...c.data, messages: c.data.messages.map((x) => (x.id === m.id ? { ...x, coachReply: reply.trim(), repliedAt: new Date().toISOString() } : x)) } } : c)));
+                      setSelected((prev) => (prev && prev.id === selected.id ? { ...prev, data: { ...prev.data, messages: prev.data.messages.map((x) => (x.id === m.id ? { ...x, coachReply: reply.trim(), repliedAt: new Date().toISOString() } : x)) } } : prev));
                       setReply('');
                       setReplyFor('');
                       setActionMsg('');
@@ -1506,7 +1621,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
             </div>
           ))}
 
-          {actionMsg && <p className="error">{actionMsg}</p>}
+          {actionMsg && <p className="error" role="alert">{actionMsg}</p>}
           <h3 style={{ marginTop: 16 }}>Send a nudge</h3>
           <p className="small muted">A nudge is a short note that shows on this client's Today screen. Type it, then tap Send nudge.</p>
           <div className="row">
@@ -1531,7 +1646,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
               {busy === 'nudge' ? 'Sending…' : 'Send nudge'}
             </button>
           </div>
-          {nudgeMsg && <p className={nudgeMsg.includes('sent. It shows') ? 'ok' : 'error'}>{nudgeMsg}</p>}
+          {nudgeMsg && <p className={nudgeMsg.includes('sent. It shows') ? 'ok' : 'error'} role={nudgeMsg.includes('sent. It shows') ? 'status' : 'alert'}>{nudgeMsg}</p>}
 
           {(selected.data.exerciseFeedback || []).length > 0 && (
             <div className="card">
@@ -1544,8 +1659,8 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                   </p>
                   {confirmUnflagId === fb.exerciseId ? (
                     <span>
-                      Put {fb.exerciseName} back in this client's workouts? {fb.kind === 'hurts' ? 'The client said it hurts. ' : ''}You can flag it again later.{' '}
-                      <button className="primary" disabled={busy === `unflag-${fb.exerciseId}`} onClick={() => withBusy(`unflag-${fb.exerciseId}`, async () => {
+                      Put {fb.exerciseName} back in {selected.displayName || selected.email}&apos;s workouts? {fb.kind === 'hurts' ? 'The client said it hurts. ' : ''}You can flag it again later.{' '}
+                      <button type="button" disabled={busy === `unflag-${fb.exerciseId}`} onClick={() => withBusy(`unflag-${fb.exerciseId}`, async () => {
                       try {
                         if (api.getMode() === 'server') await api.coachUnflagExercise(selected.id, fb.exerciseId);
                         if (api.getMode() === 'local') {
@@ -1563,7 +1678,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                           return next;
                         };
                         setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: patch(cl.data) } : cl)));
-                        setSelected((prev) => (prev ? { ...prev, data: patch(prev.data) } : prev));
+                        setSelected((prev) => (prev && prev.id === selected.id ? { ...prev, data: patch(prev.data) } : prev));
                         setConfirmUnflagId('');
                       setUnflagMsg(`${fb.exerciseName} unflagged. It is back in the client's workouts.`);
                         toast(`${fb.exerciseName} unflagged.`);
@@ -1572,14 +1687,14 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                   >
                         {busy === `unflag-${fb.exerciseId}` ? 'Saving…' : 'Yes, put it back'}
                       </button>{' '}
-                      <button onClick={() => setConfirmUnflagId('')}>Keep it flagged</button>
+                      <button type="button" className="primary" onClick={() => setConfirmUnflagId('')}>Keep it flagged</button>
                     </span>
                   ) : (
                     <button onClick={() => setConfirmUnflagId(fb.exerciseId)}>Unflag {fb.exerciseName}</button>
                   )}
                 </div>
               ))}
-              {unflagMsg && <p className="ok">{unflagMsg}</p>}
+              {unflagMsg && <p className={unflagMsg.includes('could not') ? 'error' : 'ok'} role={unflagMsg.includes('could not') ? 'alert' : 'status'}>{unflagMsg}</p>}
             </div>
           )}
 
@@ -1592,7 +1707,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                 <button
                   type="button"
                   aria-pressed={cesMarks.includes(t.id)}
-                  onClick={() => { const marked = cesMarks.includes(t.id); setCesMarks((prev) => (marked ? prev.filter((x) => x !== t.id) : [...prev, t.id])); if (marked) setCesSides((prev) => { const next = { ...prev }; delete next[t.id]; return next; }); }}
+                  onClick={() => { const marked = cesMarks.includes(t.id); setConfirmCesClear(false); setCesMarks((prev) => (marked ? prev.filter((x) => x !== t.id) : [...prev, t.id])); if (marked) setCesSides((prev) => { const next = { ...prev }; delete next[t.id]; return next; }); }}
                   style={cesMarks.includes(t.id) ? { background: '#124571', color: '#fff' } : {}}
                 >
                   {cesMarks.includes(t.id) ? 'Marked' : 'Mark it'}
@@ -1642,13 +1757,25 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                 setCesSaved('Mark at least one finding, or write a note, first. Nothing was saved.');
                 return;
               }
+              const noSide = cesMarks.filter((id) => !cesSides[id]);
+              if (noSide.length > 0) {
+                const names = noSide.map((id) => CES_TEMPLATES.find((t) => t.id === id)?.plainName || id).join(', ');
+                setCesSaved(`Pick Right, Left, or Both for: ${names}. Nothing was saved yet.`);
+                return;
+              }
+              if (cesMarks.length === 0 && selected.data.cesSheet && selected.data.cesSheet.marks.length > 0 && !confirmCesClear) {
+                setConfirmCesClear(true);
+                setCesSaved(`No findings are marked. Saving now clears the ${selected.data.cesSheet.marks.length} findings on ${selected.displayName || selected.email}'s saved check sheet. Tap Save check sheet again only if that is what you mean. Nothing was saved yet.`);
+                return;
+              }
               try {
                 const davies = { right: daviesR ? Number(daviesR) : null, left: daviesL ? Number(daviesL) : null };
                 if (api.getMode() === 'server') await api.coachSaveCesSheet(selected.id, cesMarks, cesNotes, cesSides, davies);
                 if (api.getMode() === 'local') update((d) => { d.cesSheet = { marks: cesMarks, sides: cesSides, davies, notes: cesNotes, date: new Date().toISOString() }; });
                 const sheet = { marks: cesMarks, sides: cesSides, davies, notes: cesNotes, date: new Date().toISOString() };
                 setClients((prev) => prev.map((cl) => (cl.id === selected.id ? { ...cl, data: { ...cl.data, cesSheet: sheet } } : cl)));
-                setSelected((prev) => (prev ? { ...prev, data: { ...prev.data, cesSheet: sheet } } : prev));
+                setSelected((prev) => (prev && prev.id === selected.id ? { ...prev, data: { ...prev.data, cesSheet: sheet } } : prev));
+                setConfirmCesClear(false);
                 setCesSaved(cesMarks.length === 0 ? `Check sheet cleared for ${selected.displayName || selected.email}. No findings are marked now.` : `Saved ${cesMarks.length} ${cesMarks.length === 1 ? 'finding' : 'findings'} to ${selected.displayName || selected.email}'s file.`);
                 toast('Check sheet saved.');
               } catch {
@@ -1658,7 +1785,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
           >
             {busy === 'ces' ? 'Saving…' : 'Save check sheet'}
           </button>
-          {cesSaved && <p className={cesSaved.includes('Nothing was saved') || cesSaved.includes('could not') ? 'error' : 'ok'}>{cesSaved}</p>}
+          {cesSaved && <p className={cesSaved.includes('Nothing was saved') || cesSaved.includes('could not') || cesSaved.includes('Pick Right') || cesSaved.includes('Nothing was saved yet') ? 'error' : 'ok'} role={cesSaved.includes('Nothing was saved') || cesSaved.includes('could not') || cesSaved.includes('Pick Right') || cesSaved.includes('Nothing was saved yet') ? 'alert' : 'status'}>{cesSaved}</p>}
           {selected.data.cesSheet && (
             <p className="small muted">
               Last saved check sheet: {new Date(selected.data.cesSheet.date).toLocaleDateString()} · {selected.data.cesSheet.marks.length} findings

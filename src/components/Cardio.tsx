@@ -37,6 +37,9 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
   const [cardioMsg, setCardioMsg] = useState('');
   const [cardioBusy, setCardioBusy] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  // Over 3 hours in one log takes a second tap: 300 typed for 30
+  // would otherwise fill the weekly target and earn badges.
+  const [longArm, setLongArm] = useState(false);
   useEffect(() => {
     try { window.sessionStorage.setItem('al-quest-cardio-draft', JSON.stringify({ min: cardioMin, interval: intervalMin, zone: cardioZone, date: cardioDate })); } catch { /* draft only */ }
   }, [cardioMin, intervalMin, cardioZone, cardioDate]);
@@ -83,6 +86,12 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
         return;
       }
     }
+    if (mins > 180 && !longArm) {
+      setLongArm(true);
+      setCardioMsg(`That is ${mins} minutes, over 3 hours in one log. Check the number. If it is right, tap Log cardio again.`);
+      return;
+    }
+    setLongArm(false);
     setCardioBusy(true);
     window.setTimeout(() => setCardioBusy(false), 700);
     // Minutes always count toward that week's total. XP and mana are
@@ -225,14 +234,14 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
           is set. */}
       <details className="card" id="log-cardio">
         <summary>Log cardio {cardioIsCoreForGoal(doc) && !loggedToday(doc.cardio) && <AttentionBadge />}</summary>
-        <p><strong>{weekTotal} of {zone2Target.minutes} minutes this week.</strong> {weekTotal >= zone2Target.minutes ? 'Current target done. Keep it steady, the target steps up a little at a time toward 150 to 300.' : zone2Target.line}</p>
-        <div className="progress-bar" role="progressbar" aria-label="Cardio minutes this week" aria-valuemin={0} aria-valuemax={zone2Target.minutes} aria-valuenow={Math.min(weekTotal, zone2Target.minutes)} aria-valuetext={`${weekTotal} of ${zone2Target.minutes} minutes`}><div style={{ width: `${Math.min(100, (weekTotal / Math.max(1, zone2Target.minutes)) * 100)}%` }} /></div>
+        <p><strong>{weekTotal} of {zone2Target.minutes} minutes in the last 7 days.</strong> {weekTotal >= zone2Target.minutes ? 'Current target done. Keep it steady, the target steps up a little at a time toward 150 to 300.' : zone2Target.line}</p>
+        <div className="progress-bar" role="progressbar" aria-label="Cardio minutes in the last 7 days" aria-valuemin={0} aria-valuemax={zone2Target.minutes} aria-valuenow={Math.min(weekTotal, zone2Target.minutes)} aria-valuetext={`${weekTotal} of ${zone2Target.minutes} minutes in the last 7 days`}><div style={{ width: `${Math.min(100, (weekTotal / Math.max(1, zone2Target.minutes)) * 100)}%` }} /></div>
         <p className="small muted">Long-term milestones at 150, then 200, then 300 minutes. {cardioMilestone}. Your current target is {zone2Target.minutes} minutes. Zone 2 means easy enough to talk in full sentences.</p>
         <p className="small muted">{hiitGate.line}</p>
         {lastLogged && <p className="small muted">{lastLogged}.</p>}
         <label htmlFor="cardio-minutes">Total minutes you did</label>
         <div className="row">
-          <input id="cardio-minutes" inputMode="numeric" min={1} max={600} maxLength={3} value={cardioMin} onChange={(e) => { setCardioMin(e.target.value); setCardioMsg(''); }} placeholder="e.g. 20" style={{ maxWidth: 140 }} aria-label="Cardio minutes" />
+          <input id="cardio-minutes" inputMode="numeric" min={1} max={600} maxLength={3} value={cardioMin} onChange={(e) => { setCardioMin(e.target.value); setCardioMsg(''); setLongArm(false); }} placeholder="e.g. 20" style={{ maxWidth: 140 }} aria-label="Cardio minutes" />
           <div className="row" role="group" aria-label="Cardio intensity">
             {(['Zone 2', 'HIIT'] as const).map((z) => {
               const locked = z === 'HIIT' && !hiitGate.unlocked;
@@ -274,12 +283,12 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
         <p className="small muted" style={{ margin: 0 }}>Pick today, or up to 7 days ago if you forgot to log it. Minutes from a past day count toward that week, but XP and mana are for today only. XP means experience points, earned for showing up. Mana is the fuel for your spells in a boss round, and HP is the boss health bar those spells bring down.</p>
         <p className="small muted" style={{ margin: 0 }}>{hiitGate.unlocked ? 'HIIT is unlocked for you. Keep it to 1 to 2 times a week at most, 4 to 6 repeats, and log the hard minutes honestly.' : 'New to training? Log Zone 2. HIIT unlocks later, once your easy base is built and Derek clears it.'}</p>
         <button className="primary" disabled={cardioBusy} onClick={logCardio}>
-          {cardioBusy ? 'Saving…' : isPastDay ? 'Log cardio (no XP, past day)' : `Log cardio (+10 XP${metCompanionIds(doc).has('sylva') ? ', +5 from Sylva' : ''})`}
+          {cardioBusy ? 'Saving…' : longArm ? 'Tap again to log this long cardio' : isPastDay ? 'Log cardio (no XP, past day)' : `Log cardio (+10 XP${metCompanionIds(doc).has('sylva') ? ', +5 from Sylva' : ''})`}
         </button>
         {cardioMsg && <p className={cardioMsg.startsWith('Cardio logged') ? 'ok' : 'error'} role={cardioMsg.startsWith('Cardio logged') ? 'status' : 'alert'}>{cardioMsg}</p>}
         {recent.length > 0 && (
           <div style={{ marginTop: 10 }}>
-            <p className="small muted">Wrong entry? Delete it here, then log it again with the right minutes.</p>
+            <p className="small muted">Wrong entry? Delete it here, then log it again with the right minutes. Only your 5 most recent entries show here. For an older wrong entry, tell Derek in a check-in.</p>
             {recent.map((c) => {
               const interval = Number((c as { intervalMinutes?: unknown }).intervalMinutes || 0);
               const credited = (c as { zone?: string }).zone === 'HIIT' && interval > 0
@@ -289,7 +298,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
               return (
                 <div key={c.id} className="row" style={{ margin: '4px 0' }}>
                   <span className="small" style={{ flex: '1 1 12rem' }}>
-                    {new Date(String(c.date)).toLocaleDateString()}: {Number(c.minutes || 0)} min{(c as { zone?: string }).zone === 'HIIT' ? ` HIIT${interval > 0 ? ` (${interval} hard)` : ''} = ${credited} credited` : ''}
+                    {new Date(String(c.date)).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}: {Number(c.minutes || 0)} min{(c as { zone?: string }).zone === 'HIIT' ? ` HIIT${interval > 0 ? ` (${interval} hard)` : ''} = ${credited} credited` : ''}
                   </span>
                   <button
                     type="button"
@@ -335,7 +344,7 @@ export default function Cardio({ ctx }: { ctx: Ctx }) {
           )}
           <p className="small muted">The full trend, with every metric, is in Progress, under Metrics.</p>
         </details>
-        <button onClick={() => go('progress')}>See Metrics in Progress</button>
+        <button onClick={() => go('progress', undefined, 'progress-metrics')}>See Metrics in Progress</button>
       </div>
 
     </div>

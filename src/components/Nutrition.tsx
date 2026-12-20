@@ -137,7 +137,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
       {/* Goal-aware (Derek, Nov 28, 2026): the protein badge only
           fires for Eat better, or when no goal is set. The card itself
           stays as-is for everyone. */}
-      <details className="card">
+      <details className="card" id="protein-water">
         <summary>Protein and water today {proteinIsCoreForGoal(doc) && todayProtein.length === 0 && <AttentionBadge />}</summary>
         <p className="small muted">Protein is optional. You do not need Nutrition on to log it. Tick each meal where you had protein.</p>
         <p className="small muted">Each meal gives +1 mana, the fuel for your spells in a boss round. HP is the boss health bar those spells bring down. {proteinOpen ? '' : `Protein unlocks at Level ${DAILY_UNLOCK_LEVELS.protein}. `}{waterOpen ? '' : `Water unlocks at Level ${DAILY_UNLOCK_LEVELS.water}.`}</p>
@@ -221,7 +221,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
               )}
               </div>
               <details>
-                <summary className="small muted">Add grams (optional)</summary>
+                <summary className="small muted">{entry && typeof entry.grams === 'number' ? `Protein grams: ${entry.grams}g (tap to change)` : 'Add grams (optional)'}</summary>
                 <div className="row" style={{ alignItems: 'center', marginTop: 4 }}>
                   <label className="small muted" htmlFor={`protein-grams-${m.id}`}>Grams (optional)</label>
                   <input
@@ -317,7 +317,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
         </div>
         <details>
           <summary className="small muted">How much water?</summary>
-          <p>Aim for water with every meal, and a glass when you wake up. Most people do well with about 6 to 8 glasses a day.</p>
+          <p>Tick water once a day, when you have had water. The tick is a daily habit check, not a glass count. Aim for water with every meal, and a glass when you wake up. Most people do well with about 6 to 8 glasses a day.</p>
           <p>Drink more when it is hot or you sweat a lot. Water with fiber helps digestion, so drink water with high fiber meals. If a doctor has told you to limit fluids, follow that instead and tell Derek.</p>
         </details>
       </details>
@@ -403,7 +403,7 @@ export default function Nutrition({ ctx }: { ctx: Ctx }) {
                 <dt>Fiber</dt>
                 <dd>
                   <strong>{fiberTarget(doc.body.sex)}</strong>
-                  <span className="nut-stat-note">Portions scale with your size and height.</span>
+                  <span className="nut-stat-note">A general daily target from fruit, veg, beans, and whole grains.</span>
                 </dd>
               </div>
             </dl>

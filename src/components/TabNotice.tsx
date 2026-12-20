@@ -19,7 +19,7 @@ export default function TabNoticeCard({
       <strong>To do:</strong> {notice.text}
       <div className="row" style={{ marginTop: 8 }}>
         {notice.actions.map((a) => (
-          <button key={a.label} className="primary" onClick={() => onAction(a)}>
+          <button key={a.label} type="button" className="primary" onClick={() => onAction(a)}>
             {a.label}
           </button>
         ))}

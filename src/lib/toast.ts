@@ -19,12 +19,14 @@ const listeners = new Set<Listener>();
 let nextId = 1;
 
 export function showToast(text: string): void {
+  if (!text.trim()) return;
   const item: ToastItem = { id: nextId, text };
   nextId += 1;
   listeners.forEach((l) => l(item));
 }
 
 export function showReward(rewards: RewardLine[]): void {
+  rewards = rewards.filter((r) => r.text.trim());
   if (!rewards.length) return;
   const item: ToastItem = {
     id: nextId,

@@ -544,6 +544,8 @@ export default function JourneyMap({
               </div>
               {/* Step scene card. */}
               <div
+                role="group"
+                aria-label={`Step ${s.n}: ${s.title}. ${statusText[status]}.`}
                 style={{
                   position: 'relative',
                   flex: 1,
@@ -628,8 +630,8 @@ export default function JourneyMap({
                       <p className="small" style={{ margin: '0 0 4px' }}>
                         ★ Boss, Week {boss.week}: {bossBeaten ? 'Beaten.' : `${bossHpLeft} of ${boss.maxHp} HP`}
                       </p>
-                      <div className="progress-bar boss-bar" style={{ width: '100%' }} role="img" aria-label={`${bossHpLeft} of ${boss.maxHp} HP`}>
-                        <div style={{ width: `${(bossHpLeft / boss.maxHp) * 100}%` }} />
+                      <div className="progress-bar boss-bar" style={{ width: '100%' }} role="img" aria-label={bossBeaten ? `Boss beaten, 0 of ${boss.maxHp} HP left` : `Boss health, ${Math.max(0, bossHpLeft)} of ${boss.maxHp} HP left`}>
+                        <div style={{ width: `${Math.max(0, Math.min(100, (bossHpLeft / boss.maxHp) * 100))}%` }} />
                       </div>
                       {isBossStep && (
                         <p className="small muted" style={{ margin: '4px 0 0' }}>{CASTLE_NAME[LAND_FOR_STEP[s.n]]} is at the end of this land. Beat the boss to open the next land.</p>

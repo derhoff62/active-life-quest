@@ -5,7 +5,7 @@ import Metrics, { metricSeries, TrendChart } from './Metrics';
 import Community from './Community';
 import { GOAL_TYPES, BADGES } from '../lib/data';
 import { stretchForWeek, nextRetestWeek, nextBossWeek, nextRetestLabel, nextBossLabel } from '../lib/yearPlan';
-import { levelForXp, titleForLevel, daysInMonthSet, streakDaysForDoc, currentWeekForDoc, cardioCreditedSum, latestWorkout, assessmentPending, lastSleepLabel, weekLabelForDoc, truePrs } from '../lib/store';
+import { levelForXp, titleForLevel, daysInMonthSet, streakDaysForDoc, currentWeekForDoc, cardioCreditedSum, latestWorkout, assessmentPending, lastSleepLabel, weekLabelForDoc, truePrs, zone2TargetForDoc } from '../lib/store';
 import { retestDue, weighInDue, mainGoalType } from '../lib/badges';
 import { autoMood } from '../lib/mood';
 import AttentionBadge from './AttentionBadge';
@@ -85,8 +85,8 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
   const prevWaist = waistVals.length >= 2 ? waistVals[waistVals.length - 2] : null;
   const fmtDelta = (d: number, unit: string) => `${d > 0 ? '+' : ''}${d} ${unit}`;
   const changedParts: string[] = [
-    `Workouts: ${workoutsThisWk} this week, ${workoutsLastWk} last week`,
-    `Cardio: ${cardioThisWk} min this week, ${cardioLastWk} last week`,
+    `Workouts: ${workoutsThisWk} in the last 7 days, ${workoutsLastWk} in the 7 days before`,
+    `Cardio: ${cardioThisWk} min in the last 7 days, ${cardioLastWk} in the 7 days before`,
   ];
   if (lastWeigh !== null && prevWeigh !== null && lastWeigh > 0 && prevWeigh > 0) changedParts.push(`Weight: ${fmtDelta(Math.round((lastWeigh - prevWeigh) * 10) / 10, 'lb')} since your last weigh-in`);
   if (lastWaist !== null && prevWaist !== null) changedParts.push(`Waist: ${fmtDelta(Math.round((lastWaist - prevWaist) * 10) / 10, 'inches')} since your last measurement`);
@@ -152,10 +152,11 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
       <details className="card">
         <summary>Your progress so far {(assessmentPending(doc) || retestDue(doc)) && <AttentionBadge />}</summary>
         <p>Streak {streak} {streak === 1 ? 'day' : 'days'}</p>
+        <p className="small muted">A streak day is a day with a workout or a check-in. On a planned rest day, check in to keep the streak. Rest still counts as training.</p>
         <p>{weekLabelForDoc(doc)} · {yearStretch.stretchLabel}: {yearStretch.name} · {yearStretch.goal}</p>
         <p className="small">{nextRetestLabel(yearNextRetest)} {nextBossLabel(yearNextBoss)}</p>
-        <p>Workouts this week: {workoutsThisWeek} · Cardio logged: {cardioTotal} min · Check-ins: {checkins.length}</p>
-        <p className="small"><strong>What changed since last week:</strong> {changedParts.join(' · ')}.</p>
+        <p>Workouts in the last 7 days: {workoutsThisWeek} · Cardio logged in total: {cardioTotal} min · Check-ins: {checkins.length}</p>
+        <p className="small"><strong>What changed:</strong> {changedParts.join(' · ')}.</p>
         <p className="small muted">Results so far: {prs.length} personal record{prs.length === 1 ? '' : 's'} · {cardioTotal.toLocaleString()} cardio minutes total{yearWaistChange !== null ? ` · Waist ${yearWaistChange > 0 ? '+' : ''}${yearWaistChange} inches since your first measurement` : ''} · {badges.length} {badges.length === 1 ? 'badge' : 'badges'} · {workouts.length} {workouts.length === 1 ? 'workout' : 'workouts'} total</p>
         {last && <p className="muted small">Last workout: {last.title} on {new Date(String(last.date)).toLocaleDateString()}.</p>}
       </details>
@@ -183,7 +184,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
               style={{
                 width: 28, height: 28, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
                 borderRadius: 8,
-                background: trained.has(day) ? '#124571' : restDays.has(day) ? '#1e7a46' : '#eef5fb',
+                background: trained.has(day) && restDays.has(day) ? 'linear-gradient(135deg, #124571 50%, #1e7a46 50%)' : trained.has(day) ? '#124571' : restDays.has(day) ? '#1e7a46' : '#eef5fb',
                 color: trained.has(day) || restDays.has(day) ? '#fff' : '#124571',
                 fontSize: '0.75rem',
                 outline: day === now.getDate() ? '2px solid #c9a227' : undefined,
@@ -195,7 +196,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
             );
           })}
         </div>
-        <p className="small muted">Navy days are days you trained, green days are active rest days. {activeDays.size} active {activeDays.size === 1 ? 'day' : 'days'} in total logged.</p>
+        <p className="small muted">Navy days are days you trained, green days are active rest days, and a half navy, half green day is both. The gold ring is today. {activeDays.size} active {activeDays.size === 1 ? 'day' : 'days'} logged all time, workouts and check-ins together.</p>
       </details>
 
       {/* Community board: opt-in only, anonymous, ranked on showing up.
@@ -233,10 +234,10 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
                 <p>Your numbers: balance baseline {doc.balanceBaseline ? `${doc.balanceBaseline.left}s left, ${doc.balanceBaseline.right}s right.` : 'not set yet. Do the assessment to set it.'} Next milestone: hold 30 seconds on each leg.</p>
               )}
               {g.type === 'cardio' && (
-                <p>Your numbers: {cardioTotal} minutes of cardio logged in total. Target 150 to 300 minutes a week at an easy pace where you can still talk (Zone 2).</p>
+                <p>Your numbers: {cardioTotal} minutes of cardio logged in total. Your current target is {zone2TargetForDoc(doc).minutes} minutes in 7 days, building toward 150 to 300, at an easy pace where you can still talk (Zone 2).</p>
               )}
               {g.type === 'consistency' && (
-                <p>Your numbers: {workoutsThisWeek} {workoutsThisWeek === 1 ? 'workout' : 'workouts'} this week, {checkins.length} {checkins.length === 1 ? 'check-in' : 'check-ins'}, streak {streak} {streak === 1 ? 'day' : 'days'}.</p>
+                <p>Your numbers: {workoutsThisWeek} {workoutsThisWeek === 1 ? 'workout' : 'workouts'} in the last 7 days, {checkins.length} {checkins.length === 1 ? 'check-in' : 'check-ins'}, streak {streak} {streak === 1 ? 'day' : 'days'}.</p>
               )}
               {g.type === 'sleep' && (
                 <p>Your numbers: {lastSleepLabel(lastSleep)}. Sleep logs: {sleepArr.length}. Recovery is part of training for every class.</p>
@@ -247,7 +248,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
               {g.type === 'own-words' && (
                 <p>Your numbers: {workouts.length} {workouts.length === 1 ? 'workout' : 'workouts'} finished, {checkins.length} {checkins.length === 1 ? 'check-in' : 'check-ins'}.</p>
               )}
-              {g.type === 'endurance' && <p>Cardio in the last 7 days: {cardioThisWk} min of the 150 to 300 a week target, at an easy pace where you can still talk. Milestones at 150, then 200, then 300. Total logged so far: {cardioTotal} min.</p>}
+              {g.type === 'endurance' && <p>Cardio in the last 7 days: {cardioThisWk} min of your current {zone2TargetForDoc(doc).minutes} minute target, building toward 150 to 300, at an easy pace where you can still talk. Long-term milestones at 150, then 200, then 300. Total logged so far: {cardioTotal} min.</p>}
               {g.type === 'eat-better' && <p>Your numbers: Nutrition is {doc.nutritionEnabled ? 'on' : 'off'}. {checkins.length} {checkins.length === 1 ? 'check-in' : 'check-ins'} logged. Protein at most meals, whole foods most of the time, and eat until satisfied, about 80 percent full.</p>}
               {g.type === 'weight-loss' && <p>Weight loss, the steady way: measurements, photos, strength, and how clothes fit first. The scale is last, once a week, same day and time, and only the trend over weeks matters.</p>}
             </details>
@@ -371,8 +372,11 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
             </div>
           </div>
         )}
-        {photoMsg && <p className="ok">{photoMsg}</p>}
-        {photoError && <p className="error">{photoError}</p>}
+        {progressPhotos.length > 0 && (
+          <p className="small muted">Uploaded photos are listed by date below, without the picture, so this screen stays private if someone looks over your shoulder. There is no delete button for an uploaded photo in the app yet. To have one removed, message Derek on Today and say which date. He will delete it and confirm.</p>
+        )}
+        {photoMsg && <p className="ok" role="status">{photoMsg}</p>}
+        {photoError && <p className="error" role="alert">{photoError}</p>}
         {progressPhotos.length > 0 && (
           <div style={{ marginTop: 10 }}>
             <p className="small">{new Date(progressPhotos[0].date).toLocaleDateString()}{progressPhotos[0].note ? ` · ${progressPhotos[0].note}` : ''} · {(progressPhotos[0].sizeBytes / 1024 / 1024).toFixed(1)} MB</p>
@@ -388,7 +392,7 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
 
       <details className="card">
         <summary>Badges</summary>
-        <p><strong>{badges.length} of {BADGES.length} earned.</strong> The full list, and what to do to earn the rest, is on the Gear tab.</p>
+        <p><strong>{BADGES.filter((b) => badges.includes(b.id)).length} of {BADGES.length} earned.</strong> The full list, and what to do to earn the rest, is on the Gear tab.</p>
         <div className="progress-bar" role="progressbar" aria-label="Badges earned" aria-valuemin={0} aria-valuemax={BADGES.length} aria-valuenow={Math.min(badges.length, BADGES.length)} aria-valuetext={`${badges.length} of ${BADGES.length} badges earned`} style={{ margin: '8px 0' }}>
           <div style={{ width: `${BADGES.length ? Math.min(100, (badges.length / BADGES.length) * 100) : 0}%` }} />
         </div>
@@ -401,12 +405,13 @@ export default function Progress({ ctx }: { ctx: Ctx }) {
       <details className="card">
         <summary>Personal records</summary>
         {prs.length === 0 && <p className="muted">No personal records yet. PR means personal record. Your first log on a move is your starting point, not a record. Beat your best weight, or the same weight for more reps, and it counts here.</p>}
-        {prs.length > 0 && latestPr && (
-          <p>{latestPr.exercise}: {latestPr.weight} lb x {latestPr.reps} on {new Date(latestPr.date).toLocaleDateString()}</p>
-        )}
-        {showAllPrs && [...prs].sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).slice(1).map((p, i) => (
-          <p key={i}>{p.exercise}: {p.weight} lb x {p.reps} on {new Date(p.date).toLocaleDateString()}</p>
-        ))}
+        {prs.length > 0 && (() => {
+          const sorted = [...prs].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+          const shown = showAllPrs ? sorted : sorted.slice(0, 1);
+          return shown.map((p, i) => (
+            <p key={`${p.exercise}-${p.date}-${i}`}>{i === 0 ? 'Latest: ' : ''}{p.exercise}: {p.weight} lb x {p.reps} on {new Date(p.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</p>
+          ));
+        })()}
         {prs.length > 1 && (
           <button onClick={() => setShowAllPrs((v) => !v)}>{showAllPrs ? 'Hide personal records' : 'Show all personal records'}</button>
         )}

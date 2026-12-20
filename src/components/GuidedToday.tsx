@@ -29,6 +29,7 @@ export default function GuidedToday({ ctx, steps }: { ctx: Ctx; steps: GuidedSte
   const doneCount = steps.filter((s) => s.status === 'done').length;
   const skippedCount = steps.filter((s) => s.status === 'skipped').length;
   const handled = doneCount + skippedCount;
+  const laterCount = steps.filter((s) => s.status === 'later').length;
   const pct = total ? Math.round((handled / total) * 100) : 0;
   const [confirmSkipId, setConfirmSkipId] = useState<string | null>(null);
 
@@ -74,7 +75,9 @@ export default function GuidedToday({ ctx, steps }: { ctx: Ctx; steps: GuidedSte
           ? `Next up: step ${steps.indexOf(next) + 1} of ${total}. One step at a time. Later steps are below if you need one early.`
           : doneCount === total
             ? 'All done for today. Nice work.'
-            : skippedCount > 0
+            : laterCount > 0
+              ? 'All done for now. The last step is for tonight, and it becomes the next step this evening.'
+              : skippedCount > 0
               ? 'Nothing left on the list today. Skipped steps can come back with Undo skip below.'
               : 'Nothing left you can do today. Rest well.'}
       </p>
@@ -99,12 +102,14 @@ export default function GuidedToday({ ctx, steps }: { ctx: Ctx; steps: GuidedSte
             );
           }
           const later = step.status === 'todo' && !isNext;
+          const tonight = step.status === 'later';
           return (
             <li key={step.id} className={`guided-step${isNext ? ' guided-next' : ''}${step.status === 'blocked' ? ' guided-blocked' : ''}`}>
               <p className="guided-title" style={{ overflowWrap: 'anywhere' }}>
                 <span className="guided-num" aria-hidden="true">{i + 1}</span> {step.title}
                 {isNext && <span className="tier-pill"> Next up</span>}
                 {step.status === 'blocked' && <span className="tier-pill"> Not today</span>}
+                {tonight && <span className="tier-pill"> Tonight</span>}
                 {later && <span className="small muted"> (after the step above)</span>}
               </p>
               <p className="small" style={{ margin: '2px 0' }}>{step.why}</p>
@@ -124,14 +129,14 @@ export default function GuidedToday({ ctx, steps }: { ctx: Ctx; steps: GuidedSte
                   </div>
                 </>
               )}
-              {later && (
+              {(later || tonight) && (
                 <div className="row" style={{ marginTop: 8 }}>
                   <button
                     type="button"
                     style={{ minHeight: 48, maxWidth: '100%', overflowWrap: 'anywhere' }}
                     onClick={() => go(step.action.tab, step.action.section, step.action.anchor)}
                   >
-                    {step.action.label} (later step)
+                    {step.action.label} ({tonight ? 'tonight, nothing to do now' : 'later step'})
                   </button>
                 </div>
               )}
@@ -152,7 +157,7 @@ export default function GuidedToday({ ctx, steps }: { ctx: Ctx; steps: GuidedSte
                 <div style={{ marginTop: 8 }}>
                   <p className="small" style={{ margin: '0 0 8px' }}>
                     <strong>{SKIP_WARNING[step.id] || 'Skip this step today?'}</strong>{' '}
-                    Skipping only clears it for today. It comes back tomorrow, and Undo skip brings it back today.
+                    Skipping only clears it for today. It comes back tomorrow, Undo skip brings it back today, and Derek can see that you skipped it.
                   </p>
                   <div className="row">
                     <button type="button" className="primary" style={{ minHeight: 48 }} onClick={() => setConfirmSkipId(null)}>

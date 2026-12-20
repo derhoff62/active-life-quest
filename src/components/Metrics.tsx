@@ -10,7 +10,7 @@
 import { useEffect, useState } from 'react';
 import * as api from '../lib/api';
 import type { ProfileDoc } from '../lib/store';
-import { metCompanionIds, cardioCreditMinutes, loggedToday, lastLoggedLabel, awardBadges, DAILY_UNLOCK_LEVELS, dailyUnlocked, sanityCheck, validateWeightLb } from '../lib/store';
+import { metCompanionIds, cardioCreditMinutes, loggedToday, lastLoggedLabel, awardBadges, DAILY_UNLOCK_LEVELS, dailyUnlocked, sanityCheck, validateWeightLb, zone2TargetForDoc } from '../lib/store';
 import { goalMetricPlan, goalMetricsForDoc, mainGoalType } from '../lib/badges';
 
 type MetricKey =
@@ -50,7 +50,7 @@ function num(v: unknown): number | null {
 
 function fmtDate(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString();
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 /** One series per metric, oldest first, from fields the app already logs. */
@@ -201,6 +201,11 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
   // weigh-in that blocks the real one for a week.
   const [weighConfirm, setWeighConfirm] = useState<{ typed: number; asKgLb: number } | null>(null);
   const [undoArm, setUndoArm] = useState<string | null>(null);
+  // Soft unit check, same pattern as the weigh-in: a measurement that
+  // looks like centimeters typed into an inches box pauses for one
+  // plain question instead of wrecking the trend.
+  const [measureConfirm, setMeasureConfirm] = useState<{ asInches: Record<string, string>; converted: Record<string, string>; lines: string[] } | null>(null);
+  const [stepsArm, setStepsArm] = useState(false);
   useEffect(() => {
     try { window.sessionStorage.setItem('al-quest-metrics-draft', JSON.stringify({ measure, clothes, weigh, steps: stepsToday })); } catch { /* draft only */ }
   }, [measure, clothes, weigh, stepsToday]);
@@ -243,6 +248,12 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
       setStepsMsg(!check.ok && stepsToday.trim() ? check.reason : 'Enter your whole steps for today, 1 or more. For example, 6500. Zero steps earns nothing, so it does not log.');
       return;
     }
+    if (check.value > 30000 && !stepsArm) {
+      setStepsArm(true);
+      setStepsMsg(`That is ${check.value.toLocaleString()} steps in one day. Check for an extra zero. If it is right, tap Log steps again.`);
+      return;
+    }
+    setStepsArm(false);
     setStepsBusy(true);
     window.setTimeout(() => setStepsBusy(false), 700);
     const steps = check.value;
@@ -269,7 +280,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
     setStepsToday('');
   }
 
-  function logMeasurement() {
+  function logMeasurement(confirmed?: Record<string, string>) {
     if (!update || !toast || measureBusy) return;
     const filled: Record<string, string> = {};
     const ranges: Record<string, [number, number]> = { waist: [15, 100], chest: [15, 100], hips: [15, 100], arms: [5, 40], thighs: [8, 60] };
@@ -288,9 +299,28 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
       setMeasureMsg('Enter at least one measurement, or how clothes fit.');
       return;
     }
+    if (!confirmed) {
+      // Looks like centimeters: waist, chest, or hips at 65 or more
+      // inches is rare, and the same number in centimeters converts
+      // to an ordinary inches value. Ask, never silently convert.
+      const cmFields = visibleBodyFields.filter((f) => ['waist', 'chest', 'hips'].includes(f.key) && Number(filled[f.key] || 0) >= 65);
+      if (cmFields.length > 0) {
+        const converted = { ...filled };
+        const lines = cmFields.map((f) => {
+          const cm = Number(filled[f.key]);
+          const inches = Math.round((cm / 2.54) * 10) / 10;
+          converted[f.key] = String(inches);
+          return `${f.label}: you typed ${cm}. As inches that is ${cm} inches. If your tape showed ${cm} centimeters, that is about ${inches} inches.`;
+        });
+        setMeasureConfirm({ asInches: filled, converted, lines });
+        return;
+      }
+    }
+    setMeasureConfirm(null);
+    const finalFilled = confirmed ?? filled;
     setMeasureBusy(true);
     window.setTimeout(() => setMeasureBusy(false), 700);
-    const entry = { ...filled, clothesFit: clothes.trim().slice(0, 120) || undefined };
+    const entry = { ...finalFilled, clothesFit: clothes.trim().slice(0, 120) || undefined };
     const fern = metCompanionIds(doc).has('fern');
     // Fern's +5 XP is once a day, on the first measurement of the day:
     // logging measurements again today still saves them, never XP.
@@ -420,7 +450,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
           <button
             onClick={() => { setPickMetrics(pickedGoalMetrics); setShowMetricPick(true); }}
           >
-            Change
+            Change metrics
           </button>
         </p>
       )}
@@ -446,6 +476,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
                 key={m.key}
                 type="button"
                 onClick={() => setMetric(m.key)}
+                aria-pressed={effectiveMetric === m.key}
                 style={effectiveMetric === m.key ? { background: '#124571', color: '#fff' } : {}}
               >
                 {m.label}
@@ -473,7 +504,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
             {effectiveMetric === 'strength' && 'No personal records yet. A personal record means beating your all-time best on a move. Your first log of a move is the baseline, not a record. Next step: do a workout in Train. Records appear here on their own.'}
             {effectiveMetric === 'sleep' && 'No sleep logged yet. Next step: tap Health at the bottom, then Sleep, then Log sleep.'}
             {effectiveMetric === 'steps' && 'No steps logged yet. Log them below.'}
-            {effectiveMetric === 'cardio' && 'No cardio logged yet. Next step: tap Health at the bottom, then Cardio, then Log cardio. Target 150 to 300 minutes a week, Zone 2, easy enough to talk in full sentences.'}
+            {effectiveMetric === 'cardio' && `No cardio logged yet. Next step: tap Health at the bottom, then Cardio, then Log cardio. Your current target is ${zone2TargetForDoc(doc).minutes} minutes in 7 days, building toward 150 to 300. Zone 2 means easy enough to talk in full sentences.`}
           </p>
         ) : (
           <>
@@ -484,7 +515,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
               )}
             </p>
             {effectiveMetric === 'weight' && <p className="small muted">Only the trend over weeks matters, not one weigh-in.</p>}
-            {effectiveMetric === 'cardio' && cardioWeek !== null && <p className="small">Last 7 days: {cardioWeek} {cardioWeek === 1 ? 'minute' : 'minutes'} of the 150 to 300 target. Total logged: {cardioTotal} {cardioTotal === 1 ? 'minute' : 'minutes'}.</p>}
+            {effectiveMetric === 'cardio' && cardioWeek !== null && <p className="small">Last 7 days: {cardioWeek} {cardioWeek === 1 ? 'minute' : 'minutes'} of your current {zone2TargetForDoc(doc).minutes} minute target, building toward 150 to 300. Total logged: {cardioTotal} {cardioTotal === 1 ? 'minute' : 'minutes'}.</p>}
             {effectiveMetric === 'steps' && stepsWeek !== null && <p className="small">Last 7 days: {stepsWeek.toLocaleString()} steps.</p>}
             <TrendChart points={points} unit={meta.unit} />
             <p className="small muted">{points.length} {points.length === 1 ? 'entry' : 'entries'} logged.</p>
@@ -507,7 +538,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
                   id={`metric-${f.key}`}
                   inputMode="decimal"
                   value={measure[f.key] || ''}
-                  onChange={(e) => setMeasure((prev) => ({ ...prev, [f.key]: e.target.value }))}
+                  onChange={(e) => { setMeasure((prev) => ({ ...prev, [f.key]: e.target.value })); setMeasureConfirm(null); }}
                   placeholder="e.g. 38.5"
                   maxLength={6}
                 />
@@ -517,10 +548,21 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
           <label htmlFor="metric-clothes">How do clothes fit?</label>
           <input id="metric-clothes" value={clothes} maxLength={120} onChange={(e) => setClothes(e.target.value)} placeholder="e.g. Belt one notch tighter" />
           <p className="small muted">Short is fine. {clothes.length} of 120 characters.</p>
-          <button className="primary" style={{ marginTop: 10 }} disabled={measureBusy} onClick={logMeasurement}>
+          <button className="primary" style={{ marginTop: 10 }} disabled={measureBusy} onClick={() => logMeasurement()}>
             {measureBusy ? 'Saving…' : 'Log measurement'}
           </button>
-          {measureMsg && <p className={measureMsg.startsWith('Measurement saved') || measureMsg.startsWith('Last measurement removed') ? 'ok' : 'error'} role={measureMsg.startsWith('Measurement saved') ? 'status' : 'alert'}>{measureMsg}</p>}
+          {measureConfirm && (
+            <div className="notice" role="group" aria-label="Check the measurement unit">
+              <p style={{ margin: '0 0 8px' }}><strong>Check the unit.</strong> These boxes are inches.</p>
+              {measureConfirm.lines.map((l) => <p key={l} style={{ margin: '0 0 8px' }}>{l}</p>)}
+              <div className="row">
+                <button type="button" className="primary" disabled={measureBusy} onClick={() => setMeasureConfirm(null)}>Keep editing</button>
+                <button type="button" disabled={measureBusy} onClick={() => logMeasurement(measureConfirm.asInches)}>Log as inches, as typed</button>
+                <button type="button" disabled={measureBusy} onClick={() => logMeasurement(measureConfirm.converted)}>Log the centimeter numbers converted to inches</button>
+              </div>
+            </div>
+          )}
+          {measureMsg && <p className={measureMsg.startsWith('Measurement saved') || measureMsg.startsWith('Last measurement removed') ? 'ok' : 'error'} role={measureMsg.startsWith('Measurement saved') || measureMsg.startsWith('Last measurement') ? 'status' : 'alert'}>{measureMsg}</p>}
           {(() => {
             const todays = (doc.measurements || []).filter((m) => (m as { kind?: string }).kind !== 'weigh-in' && loggedToday([m]));
             const last = todays[todays.length - 1];
@@ -610,12 +652,12 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
           {lastLoggedLabel(doc.steps || []) && <p className="small muted">{lastLoggedLabel(doc.steps || [])}.</p>}
           <label htmlFor="metric-steps">Steps today</label>
           <div className="row">
-            <input id="metric-steps" inputMode="numeric" min={1} max={100000} maxLength={6} value={stepsToday} onChange={(e) => { setStepsToday(e.target.value); setStepsMsg(''); }} placeholder="e.g. 6500" style={{ maxWidth: 160 }} aria-label="Steps today" />
+            <input id="metric-steps" inputMode="numeric" min={1} max={100000} maxLength={6} value={stepsToday} onChange={(e) => { setStepsToday(e.target.value); setStepsMsg(''); setStepsArm(false); }} placeholder="e.g. 6500" style={{ maxWidth: 160 }} aria-label="Steps today" />
             <button className="primary" disabled={stepsBusy} onClick={logSteps}>
-              {stepsBusy ? 'Saving…' : 'Log steps'}
+              {stepsBusy ? 'Saving…' : stepsArm ? 'Tap again to log these steps' : 'Log steps'}
             </button>
           </div>
-          {stepsMsg && <p className={stepsMsg.startsWith('Steps logged') || stepsMsg.startsWith('Last steps entry removed') ? 'ok' : 'error'} role={stepsMsg.startsWith('Steps logged') ? 'status' : 'alert'}>{stepsMsg}</p>}
+          {stepsMsg && <p className={stepsMsg.startsWith('Steps logged') || stepsMsg.startsWith('Last steps entry removed') ? 'ok' : 'error'} role={stepsMsg.startsWith('Steps logged') || stepsMsg.startsWith('Last steps') ? 'status' : 'alert'}>{stepsMsg}</p>}
           {(() => {
             const todays = (doc.steps || []).filter((x) => loggedToday([x]));
             const last = todays[todays.length - 1];
@@ -645,7 +687,7 @@ export default function Metrics({ doc, update, toast }: MetricsProps) {
         </div>
       )}
       {!readOnly && effectiveMetric === 'cardio' && (
-        <p className="small muted" style={{ marginTop: 12 }}>Log cardio in Health, under Cardio. Tap Health at the bottom, then Cardio. It shows up here. There is nothing to type here. Target 150 to 300 minutes a week, Zone 2, easy enough to talk in full sentences. HIIT means short hard efforts with rest between, and only the hard minutes count double.</p>
+        <p className="small muted" style={{ marginTop: 12 }}>Log cardio in Health, under Cardio. Tap Health at the bottom, then Cardio. It shows up here. There is nothing to type here. Your current target is {zone2TargetForDoc(doc).minutes} minutes in 7 days, building toward 150 to 300. Zone 2 means easy enough to talk in full sentences. HIIT means short hard efforts with rest between, and only the hard minutes count double.</p>
       )}
 
       {points.length > 5 && (

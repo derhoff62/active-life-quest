@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Ctx } from '../App';
 import Faq from './Faq';
 import Switch from './Switch';
@@ -47,6 +47,26 @@ export default function Settings(props: SettingsProps) {
   const [reminderEmail, setReminderEmail] = useState(doc.reminderEmail || '');
   const [reminderPhone, setReminderPhone] = useState(doc.reminderPhone || '');
   const [reminderMsg, setReminderMsg] = useState('');
+  // If the saved contact changes somewhere else, follow it here
+  // instead of showing a stale box that could overwrite it on blur.
+  // A box being typed in (different from the last saved value) is
+  // left alone.
+  const lastSavedEmail = useRef(doc.reminderEmail || '');
+  const lastSavedPhone = useRef(doc.reminderPhone || '');
+  useEffect(() => {
+    const saved = doc.reminderEmail || '';
+    if (saved !== lastSavedEmail.current) {
+      setReminderEmail((cur) => (cur === lastSavedEmail.current ? saved : cur));
+      lastSavedEmail.current = saved;
+    }
+  }, [doc.reminderEmail]);
+  useEffect(() => {
+    const saved = doc.reminderPhone || '';
+    if (saved !== lastSavedPhone.current) {
+      setReminderPhone((cur) => (cur === lastSavedPhone.current ? saved : cur));
+      lastSavedPhone.current = saved;
+    }
+  }, [doc.reminderPhone]);
   const emailLooksValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(reminderEmail.trim());
   const saveReminderEmail = () => {
     const value = reminderEmail.trim();
@@ -54,18 +74,27 @@ export default function Settings(props: SettingsProps) {
       setReminderMsg('That email does not look complete. Check it, like name@example.com. It was not saved.');
       return;
     }
-    if (value === (doc.reminderEmail || '')) return;
+    if (value === (doc.reminderEmail || '')) {
+      setReminderMsg(value ? 'Reminder email saved.' : 'Reminder email is empty. Email reminders are off.');
+      return;
+    }
+    lastSavedEmail.current = value;
     update((d) => { d.reminderEmail = value; if (!value) d.reminderEmailOk = false; });
     setReminderMsg(value ? 'Reminder email saved.' : 'Reminder email cleared. Email reminders are off.');
     toast('Reminder contact saved.');
   };
   const saveReminderPhone = () => {
     const value = reminderPhone.trim();
-    if (value && value.replace(/\D/g, '').length < 7) {
-      setReminderMsg('That phone number looks too short. Check it. It was not saved.');
+    const digits = value.replace(/\D/g, '').length;
+    if (value && (!/^[+()\-.\s\d]+$/.test(value) || digits < 7 || digits > 15)) {
+      setReminderMsg('That phone number does not look complete. Check it, like 360-555-0123. It was not saved.');
       return;
     }
-    if (value === (doc.reminderPhone || '')) return;
+    if (value === (doc.reminderPhone || '')) {
+      setReminderMsg(value ? 'Reminder phone saved.' : 'Reminder phone is empty. Text reminders are off.');
+      return;
+    }
+    lastSavedPhone.current = value;
     update((d) => { d.reminderPhone = value; if (!value) d.reminderTextOk = false; });
     setReminderMsg(value ? 'Reminder phone saved.' : 'Reminder phone cleared. Text reminders are off.');
     toast('Reminder contact saved.');
@@ -85,6 +114,12 @@ export default function Settings(props: SettingsProps) {
           {doc.displayName ? <> ({doc.displayName})</> : null}
         </p>
         <p className="small muted">That email is the one you sign in with. Your plan: {planStatus}.</p>
+        <p><strong>Password and email.</strong> There is no change-password button in the app yet. To change your password, email Derek for a one-time reset code, then sign out on this screen, tap "Forgot password", then "I have a reset code". Codes work once and last 1 hour, so ask when you are ready to use it. To change your account email, email Derek. Do not create a second account with the new email: your progress stays on this account and would not carry over.</p>
+        <div className="row" style={{ marginBottom: 12 }}>
+          <button onClick={() => { window.location.href = `mailto:${DEREK_EMAIL}?subject=${encodeURIComponent('Active Life Quest reset code')}&body=${encodeURIComponent(`Hi Derek, I need a one-time reset code for my Active Life Quest account. My email is ${email || doc.email || ''}.`)}`; }}>
+            Email Derek for a reset code
+          </button>
+        </div>
         {betaCard}
       </div>
 
@@ -97,14 +132,14 @@ export default function Settings(props: SettingsProps) {
             style={!doc.largeText ? { background: '#124571', color: '#fff' } : {}}
             aria-pressed={!doc.largeText}
           >
-            Standard{!doc.largeText ? ' (current)' : ''}
+            {!doc.largeText ? '✓ ' : ''}Standard text
           </button>
           <button
             onClick={() => { if (!doc.largeText) { update((d) => { d.largeText = true; }); toast('Text size set to Large.'); } }}
             style={doc.largeText ? { background: '#124571', color: '#fff', fontSize: '1.15rem' } : { fontSize: '1.15rem' }}
             aria-pressed={doc.largeText}
           >
-            Large{doc.largeText ? ' (current)' : ''}
+            {doc.largeText ? '✓ ' : ''}Large text
           </button>
         </div>
         <div className="switch-row">
@@ -142,21 +177,27 @@ export default function Settings(props: SettingsProps) {
         <h4>Email and phone for reminders</h4>
         <p>Email and phone for reminders if you forget to log in. We only use them to remind you, never to share them.</p>
         <label htmlFor="reminder-email">Email for reminders</label>
-        <input id="reminder-email" type="email" autoComplete="email" placeholder="e.g. name@example.com" value={reminderEmail} onChange={(e) => setReminderEmail(e.target.value)} onBlur={saveReminderEmail} />
+        <input id="reminder-email" type="email" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="email" maxLength={254} placeholder="e.g. name@example.com" value={reminderEmail} onChange={(e) => setReminderEmail(e.target.value)} onBlur={saveReminderEmail} />
+        <div className="row" style={{ marginTop: 8 }}>
+          <button type="button" onClick={saveReminderEmail}>Save reminder email</button>
+        </div>
         <label htmlFor="reminder-phone">Phone for reminders</label>
-        <input id="reminder-phone" type="tel" autoComplete="tel" placeholder="e.g. 360-555-0123" value={reminderPhone} onChange={(e) => setReminderPhone(e.target.value)} onBlur={saveReminderPhone} />
-        <p className="small muted">Tap outside the box to save. Nothing is saved while you are still typing.</p>
-        {reminderMsg && <p className={reminderMsg.includes('not saved') ? 'error' : 'ok'}>{reminderMsg}</p>}
+        <input id="reminder-phone" type="tel" inputMode="tel" autoComplete="tel" maxLength={30} placeholder="e.g. 360-555-0123" value={reminderPhone} onChange={(e) => setReminderPhone(e.target.value)} onBlur={saveReminderPhone} />
+        <div className="row" style={{ marginTop: 8 }}>
+          <button type="button" onClick={saveReminderPhone}>Save reminder phone</button>
+        </div>
+        <p className="small muted">Tap a Save button, or tap outside the box, to save. Nothing is saved while you are still typing.</p>
+        {reminderMsg && <p className={reminderMsg.includes('not saved') ? 'error' : 'ok'} role="status">{reminderMsg}</p>}
         <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: 0 }}>
-          <input type="checkbox" checked={doc.reminderEmailOk === true} disabled={!emailLooksValid} onChange={(e) => { saveReminderEmail(); update((d) => { d.reminderEmailOk = e.target.checked; }); toast(e.target.checked ? 'Email reminders on.' : 'Email reminders off.'); }} style={{ width: 'auto', minHeight: 0 }} />
+          <input type="checkbox" checked={doc.reminderEmailOk === true} disabled={!emailLooksValid && doc.reminderEmailOk !== true} onChange={(e) => { saveReminderEmail(); update((d) => { d.reminderEmailOk = e.target.checked; }); toast(e.target.checked ? 'Email reminders on.' : 'Email reminders off.'); }} style={{ width: 'auto', minHeight: 0 }} />
           <span>Email me a reminder if I forget to log in or check in.</span>
         </label>
         <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: 0 }}>
-          <input type="checkbox" checked={doc.reminderTextOk === true} disabled={!reminderPhone.trim()} onChange={(e) => { saveReminderPhone(); update((d) => { d.reminderTextOk = e.target.checked; }); toast(e.target.checked ? 'Text reminders on.' : 'Text reminders off.'); }} style={{ width: 'auto', minHeight: 0 }} />
+          <input type="checkbox" checked={doc.reminderTextOk === true} disabled={!reminderPhone.trim() && doc.reminderTextOk !== true} onChange={(e) => { saveReminderPhone(); update((d) => { d.reminderTextOk = e.target.checked; }); toast(e.target.checked ? 'Text reminders on.' : 'Text reminders off.'); }} style={{ width: 'auto', minHeight: 0 }} />
           <span>Text me a reminder if I forget to log in or check in.</span>
         </label>
-        {!emailLooksValid && <p className="small muted">Add a complete email above to turn email reminders on.</p>}
-        {!reminderPhone.trim() && <p className="small muted">Add a phone number above to turn text reminders on.</p>}
+        {!emailLooksValid && doc.reminderEmailOk !== true && <p className="small muted">Add a complete email above to turn email reminders on.</p>}
+        {!reminderPhone.trim() && doc.reminderTextOk !== true && <p className="small muted">Add a phone number above to turn text reminders on.</p>}
         <p className="small muted">No email or text reminders are sent yet, so nothing will arrive by email or text for now. Derek will turn them on later. The reminder times above still put a card on Today. Your email and phone here are only for reminders, never shared.</p>
       </div>
 
@@ -182,6 +223,9 @@ export default function Settings(props: SettingsProps) {
             hint="Tap to turn sharing permission on or off"
           />
         </div>
+        {uploadsAvailable === null && (
+          <p className="small muted">Checking whether photo and video uploads are available right now. If Derek needs assessment videos from you, email is always an option, and filming is always optional.</p>
+        )}
         {uploadsAvailable === false && (
           <p className="small muted">Photo and video uploads are not available in the app right now, so there is no upload button to tap. If Derek needs assessment videos from you, he will tell you another way to send them.</p>
         )}
@@ -219,10 +263,11 @@ export default function Settings(props: SettingsProps) {
         </p>
       </div>
 
-      <Faq ctx={ctx} />
-
+      {/* Sign out sits before the long About and questions section,
+          so nobody scrolls past pricing and privacy to find it.
+          Delete stays at the very bottom, out of the way. */}
       <div className="card">
-        <h3>Sign out or delete</h3>
+        <h3>Sign out</h3>
         <div className="row">
           {!props.confirmSignOut ? (
             <button onClick={() => props.setConfirmSignOut(true)}>Sign out</button>
@@ -230,7 +275,7 @@ export default function Settings(props: SettingsProps) {
             <span>
               {props.unsavedChanges
                 ? 'Sign out? You have changes that are not saved to your account yet, and signing out will leave them behind on this device. '
-                : 'Sign out? Your saved progress stays on your account. '}
+                : 'Sign out? Your saved progress stays on your account, and you can sign back in with the same email and password. '}
               <button className="primary" disabled={props.signingOut} onClick={props.onSignOut}>
                 {props.signingOut ? 'Signing out...' : 'Yes, sign out'}
               </button>{' '}
@@ -238,20 +283,26 @@ export default function Settings(props: SettingsProps) {
             </span>
           )}
         </div>
-        <div className="row" style={{ marginTop: 12 }}>
+      </div>
+
+      <Faq ctx={ctx} />
+
+      <div className="card">
+        <h3>Delete my account</h3>
+        <div className="row">
           {!props.confirmDelete ? (
             <button onClick={() => props.setConfirmDelete(true)}>Delete my account</button>
           ) : (
             <span>
               Delete your account and all your progress? This cannot be undone.{' '}
-              <button className="primary" disabled={props.deleting} onClick={props.onDeleteAccount}>
+              <button disabled={props.deleting} onClick={props.onDeleteAccount}>
                 {props.deleting ? 'Deleting...' : 'Yes, delete everything'}
               </button>{' '}
-              <button disabled={props.deleting} onClick={() => props.setConfirmDelete(false)}>Cancel, keep my account</button>
+              <button className="primary" disabled={props.deleting} onClick={() => props.setConfirmDelete(false)}>Cancel, keep my account</button>
             </span>
           )}
         </div>
-        {props.deleteMsg && <p>{props.deleteMsg}</p>}
+        {props.deleteMsg && <p className="error" role="alert">{props.deleteMsg}</p>}
       </div>
     </div>
   );

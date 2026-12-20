@@ -57,7 +57,7 @@ export default function Health({ ctx, section, onSection }: { ctx: Ctx; section:
         {section === 'balance' && 'Balance is reading and practice tips. Balance work itself is built into your workouts in Train.'}
         {section === 'cardio' && 'Next step: open Log cardio below and enter the minutes you did. The reading cards above it are optional.'}
         {section === 'sleep' && 'Next step: open Log sleep below and enter last night. The reading cards are optional.'}
-        {section === 'food' && 'Nutrition is optional. Protein and water can be logged even while Nutrition is off.'}
+        {section === 'food' && 'Nutrition is optional. Next step if you want it: open Protein and water today below. That works even while Nutrition is off.'}
       </p>
       {section === 'strength' && <Strength ctx={ctx} />}
       {section === 'balance' && <Balance ctx={ctx} />}

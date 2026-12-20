@@ -17,6 +17,12 @@ function plainError(mode: Mode, raw: string): string {
   if (/not correct|invalid credentials/i.test(msg)) {
     return 'That email or password is not correct. Check the email spelling, tap "Show password" to check what you typed, and try again. Still stuck? Tap "Forgot password" below.';
   }
+  if (/too many|rate limit|try again in|wait.*minute|locked/i.test(msg)) {
+    return 'Too many tries in a row, so sign-in is paused for a bit. Wait a few minutes before trying again. Trying again right away can make the wait longer. If you are not sure of your password, tap "Forgot password" below instead of guessing.';
+  }
+  if (/at least 8|too short|password.*short/i.test(msg)) {
+    return 'That password is too short. It needs at least 8 characters. Add a few more letters or numbers and try again.';
+  }
   if (/reset link is not valid|reset.*expired/i.test(msg)) {
     return 'That reset code did not work. Codes work once and last 1 hour, so it may have expired or already been used. Email Derek for a new code, then enter the new code here.';
   }
@@ -53,6 +59,12 @@ export default function Auth({ onAuth, largeText, onTextSize, initialEmail, init
   const [info, setInfo] = useState('');
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  // Sign-up asks for the email back once before creating the account.
+  // A typo here makes an account Derek cannot find and a password
+  // reset that can never reach the client. Login only asks when the
+  // app cannot reach its server, because then any password would
+  // open a device-only copy instead of the real account.
+  const [confirming, setConfirming] = useState(false);
   // State updates are async, so a fast double tap can fire submit
   // twice before the disabled button renders. The ref closes that gap.
   const busyRef = useRef(false);
@@ -63,6 +75,7 @@ export default function Auth({ onAuth, largeText, onTextSize, initialEmail, init
   function switchMode(next: Mode) {
     if (busyRef.current) return;
     setMode(next);
+    setConfirming(false);
     setError('');
     setInfo('');
   }
@@ -105,6 +118,15 @@ export default function Auth({ onAuth, largeText, onTextSize, initialEmail, init
         fail(`Your password is ${password.length} character${password.length === 1 ? '' : 's'} long. It needs at least 8. Add a few more letters or numbers and try again.`, passwordRef);
         return;
       }
+    }
+
+    if (mode !== 'login' && mode !== 'forgot' && password !== password.trim()) {
+      fail('Your new password starts or ends with a space. Spaces at the edge are hard to see and easy to miss next time you sign in. Remove the space at the start or end, then try again.', passwordRef);
+      return;
+    }
+    if ((mode === 'signup' || (mode === 'login' && api.getMode() === 'local')) && !confirming) {
+      setConfirming(true);
+      return;
     }
 
     if (mode === 'forgot') {
@@ -231,7 +253,7 @@ export default function Auth({ onAuth, largeText, onTextSize, initialEmail, init
           {mode === 'signup' && (
             <>
               <label htmlFor="auth-name">Your first name (optional)</label>
-              <input id="auth-name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" maxLength={60} placeholder="So Derek knows what to call you" />
+              <input id="auth-name" value={name} onChange={(e) => { setName(e.target.value); setConfirming(false); }} autoComplete="given-name" maxLength={60} placeholder="So Derek knows what to call you" />
             </>
           )}
           {mode !== 'reset' && (
@@ -246,7 +268,7 @@ export default function Auth({ onAuth, largeText, onTextSize, initialEmail, init
                 autoCorrect="off"
                 spellCheck={false}
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => { setEmail(e.target.value); setConfirming(false); }}
                 autoComplete="email"
                 maxLength={254}
                 placeholder="you@example.com"
@@ -279,7 +301,7 @@ export default function Auth({ onAuth, largeText, onTextSize, initialEmail, init
                 ref={passwordRef}
                 type={showPassword ? 'text' : 'password'}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => { setPassword(e.target.value); setConfirming(false); }}
                 autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                 maxLength={200}
               />
@@ -293,11 +315,26 @@ export default function Auth({ onAuth, largeText, onTextSize, initialEmail, init
               </div>
             </>
           )}
+          {confirming && (mode === 'signup' || mode === 'login') && (
+            <div className="notice" role="alert" style={{ marginTop: 14 }}>
+              {mode === 'signup' ? (
+                <p style={{ margin: '0 0 8px' }}><strong>Check your email before we create the account:</strong> {email.trim().toLowerCase()}. Derek uses this email for your account and for a password reset code if you ever need one. A typo here means he cannot reach you.{localMode ? ' The app also cannot reach its server right now, so this account would save on this device only and would not carry to another phone or computer.' : ''}</p>
+              ) : (
+                <p style={{ margin: '0 0 8px' }}><strong>The app cannot reach its server right now.</strong> Signing in would open a copy saved on this device only, not your online account, and it will not check your password against your real account. If you already have an account, check your internet connection and reload this page instead.</p>
+              )}
+              <div className="row">
+                <button type="button" disabled={busy} onClick={() => { if (mode === 'signup') { setConfirming(false); emailRef.current?.focus(); } else { window.location.reload(); } }} style={{ flex: '1 1 180px' }}>
+                  {mode === 'signup' ? 'Fix my email' : 'Wait and check my connection'}
+                </button>
+              </div>
+              <p className="small muted" style={{ margin: '8px 0 0' }}>{mode === 'signup' ? 'Email looks right? Tap "Yes, create my account" below.' : 'Still want the device-only copy? Tap "Sign in on this device only" below.'}</p>
+            </div>
+          )}
           <div style={{ marginTop: 14 }}>
             <button className="primary" type="submit" disabled={busy} style={{ width: '100%', minHeight: 56 }}>
               {busy
                 ? (mode === 'signup' ? 'Creating your account, please wait…' : mode === 'login' ? 'Signing you in, please wait…' : 'Setting your new password, please wait…')
-                : mode === 'signup' ? 'Create my account' : mode === 'login' ? 'Sign in' : mode === 'forgot' ? 'Email Derek for a reset code' : 'Set my new password'}
+                : confirming && mode === 'signup' ? 'Yes, create my account' : confirming && mode === 'login' ? 'Sign in on this device only' : mode === 'signup' ? 'Create my account' : mode === 'login' ? 'Sign in' : mode === 'forgot' ? 'Email Derek for a reset code' : 'Set my new password'}
             </button>
           </div>
         </form>
@@ -327,8 +364,8 @@ export default function Auth({ onAuth, largeText, onTextSize, initialEmail, init
       </div>
 
       <div className="card gold-frame">
-        <h2>Free plan</h2>
-        <p>The assessment and Week 1 are free. After that, you can start a {TRIAL_DAYS}-day trial. No card is taken for the trial, and nothing auto-charges when it ends.</p>
+        <h2>Free to start, prices after the beta</h2>
+        <p>The assessment and Week 1 are free. After that, you can start a {TRIAL_DAYS}-day trial. No card is taken for the trial, and nothing auto-charges when it ends. The trial runs {TRIAL_DAYS} days from the day you start it and cannot be paused, so the best time to start it is after Derek approves your assessment, not while you are still waiting for his review. The start button is on Today once your guardian is picked.</p>
         <p className="small muted">
           Have a code from Derek? Create your account first. Right after you sign up, the top of the first screen has a button that says "Have a code from Derek? Enter it here". Tap it and type your code there. You do not need to finish picking your guardian first. The same code box is also in Settings, under Your account.
         </p>
@@ -342,7 +379,7 @@ export default function Auth({ onAuth, largeText, onTextSize, initialEmail, init
             </div>
           ))}
         </div>
-        <p className="small muted" style={{ marginTop: 10 }}>These are the planned coaching prices. The app is still being tested (a beta), so no payment is taken in the app right now and no one is charged. Derek will tell you before any paid coaching starts.</p>
+        <p className="small muted" style={{ marginTop: 10 }}>The 3, 6, and 12 month prices are one payment for the whole stretch, not per month. These are the planned coaching prices. The app is still being tested (a beta), so no payment is taken in the app right now and no one is charged. Derek will tell you before any paid coaching starts.</p>
       </div>
 
       <div className="card">
@@ -352,7 +389,7 @@ export default function Auth({ onAuth, largeText, onTextSize, initialEmail, init
           <li>Pick your guardian look, or skip it and customize later in Gear. You will still pick your goal and equipment.</li>
           <li>Do the assessment. Plan on 30 to 45 minutes.</li>
           <li>Derek reviews every assessment himself before your workouts unlock.</li>
-          <li>After Derek approves it, find your next step on Today and start your first workout.</li>
+          <li>After Derek approves it, find your next step on Today and start your first workout. Week 1 is free, and that is the best time to start your {TRIAL_DAYS}-day trial if you want it.</li>
         </ol>
         <p className="small muted">Derek cannot fix, treat, diagnose, or cure pain. This app helps you move better with less discomfort. For sharp, new, worsening, or non-improving pain, see a doctor or physical therapist.</p>
       </div>

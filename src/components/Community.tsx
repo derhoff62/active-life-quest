@@ -132,7 +132,9 @@ export default function Community({ ctx }: { ctx: Ctx }) {
     if (cGap > 0) {
       return `You are ${ordinal(me.rank)} this month, ${cGap} ${cGap === 1 ? 'check-in' : 'check-ins'} behind ${ordinal(ahead.rank)}.`;
     }
-    return `You are ${ordinal(me.rank)} this month, tied with the person above you.`;
+    return Math.round(ahead.score) === Math.round(me.score)
+      ? `You are ${ordinal(me.rank)} this month, tied on score with the person above you.`
+      : `You are ${ordinal(me.rank)} this month, ${Math.max(1, Math.round(ahead.score - me.score))} points behind ${ordinal(ahead.rank)}.`;
   };
 
   return (
@@ -149,6 +151,15 @@ export default function Community({ ctx }: { ctx: Ctx }) {
           hint="Turn on to join the board"
         />
       </div>
+      {!optedIn && confirmJoin && (
+        <div role="group" aria-label="Confirm joining the community board" aria-live="polite">
+          <p><strong>Join the board?</strong> Your guardian name{doc.guardian ? ` (${doc.guardian.name} the ${doc.guardian.classId})` : ''} and this month's showing up counts will be public to everyone else on the board. Your real name, email, weight, measurements, and photos stay private. You can leave any time with the same switch.</p>
+          <div className="row">
+            <button className="primary" onClick={toggleOptIn} disabled={saving}>Yes, join the board</button>
+            <button onClick={() => setConfirmJoin(false)}>Not yet, stay off</button>
+          </div>
+        </div>
+      )}
       {!optedIn && (
         <>
           <p className="small muted">
@@ -166,7 +177,7 @@ export default function Community({ ctx }: { ctx: Ctx }) {
               <strong>Never shared:</strong> your real name, your email, your weight, your measurements, or your photos.
             </p>
             <p className="small muted">
-              Ranked on showing up only, not on strength or weight. Score: 10 points per workout, 5 per check-in, 2 per streak day, 1 per 10 cardio minutes. Top 5 shown, plus your own place. The board resets on the 1st of the month, so everyone starts fresh.
+              Ranked on showing up only, not on strength or weight. Score: 10 points per workout, 5 per check-in, 2 per streak day, 1 per 10 cardio minutes, up to 30 cardio points. Top 5 shown, plus your own place. The board resets on the 1st of the month, so everyone starts fresh.
             </p>
           </details>
         </>
@@ -186,7 +197,7 @@ export default function Community({ ctx }: { ctx: Ctx }) {
             <strong>Never shared:</strong> your real name, your email, your weight, your measurements, or your photos.
           </p>
           <p className="small muted">
-            Ranked on showing up only, not on strength or weight. Score: 10 points per workout, 5 per check-in, 2 per streak day, 1 per 10 cardio minutes. Top 5 shown, plus your own place. The board resets on the 1st of the month, so everyone starts fresh.
+            Ranked on showing up only, not on strength or weight. Score: 10 points per workout, 5 per check-in, 2 per streak day, 1 per 10 cardio minutes, up to 30 cardio points. Top 5 shown, plus your own place. The board resets on the 1st of the month, so everyone starts fresh.
           </p>
         </>
       )}
@@ -194,16 +205,6 @@ export default function Community({ ctx }: { ctx: Ctx }) {
       {!optedIn && !confirmJoin && (
         <p className="muted">The board is off. Turn it on to join in. You will get one more tap to confirm before your guardian name goes public.</p>
       )}
-      {!optedIn && confirmJoin && (
-        <div>
-          <p><strong>Join the board?</strong> Your guardian name{doc.guardian ? ` (${doc.guardian.name})` : ''} and this month's showing up counts will be public to everyone else on the board. Your real name, email, weight, measurements, and photos stay private. You can leave any time with the same switch.</p>
-          <div className="row">
-            <button className="primary" onClick={toggleOptIn} disabled={saving}>Yes, join the board</button>
-            <button onClick={() => setConfirmJoin(false)}>Not yet, stay off</button>
-          </div>
-        </div>
-      )}
-
       {optedIn && !doc.guardian && (
         <div>
           <p>Pick your guardian first. That name is what shows on the board, so nothing shows here until you do.</p>
@@ -217,7 +218,7 @@ export default function Community({ ctx }: { ctx: Ctx }) {
 
       {optedIn && doc.guardian && board && (
         <div>
-          <p><strong>{board.monthLabel}</strong> · {board.totalOptedIn} {board.totalOptedIn === 1 ? 'person' : 'people'} on the board this month.</p>
+          <p><strong>{board.monthLabel}</strong>{localOnly ? ' · your row only, from this device.' : ` · ${board.totalOptedIn} ${board.totalOptedIn === 1 ? 'person' : 'people'} on the board this month.`}</p>
           {localOnly && (
             <p className="small muted">The shared board could not be reached right now, so this is your row only, from this device.</p>
           )}

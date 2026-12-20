@@ -107,11 +107,23 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
         <div className="avatar" aria-hidden><BossAvatar id={BOSS_AVATAR[r.id]} /></div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <button
-            onClick={() => { setSelectedBoss(r.id); setBossHit(selectedBoss === r.id ? bossHit : `Now attacking: ${r.name}. The attack buttons are in Combat, above the boss list.`); }}
+            onClick={() => {
+              setSelectedBoss(r.id);
+              if (selectedBoss === r.id) return;
+              setBossHit(locked
+                ? `${r.name} is locked. Keep training and this round will open. Nothing here blocks your workouts.`
+                : hp <= 0
+                  ? `${r.name} is already beaten. Pick an open boss round to attack.`
+                  : `Now attacking: ${r.name}. The spell buttons are in Combat, above the boss list.`);
+            }}
             style={selectedBoss === r.id ? { background: '#124571', color: '#fff' } : {}}
             aria-pressed={selectedBoss === r.id}
           >
-            {selectedBoss === r.id ? 'Attacking: ' : 'Tap to attack: '}{r.name} · {r.land}
+            {locked
+              ? `Locked: ${r.name} · ${r.land}`
+              : hp <= 0
+                ? `Beaten: ${r.name} · ${r.land}`
+                : `${selectedBoss === r.id ? 'Attacking: ' : 'Tap to attack: '}${r.name} · ${r.land}`}
           </button>
           <div className="progress-bar boss-bar" style={{ marginTop: 8 }} role="progressbar" aria-label={`${r.name} health`} aria-valuemin={0} aria-valuemax={r.maxHp} aria-valuenow={Math.max(0, Math.min(hp, r.maxHp))} aria-valuetext={locked ? `${r.maxHp} HP, locked` : hp <= 0 ? 'Beaten' : `${hp} of ${r.maxHp} HP left`}>
             <div style={{ width: `${Math.max(0, Math.min(100, (hp / r.maxHp) * 100))}%` }} />
@@ -235,7 +247,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
           // Power Strike is named in line 1 at every level because
           // the charge meter in line 2 already talks about it.
           const spellList = SPELLS.filter((s) => s.id === 'second-wind' || mySpells.some((m) => m.id === s.id))
-            .map((s) => `${s.name} (${s.cost} mana, ${damageRange(s.damage)} damage)`)
+            .map((s) => `${s.name} (${s.cost} mana, ${damageRange(s.damage)} damage${s.id === 'second-wind' && level < 9 ? ', unlocks at Level 9' : ''})`)
             .join(', ');
           return (
             <>
@@ -247,7 +259,14 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
         })()}
         <p><strong>What to do here:</strong> {bossBeaten ? 'This boss is beaten. Pick another boss below, or keep training for the next land.' : !bossUnlocked ? 'This boss round is locked. Keep training and it will open. Nothing here blocks your workouts.' : castsLeftToday(doc) <= 0 ? 'You have used today\'s attacks. Log a check-in, sleep, cardio, or a workout tomorrow to earn more. Your workouts still count today.' : 'Tap one spell button below to attack. Each tap uses 1 attack for today, so tap once and read the result.'}</p>
         {bossRow(boss)}
-        <p className="small"><strong>Attacking:</strong> {boss.name}. {bossBeaten ? 'Already beaten.' : bossUnlocked ? `${bossHp} of ${boss.maxHp} HP left.` : `${boss.maxHp} HP · Locked. Keep training and this round will open.`} Attacks left today: {castsLeftToday(doc)}.</p>
+        <p className="small"><strong>{bossBeaten || !bossUnlocked ? 'Viewing:' : 'Attacking:'}</strong> {boss.name}. {bossBeaten ? 'Already beaten.' : bossUnlocked ? `${bossHp} of ${boss.maxHp} HP left.` : `${boss.maxHp} HP · Locked. Keep training and this round will open.`} Attacks left today: {castsLeftToday(doc)}.</p>
+        {(bossBeaten || !bossUnlocked) && firstOpen.id !== boss.id && bossUnlockedForDoc(doc, firstOpen) && hpOf(firstOpen) > 0 && (
+          <p>
+            <button className="primary" onClick={() => { setSelectedBoss(firstOpen.id); setBossHit(`Now attacking: ${firstOpen.name}. Tap one spell button below to attack.`); }}>
+              Attack the open boss: {firstOpen.name}
+            </button>
+          </p>
+        )}
         {mySpells.length === 0 && (
           <div>
             <p>No spells yet, because no guardian class is picked. Pick your guardian and your class spells show here.</p>
@@ -272,6 +291,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
               <span key={s.id}>
                 <button
                   disabled={!verdict.ok || castLock}
+                  aria-describedby={!verdict.ok ? `spell-reason-${s.id}` : undefined}
                   style={{ maxWidth: '100%', whiteSpace: 'normal', overflowWrap: 'anywhere' }}
                   onClick={() => {
                     if (castLock) return;
@@ -308,14 +328,14 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
                 >
                   {s.name} ({isChargedStrike ? 'charged, free' : `${s.cost} mana`}, {damageRange(s.damage)} damage)
                 </button>
-                {!verdict.ok && <span className="small muted" style={{ display: 'block', maxWidth: 260 }}>{reason}</span>}
+                {!verdict.ok && <span id={`spell-reason-${s.id}`} className="small muted" style={{ display: 'block', maxWidth: 260 }}>{reason}</span>}
               </span>
             );
           })}
         </div>
-        {bossHit && <p className="ok">{bossHit}</p>}
+        {bossHit && <p className="ok" role="status" aria-live="polite">{bossHit}</p>}
         <p className="small muted">Your class: {doc.guardian?.classId || 'not picked yet'}. {CLASSES.find((c) => c.id === doc.guardian?.classId)?.description || ''}</p>
-        <button onClick={() => setShowAllBosses((v) => !v)}>{showAllBosses ? 'Hide boss rounds' : 'Show all boss rounds'}</button>
+        <button onClick={() => setShowAllBosses((v) => !v)}>{showAllBosses ? 'Hide boss rounds' : `Show all boss rounds (${otherBosses.length} more)`}</button>
         {showAllBosses && otherBosses.map((r) => bossRow(r))}
       </details>
 
@@ -363,7 +383,7 @@ export default function Journey({ ctx }: { ctx: Ctx }) {
         {visibleCompanions.map((c) => creatureRow(c))}
         {showAllCompanions && hiddenCompanions.map((c) => creatureRow(c))}
         {hiddenCompanions.length > 0 && (
-          <button onClick={() => setShowAllCompanions((v) => !v)}>{showAllCompanions ? 'Hide companions' : 'Show all companions'}</button>
+          <button onClick={() => setShowAllCompanions((v) => !v)}>{showAllCompanions ? 'Hide companions' : `Show all companions (${hiddenCompanions.length} more)`}</button>
         )}
       </details>
 

@@ -102,6 +102,10 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
   const [showPartColors, setShowPartColors] = useState(false);
   const [skippedLook, setSkippedLook] = useState(Boolean(draft?.skippedLook));
   const [confirmSkip, setConfirmSkip] = useState(false);
+  // The skip button sits at the top and the bottom of Step 1, so a
+  // hurried beginner does not scroll the whole look picker to find
+  // it. The confirm opens next to the button that was tapped.
+  const [skipFrom, setSkipFrom] = useState<'top' | 'bottom'>('bottom');
   // Snapshot of the picks a skip replaced, so Skip can be undone.
   const [preSkip, setPreSkip] = useState<Partial<OnboardingDraft> | null>(null);
   const [nameError, setNameError] = useState('');
@@ -110,6 +114,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
   const savingRef = useRef(false);
   const nameRef = useRef<HTMLInputElement | null>(null);
   const phoneRef = useRef<HTMLInputElement | null>(null);
+  const whyRef = useRef<HTMLTextAreaElement | null>(null);
   const equipmentRef = useRef<HTMLDivElement | null>(null);
   const topRef = useRef<HTMLDivElement | null>(null);
   const prevStep = useRef(step);
@@ -230,7 +235,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
   function nextFromLook() {
     const clean = name.trim();
     if (!clean) {
-      setNameError('Your guardian needs a name first. Type one in the Guardian name box above, or tap "Skip the look for now" below and start as Brave Beginner.');
+      setNameError('Your guardian needs a name first. Type one in the Guardian name box above, or tap "Skip the look for now" on this screen and start as Brave Beginner.');
       nameRef.current?.focus();
       nameRef.current?.scrollIntoView({ block: 'center' });
       return;
@@ -250,6 +255,12 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
     if (equipment.length === 0) {
       setSaveError('Pick at least one equipment option above. If you have no gear, pick "Bodyweight only". Derek builds your workouts around what you pick here.');
       equipmentRef.current?.scrollIntoView({ block: 'start' });
+      return;
+    }
+    if (goal === 'own-words' && !why.trim()) {
+      setSaveError('You picked "Something else, in my own words" for your goal, but the words box is empty. Type your goal in "Why does it matter to you?" above, or pick a different goal. Derek builds your plan around this.');
+      whyRef.current?.focus();
+      whyRef.current?.scrollIntoView({ block: 'center' });
       return;
     }
     const phone = reminderPhone.trim();
@@ -280,7 +291,11 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
       d.reminderPhone = phone;
       d.reminderEmailOk = reminderEmailOk;
       d.reminderTextOk = phone ? reminderTextOk : false;
-      if (phone && !(d.reminderEmail || '').trim() && (d.email || '').trim()) d.reminderEmail = d.email.trim();
+      // Email reminders use the account email unless a different one
+      // is already saved. This used to require a phone number too, so
+      // email-only opt-ins saved as on with no address on file, and
+      // the Settings switch then sat checked and disabled.
+      if (reminderEmailOk && !(d.reminderEmail || '').trim() && (d.email || '').trim()) d.reminderEmail = d.email.trim();
       const gt = GOAL_TYPES.find((g) => g.id === goal);
       d.goals = [{ type: goal as never, label: gt?.label || 'My goal', why: why.trim(), started: new Date().toISOString() }];
       d.mainGoal = gt?.label || '';
@@ -291,6 +306,26 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
     // the bottom, under the workouts.
     go('train', undefined, 'assessment-retests');
   }
+
+  const renderSkip = (where: 'top' | 'bottom') => (
+    <div style={{ margin: '10px 0' }}>
+      <p className="small muted" style={{ margin: '0 0 8px' }}>
+        In a hurry? Skip the look and start as Brave Beginner, a Guardian with the standard look. You can customize later in Gear. You will still pick your goal and equipment next, so Derek can build the right plan.
+      </p>
+      {!(confirmSkip && skipFrom === where) && (
+        <button onClick={() => { setSkipFrom(where); if (lookTouched) setConfirmSkip(true); else doSkip(); }}>Skip the look for now</button>
+      )}
+      {confirmSkip && skipFrom === where && (
+        <div className="notice" role="alert">
+          <p><strong>Skip your picks?</strong> You have changed the look on this screen. Skipping clears those picks and starts you as Brave Beginner with the standard look. You can undo the skip on the next screen.</p>
+          <div className="row">
+            <button className="primary" onClick={doSkip} style={{ flex: '1 1 180px' }}>Yes, skip my picks</button>
+            <button onClick={() => setConfirmSkip(false)} style={{ flex: '1 1 180px' }}>Keep my picks</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 
   if (step === 1) {
     return (
@@ -305,7 +340,8 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
           <li>After Derek approves it, find your next step on Today and start your first workout.</li>
         </ol>
         <p className="small muted">Nothing here is a test you can fail. The assessment finds where to start, so the plan fits you. Your picks save on this device as you go, so you can leave and come back.</p>
-        <p>Your guardian is your character in the game. They walk the journey with you. Pick a class, then give them a name. You can customize later in Gear, so this does not have to be perfect.</p>
+        <p>Your guardian is your character in the game. They walk the journey with you. Pick a class, then give them a name. You can customize later in Gear, so this does not have to be perfect. You can change class later in Gear too: your spells (your game moves) and workout focus change, and your progress stays.</p>
+        {renderSkip('top')}
         {CLASSES.map((c) => (
           <div key={c.id} className="card" style={{ margin: '8px 0', ...(classId === c.id ? { borderColor: '#124571', borderWidth: 2 } : {}) }}>
             <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: 0 }}>
@@ -386,7 +422,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
           maxLength={40}
           autoComplete="off"
         />
-        <p className="small muted">This is your character's name, not yours. It can be anything you like.</p>
+        <p className="small muted">This is your character's name, not yours. It can be anything you like. One warning: if you turn on the community board later, your guardian name is public there, so do not use your real full name if you want to stay anonymous. Your real name, email, weight, and photos are never on that board.</p>
         <div className="grid2">
           <div>
             <label htmlFor="g-color">Overall color</label>
@@ -437,25 +473,9 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
           <button className="primary" onClick={nextFromLook} style={{ flex: '1 1 220px', minHeight: 56 }}>Next: my goal and equipment</button>
         </div>
         {!name.trim() && (
-          <p className="small muted" style={{ marginTop: 8 }}>Type a guardian name above to use Next, or skip the look below.</p>
+          <p className="small muted" style={{ marginTop: 8 }}>Type a guardian name above to use Next, or skip the look.</p>
         )}
-        <p className="small muted" style={{ marginTop: 10 }}>
-          In a hurry? Skip the look and start as Brave Beginner, a Guardian with the standard look. You can customize later in Gear. You will still pick your goal and equipment next, so Derek can build the right plan.
-        </p>
-        {!confirmSkip && (
-          <p>
-            <button onClick={() => (lookTouched ? setConfirmSkip(true) : doSkip())}>Skip the look for now</button>
-          </p>
-        )}
-        {confirmSkip && (
-          <div className="notice" role="alert">
-            <p><strong>Skip your picks?</strong> You have changed the look above. Skipping clears those picks and starts you as Brave Beginner with the standard look. You can undo the skip on the next screen.</p>
-            <div className="row">
-              <button className="primary" onClick={doSkip} style={{ flex: '1 1 180px' }}>Yes, skip my picks</button>
-              <button onClick={() => setConfirmSkip(false)} style={{ flex: '1 1 180px' }}>Keep my picks</button>
-            </div>
-          </div>
-        )}
+        {renderSkip('bottom')}
       </div>
     );
   }
@@ -488,8 +508,9 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
           </option>
         ))}
       </select>
-      <label htmlFor="g-why">Why does it matter to you? (optional)</label>
-      <textarea id="g-why" rows={2} value={why} onChange={(e) => setWhy(e.target.value)} placeholder="In your own words" maxLength={300} />
+      <label htmlFor="g-why">Why does it matter to you?{goal === 'own-words' ? ' (type your goal here)' : ' (optional)'}</label>
+      <textarea id="g-why" ref={whyRef} rows={2} value={why} onChange={(e) => { setWhy(e.target.value); setSaveError(''); }} placeholder="In your own words" maxLength={300} />
+      {why.length > 240 && <p className="small muted">{why.length} of 300 characters. The box stops at 300, so keep the last part short.</p>}
       <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>How do you want to check in with Derek?</p>
       <div className="row" role="group" aria-label="Check-in type">
         {([['text', 'Text check-in in the app'], ['live-call', 'Live video call with Derek']] as const).map(([v, label]) => (
@@ -510,7 +531,7 @@ export default function Onboarding({ ctx }: { ctx: Ctx }) {
       {checkinMode === 'text' ? (
         <p className="small muted">Daily only. You check in inside the app every day. No call.</p>
       ) : (
-        <p className="small muted">Video calls are 30 minutes each, at most once a week. You request times in the app, Derek confirms the time and sends the call link, or you schedule it outside the app.</p>
+        <p className="small muted">Video calls are 30 minutes each, at most once a week. You request times in the app, Derek confirms the time and sends the call link, or you schedule it outside the app. The app itself does not do the video call, so you need a phone or computer that can open Derek's link.</p>
       )}
       <p className="small muted">You can change this later on Today.</p>
       {checkinMode === 'live-call' && (

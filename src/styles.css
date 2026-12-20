@@ -51,7 +51,7 @@ h1 { font-size: 1.6rem; }
 h2 { font-size: 1.25rem; }
 h3 { font-size: 1.05rem; }
 p { margin: 0 0 10px; }
-a { color: var(--blue); }
+a { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
 button {
   font: inherit; cursor: pointer; border-radius: 12px;
   border: 1px solid var(--line); background: #fff; color: var(--navy);
@@ -71,16 +71,18 @@ button {
 button:active:not(:disabled) { transform: scale(0.94); filter: brightness(0.8); background: #dbe7f2; }
 button.primary:active:not(:disabled) { transform: scale(0.94); filter: brightness(1.3); }
 button.gold:active:not(:disabled) { transform: scale(0.94); filter: brightness(0.8); }
-button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+button:focus-visible { outline: 3px solid var(--navy); outline-offset: 2px; box-shadow: 0 0 0 6px var(--gold); }
 /* Keyboard focus must be visible on everything a keyboard can reach,
    not just buttons (Dec 18, 2026 audit): links, summary rows, text
    fields, selects, checkboxes, and anything with a tabindex. */
 a:focus-visible, summary:focus-visible, [tabindex]:focus-visible,
 .button-like:focus-visible {
-  outline: 3px solid var(--gold); outline-offset: 2px; border-radius: 8px;
+  outline: 3px solid var(--navy); outline-offset: 2px; border-radius: 8px;
+  box-shadow: 0 0 0 6px var(--gold);
 }
 input:focus-visible, select:focus-visible, textarea:focus-visible {
-  outline: 3px solid var(--gold); outline-offset: 1px; border-color: var(--navy);
+  outline: 3px solid var(--navy); outline-offset: 1px; border-color: var(--navy);
+  box-shadow: 0 0 0 5px var(--gold);
 }
 /* A span used as a file-picker button (Pick a video / Pick a photo):
    it had no button styling at all, so it looked like plain text. */
@@ -110,7 +112,8 @@ label > input[type='file'] {
   opacity: 0; cursor: pointer;
 }
 label:has(> input[type='file']:focus-visible) .button-like {
-  outline: 3px solid var(--gold); outline-offset: 2px;
+  outline: 3px solid var(--navy); outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--gold);
 }
 label:has(> input[type='file']:active) .button-like {
   transform: scale(0.94); filter: brightness(0.8); background: #dbe7f2;
@@ -123,7 +126,7 @@ label:has(> input[type='file']:active) .button-like {
   background: #fff; color: var(--navy); font-weight: 700;
   border: 2px solid var(--gold); border-radius: 999px;
   box-shadow: 0 6px 24px rgba(18, 69, 113, 0.35);
-  padding: 10px 18px; text-align: center;
+  padding: 10px 18px; text-align: center; overflow-wrap: anywhere;
   animation: toast-in 0.18s ease-out;
   /* A plain toast is read-only: taps pass straight through it to the
      button underneath. The reward popup opts back in below, because
@@ -165,7 +168,7 @@ button.primary {
   color: #fff; border: none; font-weight: 700;
 }
 button.gold { background: var(--gold); color: #231a00; border: none; font-weight: 700; }
-button:disabled { opacity: 0.55; cursor: not-allowed; }
+button:disabled { opacity: 0.72; cursor: not-allowed; }
 input, select, textarea {
   font: inherit; width: 100%; padding: 12px; border-radius: 12px;
   border: 1px solid var(--line); background: #fff; color: var(--ink);
@@ -224,8 +227,9 @@ html {
    adds height to the row.
    Labels wrap instead of ellipsizing (dummy-proof round 2): the gap
    and padding were tightened so the longest label ("Progress", at
-   0.65rem in the app's own Quest Sans Bold, with -0.2px
-   letter-spacing) fits its ~52px tab on a 360px phone, and on a
+   0.7rem in the app's own Quest Sans Bold, with -0.2px
+   letter-spacing, round 3 bump from 0.65rem) fits or wraps in its
+   ~52px tab on a 360px phone, and on a
    narrower phone or in Large text it wraps to a second line and the
    button grows taller rather than cutting the word off. Do not add a
    7th tab: 7 tabs would wrap to a second row and break this layout. */
@@ -238,7 +242,7 @@ html {
 }
 .nav button {
   position: relative; border: 1.5px solid #b9cfe2; background: #fff; min-height: 52px; min-width: 0;
-  padding: 5px 0; font-size: 0.65rem; color: var(--navy);
+  padding: 5px 0; font-size: 0.7rem; color: var(--navy);
   font-weight: 700; border-radius: 10px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
 }
@@ -396,7 +400,7 @@ details:not(.card) > .card.gold-frame {
 .attention-badge {
   display: inline-flex; align-items: center; gap: 5px; margin-left: 8px;
   background: #c0392b; color: #fff; border-radius: 999px;
-  padding: 2px 8px; font-size: 0.68rem; font-weight: 800; line-height: 1.4;
+  padding: 3px 9px; font-size: 0.78rem; font-weight: 800; line-height: 1.4;
   vertical-align: middle; white-space: nowrap;
 }
 .attention-dot { width: 7px; height: 7px; border-radius: 50%; background: #fff; flex-shrink: 0; }
@@ -554,7 +558,7 @@ details:not(.card) > .card.gold-frame {
   0% { transform: translateX(-90px) skewX(-12deg); }
   55%, 100% { transform: translateX(760px) skewX(-12deg); }
 }
-.gear-item:not(.earned) { opacity: 0.75; }
+.gear-item:not(.earned) { opacity: 0.88; }
 .gear-item.rarity-common { border-color: var(--line); }
 .gear-item.rarity-rare {
   border: 2px solid #2f6fd0; background: #f0f6fe;
@@ -605,7 +609,7 @@ details:not(.card) > .card.gold-frame {
 /* Equipment checklist: one item per line, checkbox, name, short note. */
 .equip-list { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
 .equip-list label {
-  display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 9px 10px;
+  display: flex; gap: 10px; align-items: center; min-height: 48px; margin: 0; padding: 9px 10px;
   border: 1px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; font-weight: 400;
 }
 .equip-list label:has(input:checked) { border-color: var(--blue); background: var(--blue-light); }
@@ -676,7 +680,7 @@ details:not(.card) > .card.gold-frame {
 }
 .map { font-size: 1.1rem; line-height: 1.9; }
 .map .land { font-weight: 700; color: var(--navy); }
-.map .locked { opacity: 0.45; }
+.map .locked { opacity: 0.62; }
 .scale { display: flex; justify-content: space-between; font-size: 0.85rem; color: var(--muted); }
 .scale-center { text-align: center; font-weight: 700; color: var(--navy); }
 table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
@@ -732,18 +736,18 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line
    scattered the state and hint under the toggle with a white void. */
 .switch-wrap { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; flex-shrink: 0; }
 .switch {
-  position: relative; width: 84px; height: 44px; min-height: 44px; padding: 0;
+  position: relative; width: 88px; height: 48px; min-height: 48px; padding: 0;
   border-radius: 999px; border: 2px solid var(--line); background: #d7e3ee;
   display: block; flex-shrink: 0; transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, transform 0.08s ease, filter 0.15s ease;
 }
 .switch:active:not(:disabled) { transform: scale(0.93); filter: brightness(0.85); }
 .switch-on { background: var(--navy); border-color: var(--navy); box-shadow: 0 0 14px rgba(11, 85, 146, 0.55); }
 .switch-thumb {
-  position: absolute; top: 3px; left: 4px; width: 34px; height: 34px; border-radius: 50%;
+  position: absolute; top: 5px; left: 4px; width: 34px; height: 34px; border-radius: 50%;
   background: #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
   transition: transform 0.25s ease; z-index: 2;
 }
-.switch-on .switch-thumb { transform: translateX(38px); }
+.switch-on .switch-thumb { transform: translateX(42px); }
 .switch-track-label {
   position: absolute; top: 50%; transform: translateY(-50%);
   font-size: 0.68rem; font-weight: 700; z-index: 1;
@@ -762,7 +766,7 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line
    Big thumb for thumbs on a phone, and for Large text. */
 input[type='range'] {
   -webkit-appearance: none; appearance: none;
-  width: 100%; min-height: 44px; padding: 0; border: none; background: transparent;
+  width: 100%; min-height: 48px; padding: 0; border: none; background: transparent;
   accent-color: var(--navy); cursor: pointer;
 }
 input[type='range']::-webkit-slider-runnable-track {
@@ -786,7 +790,7 @@ input[type='range']::-moz-range-thumb {
   background: var(--gold); border: 3px solid var(--navy);
   box-shadow: 0 2px 6px rgba(18, 69, 113, 0.35);
 }
-input[type='range']:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; border-radius: 12px; }
+input[type='range']:focus-visible { outline: 3px solid var(--navy); outline-offset: 2px; border-radius: 12px; box-shadow: 0 0 0 6px var(--gold); }
 .range-labels { display: flex; justify-content: space-between; gap: 8px; font-size: 0.85rem; color: var(--muted); margin-top: -4px; }
 .focus-slider { margin: 0 0 14px; }
 .focus-slider label { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-weight: 600; margin: 0; }
@@ -813,7 +817,7 @@ footer.appfoot .appfoot-line { margin: 14px 0 0; }
 .guided-title { font-weight: 700; font-size: 1.1rem; margin: 0; }
 .guided-num { display: inline-flex; align-items: center; justify-content: center; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--navy); color: #fff; font-size: 1rem; vertical-align: middle; }
 .guided-big { min-height: 56px; font-size: 1.1rem; padding: 12px 22px; }
-.guided-undo { min-height: 40px; }
+.guided-undo { min-height: 48px; }
 
 /* Reward popup (Dec 19, 2026): picture plus exactly what was earned. */
 .reward-popup {
@@ -845,7 +849,7 @@ html, body { overflow-x: hidden; }
 .card, .notice, .error, .ok, button, label, p, li, summary { overflow-wrap: break-word; }
 button { max-width: 100%; white-space: normal; }
 input, select, textarea { font-size: max(16px, 1rem); max-width: 100%; }
-input[type='checkbox'], input[type='radio'] { width: 26px; height: 26px; min-height: 26px; accent-color: var(--navy); flex-shrink: 0; }
+input[type='checkbox'], input[type='radio'] { width: 28px; height: 28px; min-height: 28px; accent-color: var(--navy); flex-shrink: 0; }
 label:has(> input[type='checkbox']), label:has(> input[type='radio']) { min-height: 48px; display: flex; align-items: center; gap: 10px; cursor: pointer; }
 a { overflow-wrap: anywhere; }
 img, svg { max-width: 100%; }
@@ -869,4 +873,19 @@ img, svg { max-width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .nav { transition: none; }
+}
+
+/* Dummy-proof round 3 (Coach + global accessibility): placeholder
+   text is instruction text for older adults, keep it readable.
+   Forced-colors (Windows high contrast) keeps a visible focus ring
+   and badge edges when backgrounds are stripped. */
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+@media (forced-colors: active) {
+  button:focus-visible, a:focus-visible, summary:focus-visible,
+  [tabindex]:focus-visible, .button-like:focus-visible,
+  input:focus-visible, select:focus-visible, textarea:focus-visible {
+    outline: 3px solid Highlight; box-shadow: none;
+  }
+  .attention-badge, .nav button .badge, .switch { border: 2px solid ButtonText; }
+  .switch-thumb { border: 2px solid ButtonText; }
 }

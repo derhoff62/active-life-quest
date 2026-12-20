@@ -24,7 +24,7 @@ function plainHow(how: string): string {
 export default function Gear({ ctx }: { ctx: Ctx }) {
   const { doc, go } = ctx;
   const earnedIds = doc.badges || [];
-  const earnedCount = earnedIds.length;
+  const earnedCount = BADGES.filter((b) => earnedIds.includes(b.id)).length;
   // Next to aim at: the first two unearned badges, in group order.
   // Locked badges never show their name, only what to do to earn them.
   const nextUp = BADGE_GROUPS.flatMap((g) =>
@@ -43,9 +43,6 @@ export default function Gear({ ctx }: { ctx: Ctx }) {
           <strong>Badges ({earnedCount} of {BADGES.length} earned)</strong>
         </summary>
         <p className="small muted">Tap All badges below to see every badge and what to do to earn it.</p>
-        <p>
-          <strong>{earnedCount} of {BADGES.length} earned.</strong>
-        </p>
         {nextUp.length > 0 && (
           <div>
             <p className="small muted" style={{ marginBottom: 4 }}>Next to aim at:</p>

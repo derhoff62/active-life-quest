@@ -27,6 +27,10 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
   const [sleepMsg, setSleepMsg] = useState('');
   const [sleepBusy, setSleepBusy] = useState(false);
   const [undoArm, setUndoArm] = useState(false);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  // Extreme hours take a second tap, so a slider left at 0 or 12
+  // cannot log by one accidental tap and earn XP for it.
+  const [extremeArm, setExtremeArm] = useState(false);
 
   const lastSleep = (doc.sleep || [])[(doc.sleep || []).length - 1] as { date?: string; hours?: number } | undefined;
   const lastCheckin = (doc.checkins || [])[(doc.checkins || []).length - 1] as { energy?: number; sleepHours?: number; soreness?: number } | undefined;
@@ -108,6 +112,12 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
 
   function logSleep() {
     if (sleepBusy) return;
+    if ((sleepH < 4 || sleepH > 11) && !extremeArm) {
+      setExtremeArm(true);
+      setSleepMsg(`That is ${fmtHours(sleepH)}. Check the slider. If it is right, tap the button again to log it.`);
+      return;
+    }
+    setExtremeArm(false);
     const check = sanityCheck('sleepHours', sleepH);
     if (!check.ok) {
       setSleepMsg(check.reason);
@@ -210,17 +220,17 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
             <label htmlFor="sleep-hours">Hours you slept last night, the night ending this morning: {fmtHours(sleepH)}</label>
             <p className="small muted" style={{ margin: '2px 0' }}>Move the slider, or use the minus and plus buttons. Half hours count. XP means experience points, earned for showing up. Mana is the fuel for your spells in a boss round.</p>
             <div className="row" style={{ alignItems: 'center' }}>
-              <button type="button" aria-label="Half an hour less" disabled={sleepH <= 0} onClick={() => setSleepH((v) => Math.max(0, v - 0.5))}>Minus half hour</button>
-              <button type="button" aria-label="Half an hour more" disabled={sleepH >= 12} onClick={() => setSleepH((v) => Math.min(12, v + 0.5))}>Plus half hour</button>
+              <button type="button" aria-label="Half an hour less" disabled={sleepH <= 0} onClick={() => { setExtremeArm(false); setSleepMsg(''); setSleepH((v) => Math.max(0, v - 0.5)); }}>Minus half hour</button>
+              <button type="button" aria-label="Half an hour more" disabled={sleepH >= 12} onClick={() => { setExtremeArm(false); setSleepMsg(''); setSleepH((v) => Math.min(12, v + 0.5)); }}>Plus half hour</button>
             </div>
-            <input id="sleep-hours" type="range" min={0} max={12} step={0.5} value={sleepH} onChange={(e) => setSleepH(Number(e.target.value))} aria-valuetext={fmtHours(sleepH)} />
+            <input id="sleep-hours" type="range" min={0} max={12} step={0.5} value={sleepH} onChange={(e) => { setExtremeArm(false); setSleepH(Number(e.target.value)); }} aria-valuetext={fmtHours(sleepH)} />
             <div className="row" style={{ justifyContent: 'space-between' }} aria-hidden>
               <span className="small muted">0 hours</span>
               <span className="small muted">6 hours</span>
               <span className="small muted">12 hours</span>
             </div>
             {(sleepH < 4 || sleepH > 11) && (
-              <p className="error" role="alert">That is {fmtHours(sleepH)}. Check the slider before you log. If it is right, log it. A wrong log can be undone after.</p>
+              <p className="error" role="alert">That is {fmtHours(sleepH)}. Check the slider before you log. If it is right, you will tap twice to log it. A wrong log can be undone after.</p>
             )}
             <button
               className="primary"
@@ -228,18 +238,50 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
               disabled={sleepBusy}
               onClick={logSleep}
             >
-              {sleepBusy ? 'Saving…' : `Log ${fmtHours(sleepH)} of sleep (+5 XP${met.has('mara') ? ', +5 from Mara' : ''})`}
+              {sleepBusy ? 'Saving…' : extremeArm ? `Tap again to log ${fmtHours(sleepH)} of sleep` : `Log ${fmtHours(sleepH)} of sleep (+5 XP${met.has('mara') ? ', +5 from Mara' : ''})`}
             </button>
-            {sleepMsg && <p className={sleepMsg.startsWith('Sleep log removed') ? 'error' : 'ok'} role="status">{sleepMsg}</p>}
+            {sleepMsg && <p className={sleepMsg.startsWith('Sleep log removed') || sleepMsg.startsWith('That is') ? 'error' : 'ok'} role={sleepMsg.startsWith('That is') ? 'alert' : 'status'}>{sleepMsg}</p>}
           </div>
         )}
         {recent.length > 0 && (
           <div style={{ marginTop: 10 }}>
-            {recent.map((s) => (
-              <p key={s.id} className="small" style={{ margin: '2px 0' }}>
-                Night ending {new Date(String(s.date)).toLocaleDateString()}: {Number((s as { hours?: number }).hours ?? 0)} {Number((s as { hours?: number }).hours ?? 0) === 1 ? 'hour' : 'hours'}
-              </p>
-            ))}
+            <p className="small muted">Wrong night below? Delete it. Today's sleep is undone with the Undo button above instead. Only your 5 most recent nights show here.</p>
+            {recent.map((s) => {
+              const confirming = deleteId === s.id;
+              const isToday = loggedToday([s]);
+              return (
+                <div key={s.id} className="row" style={{ margin: '4px 0' }}>
+                  <span className="small" style={{ flex: '1 1 12rem' }}>
+                    Night ending {new Date(String(s.date)).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}: {Number((s as { hours?: number }).hours ?? 0)} {Number((s as { hours?: number }).hours ?? 0) === 1 ? 'hour' : 'hours'}{isToday ? ' (today)' : ''}
+                  </span>
+                  {!isToday && (
+                    <>
+                      <button
+                        type="button"
+                        aria-label={confirming ? 'Tap again to delete this sleep entry' : 'Delete this sleep entry'}
+                        onClick={() => {
+                          if (!confirming) { setDeleteId(s.id); return; }
+                          setDeleteId(null);
+                          update((d) => {
+                            const i = (d.sleep || []).findIndex((x) => x.id === s.id);
+                            if (i < 0) return;
+                            const removed = d.sleep[i] as { xpGain?: number; manaGain?: boolean };
+                            d.sleep.splice(i, 1);
+                            if (removed.xpGain) d.xp = Math.max(0, d.xp - removed.xpGain);
+                            if (removed.manaGain) d.mana = Math.max(0, d.mana - 1);
+                          });
+                          setSleepMsg('Sleep entry deleted.');
+                          toast('Sleep entry deleted.');
+                        }}
+                      >
+                        {confirming ? 'Tap again to delete' : 'Delete'}
+                      </button>
+                      {confirming && <button type="button" onClick={() => setDeleteId(null)}>Keep it</button>}
+                    </>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </details>
@@ -257,7 +299,7 @@ export default function Sleep({ ctx }: { ctx: Ctx }) {
           )}
           <p className="small muted">The full trend, with every metric, is in Progress, under Metrics.</p>
         </details>
-        <button onClick={() => go('progress')}>See Metrics in Progress</button>
+        <button onClick={() => go('progress', undefined, 'progress-metrics')}>See Metrics in Progress</button>
       </div>
 
       <details className="card">

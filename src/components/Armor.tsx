@@ -169,12 +169,12 @@ function GearCard({ piece, earned, equipped, expanded, onToggleEquip, onToggleDe
         )}
         <div className="row" style={{ gap: 6, marginTop: 6 }}>
           {onToggleDetails && (
-            <button type="button" onClick={onToggleDetails} aria-expanded={!!expanded}>
+            <button type="button" onClick={onToggleDetails} aria-expanded={!!expanded} aria-label={`${expanded ? 'Hide details for' : 'Details for'} ${piece.name}`}>
               {expanded ? 'Hide details' : 'Details'}
             </button>
           )}
           {earned && onToggleEquip && (
-            <button type="button" onClick={onToggleEquip}>
+            <button type="button" onClick={onToggleEquip} aria-label={`${equipped ? 'Unequip' : 'Equip'} ${piece.name}`}>
               {equipped ? 'Unequip' : `Equip ${equipSlot(piece) === 'weapon' ? 'weapon' : 'armor'}`}
             </button>
           )}
@@ -332,15 +332,23 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
     const slot = equipSlot(piece);
     if (slot === 'weapon') {
       const isEquipped = doc.guardian.equippedWeaponId === piece.id;
+      const replaced = !isEquipped && doc.guardian.equippedWeaponId
+        ? ARMOR.find((a) => a.id === doc.guardian?.equippedWeaponId)
+        : undefined;
       update((d) => {
         if (!d.guardian) return;
         d.guardian.equippedWeaponId = isEquipped ? undefined : piece.id;
       });
-      showToast(isEquipped ? `Unequipped ${piece.name}.` : `Equipped ${piece.name}.`);
+      showToast(isEquipped
+        ? `Unequipped ${piece.name}. No weapon equipped now.`
+        : `Equipped ${piece.name}.${replaced ? ` It replaced ${replaced.name}, which is still yours.` : ''}`);
       return;
     }
     const kind = armorKind(piece);
     const isEquipped = equippedArmorPieces(doc.guardian).some((p) => p.id === piece.id);
+    const replaced = !isEquipped
+      ? equippedArmorPieces(doc.guardian).find((p) => armorKind(p) === kind)
+      : undefined;
     update((d) => {
       if (!d.guardian) return;
       const byKind = { ...(d.guardian.equippedArmorByKind || {}) };
@@ -348,7 +356,9 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
       else byKind[kind] = piece.id;
       d.guardian.equippedArmorByKind = byKind;
     });
-    showToast(isEquipped ? `Unequipped ${piece.name}.` : `Equipped ${piece.name}.`);
+    showToast(isEquipped
+      ? `Unequipped ${piece.name}.`
+      : `Equipped ${piece.name}.${replaced ? ` It replaced ${replaced.name} in that spot. ${replaced.name} is still yours.` : ''}`);
   };
 
   return (
@@ -365,8 +375,10 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
 
         <div className="creature">
           <div>
-            {doc.guardian && (
+            {doc.guardian ? (
               <p className="small muted">Change class, color, gem, cape, look, skin color, or name in Customize guardian below. Your XP, level, and earned gear stay. Once earned, gear is yours to keep.</p>
+            ) : (
+              <p className="small"><strong>No guardian picked yet.</strong> Tap Customize guardian, make it yours, then tap Save guardian at the bottom of that box. Nothing is saved until you tap Save guardian.</p>
             )}
             {/* TOGGLE, not open-only: the old handler called
                 openCustomize() every time, which always ran
@@ -415,7 +427,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
             placeholder="e.g. Brave Beginner"
             maxLength={40}
           />
-          <p className="small muted">Up to 40 characters. {draft.name.trim() ? '' : 'Give your guardian a name to save.'}</p>
+          <p className="small muted">{draft.name.length} of 40 characters. This name is public if you join the community board, so use a guardian name, not your real name. {draft.name.trim() ? '' : 'Give your guardian a name to save.'}</p>
           <label htmlFor="g-custom-class">Class</label>
           <select
             id="g-custom-class"
@@ -428,7 +440,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           <label>Guardian look</label>
           <div className="row">
             {(['Female', 'Male'] as const).map((l) => (
-              <button key={l} type="button" aria-pressed={draft.look === l} onClick={() => setDraft((d) => ({ ...d, look: l, hair: DEFAULT_HAIR[l] }))} style={draft.look === l ? { background: '#124571', color: '#fff' } : {}}>
+              <button key={l} type="button" aria-pressed={draft.look === l} onClick={() => setDraft((d) => ({ ...d, look: l, hair: d.hair && HAIR_OPTIONS[l].includes(d.hair) ? d.hair : DEFAULT_HAIR[l] }))} style={draft.look === l ? { background: '#124571', color: '#fff' } : {}}>
                 {l}
               </button>
             ))}
@@ -619,7 +631,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
         <div className="creature">
           <div>
             <p>
-              {earnedCount} {earnedCount === 1 ? 'piece' : 'pieces'} earned
+              {earnedCount} of {ARMOR.length} {earnedCount === 1 ? 'piece' : 'pieces'} earned
               {next ? ` · Next: ${nextHidden ? '??? (hidden until earned)' : next.name}` : ''}
             </p>
             <p className="small muted">Armor and weapons never block a workout, quest, check-in, or retest. They are earned, one at a time, from real milestones. Once earned, gear is yours to keep: a broken streak, a lighter cardio week, or switching class does not take earned gear away.</p>
@@ -657,6 +669,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
       <details className="card" id="gear-list" onToggle={(e) => setGearListOpen((e.target as HTMLDetailsElement).open)}>
         <summary>
           <strong>All gear</strong>
+          {newGearAttention && <AttentionBadge />}
         </summary>
         <p className="small muted">
           {earnedCount} of {ARMOR.length} pieces earned. Grouped by type, earned pieces first in each group.

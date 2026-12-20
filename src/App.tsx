@@ -862,6 +862,7 @@ export default function App() {
   // In local mode there is no server profile, so keep the old behaviour.
   const handleAuth = (a: { email: string; displayName: string }) => {
     setAuthPrefillEmail('');
+    setAuthNotice('');
     setAuth(a);
     saveLocalAuth(a);
     if (!serverMode) {
@@ -897,6 +898,7 @@ export default function App() {
     signedOutDoc.largeText = !!doc?.largeText;
     setDoc(signedOutDoc);
     saveLocal(signedOutDoc);
+    setAuthNotice('');
     if (!logoutOk) {
       setAuthNotice('Sign-out could not be confirmed. If this is a shared device, close this tab now so no one else can open your account.');
     }
@@ -932,7 +934,7 @@ export default function App() {
 
   if (loadError && auth) {
     return (
-      <div className="app">
+      <div className={`app${doc?.largeText ? ' large-text' : ''}`}>
         <div className="banner banner-with-mark">
           <img className="banner-mark" src={RUNNER_MARK} alt="" aria-hidden="true" />
           <div>
@@ -975,7 +977,7 @@ export default function App() {
 
   if (loading || !doc) {
     return (
-      <div className="app">
+      <div className={`app${doc?.largeText ? ' large-text' : ''}`}>
         <div className="banner banner-with-mark">
           <img className="banner-mark" src={RUNNER_MARK} alt="" aria-hidden="true" />
           <div>
@@ -1004,10 +1006,25 @@ export default function App() {
             largeText={!!doc.largeText}
             onTextSize={(large) => update((d) => { d.largeText = large; })}
             initialEmail={authPrefillEmail || undefined}
-            initialMode={authPrefillEmail ? 'login' : undefined}
+            initialMode={authPrefillEmail || authNotice ? 'login' : undefined}
           />
           <footer className="appfoot">
-            Active Life Personal Training by Derek. Derek cannot fix, treat, diagnose, or cure pain. Move better with less discomfort. For sharp, new, worsening, or non-improving pain, see a doctor or physical therapist.
+            <div className="row">
+              <button
+                className="primary"
+                onClick={() => {
+                  window.location.href = derekMailto(
+                    'Active Life Quest help',
+                    'Hi Derek, I need help signing in to Active Life Quest.',
+                  );
+                }}
+              >
+                Need help? Email Derek
+              </button>
+            </div>
+            <p className="appfoot-line">
+              Active Life Personal Training by Derek. Derek cannot fix, treat, diagnose, or cure pain. Move better with less discomfort. For sharp, new, worsening, or non-improving pain, see a doctor or physical therapist.
+            </p>
           </footer>
         </div>
       </div>
@@ -1259,7 +1276,7 @@ export default function App() {
                 so it lives here in the footer instead, on every tab, with
                 the unread count when Derek has messages to review. */}
             <button onClick={() => go('coach')}>
-              Coach sign-in{badges.coach?.count ? ` (${badges.coach.count})` : ''}
+              Coach sign-in (Derek only){badges.coach?.count ? ` (${badges.coach.count})` : ''}
             </button>
             <button onClick={() => go('settings')} aria-current={tab === 'settings' ? 'page' : undefined}>
               Settings

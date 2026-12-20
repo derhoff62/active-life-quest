@@ -89,6 +89,8 @@ export default function ToastHost() {
   const showingRef = useRef(false);
   const timersRef = useRef<number[]>([]);
   const dismissRef = useRef<() => void>(() => {});
+  const currentRef = useRef<ToastItem | null>(null);
+  const interactRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     const clearTimers = () => {
@@ -100,10 +102,12 @@ export default function ToastHost() {
       const next = queueRef.current.shift();
       if (!next) {
         showingRef.current = false;
+        currentRef.current = null;
         setToast(null);
         return;
       }
       showingRef.current = true;
+      currentRef.current = next;
       setLeaving(false);
       setToast(next);
       // Reward popups get read time per line, older-adult readable.
@@ -113,7 +117,23 @@ export default function ToastHost() {
     };
     const dismiss = () => showNext();
     dismissRef.current = dismiss;
+    // Reading or scrolling a reward popup restarts its clock, so it
+    // never vanishes mid-read. Got it still closes it at once.
+    interactRef.current = () => {
+      if (!currentRef.current?.rewards) return;
+      clearTimers();
+      setLeaving(false);
+      timersRef.current.push(window.setTimeout(() => setLeaving(true), 10000));
+      timersRef.current.push(window.setTimeout(showNext, 10400));
+    };
     const unsub = subscribeToast((t) => {
+      // The same plain toast again (double tap, repeated save) does
+      // not queue a second copy behind the first.
+      if (!t.rewards) {
+        const last = queueRef.current[queueRef.current.length - 1];
+        if ((currentRef.current && !currentRef.current.rewards && currentRef.current.text === t.text)
+          || (last && !last.rewards && last.text === t.text)) return;
+      }
       if (queueRef.current.length >= 6) {
         const dropIdx = queueRef.current.findIndex((q) => !q.rewards);
         if (dropIdx >= 0) queueRef.current.splice(dropIdx, 1);
@@ -129,7 +149,16 @@ export default function ToastHost() {
   if (!toast) return null;
   if (toast.rewards) {
     return (
-      <div key={toast.id} className={`toast reward-popup${leaving ? ' toast-leaving' : ''}`} role="status" aria-live="polite">
+      <div
+        key={toast.id}
+        className={`toast reward-popup${leaving ? ' toast-leaving' : ''}`}
+        role="status"
+        aria-live="polite"
+        onPointerDown={() => interactRef.current()}
+        onFocus={() => interactRef.current()}
+        onScroll={() => interactRef.current()}
+        onKeyDown={(e) => { if (e.key === 'Escape') dismissRef.current(); }}
+      >
         <p className="reward-title">You earned</p>
         <ul className="reward-lines">
           {toast.rewards.map((r, i) => (

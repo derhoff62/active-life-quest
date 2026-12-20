@@ -415,6 +415,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
   const [todayOnlySwap, setTodayOnlySwap] = useState<Record<string, string>>(ticksForSaved?.swaps || {});
   const [correctivePain, setCorrectivePain] = useState<Record<string, string>>({});
   const [feedbackFor, setFeedbackFor] = useState<{ kind: 'dislike' | 'hurts'; exerciseId: string; exerciseName: string } | null>(null);
+  const [pendingFeedbackReason, setPendingFeedbackReason] = useState<{ reason: string; label: string } | null>(null);
   const [confirmUndoSet, setConfirmUndoSet] = useState(false);
   const [confirmSkipStep, setConfirmSkipStep] = useState<number | null>(null);
   const [confirmFinish, setConfirmFinish] = useState(false);
@@ -455,6 +456,10 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
     const all = dedupeWorkoutsById([...WORKOUTS, ...PPL_WORKOUTS, ...UPPER_LOWER_WORKOUTS, CORE_BALANCE_WORKOUT, CORE_BALANCE_LIGHT_WORKOUT]);
     return all.some((w) => w.phase === p && styleOf(w.id) === saved) ? saved : null;
   });
+  // Best-for-today time starts from the saved session pick and
+  // follows it when My week changes it, so the two pickers never
+  // quote different session lengths.
+  useEffect(() => { setTimeMin(doc.sessionMinutes || 30); }, [doc.sessionMinutes]);
   useEffect(() => { writeSessionDraft('workout-set-draft', Object.keys(draft).length ? draft : null); }, [draft]);
   useEffect(() => { writeSessionDraft('workout-finish-minutes', finishMinutes || null); }, [finishMinutes]);
   useEffect(() => { writeSessionDraft('workout-custom-rows', customRows.length ? customRows : null); }, [customRows]);
@@ -632,12 +637,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       notes?: string[];
     };
     const altFor = (step: string): string => step === 'inhibit'
-      ? 'Skip the pressure. Do the gentle stretch for that area instead, or skip this step today.'
+      ? 'When Derek clears the pain flag, skip the pressure and do the gentle stretch for that area instead.'
       : step === 'lengthen'
-        ? 'Make the stretch smaller and shorter, seated or holding a chair. Stop before it hurts.'
+        ? 'When Derek clears the pain flag, make the stretch smaller and shorter, seated or holding a chair, and stop before it hurts.'
         : step === 'activation'
-          ? 'Do a smaller, slower version seated or standing with chair support, or skip it today.'
-          : 'Practice the pattern standing with chair support, smaller and slower, or skip it today.';
+          ? 'When Derek clears the pain flag, do a smaller, slower version seated or standing with chair support.'
+          : 'When Derek clears the pain flag, practice the pattern standing with chair support, smaller and slower.';
     return (
       <div>
         {steps.map((step) => {
@@ -655,7 +660,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               )}
               {correctivePain[key] ? (
                 <p className="notice" style={{ margin: '4px 0' }}>
-                  Stop that step. {correctivePain[key]} {DOCTOR_LINE}
+                  Stop that step, and stop for today. Pain is flagged, so workouts and fix-up work stay blocked until Derek clears it. {correctivePain[key]} {DOCTOR_LINE}
                 </p>
               ) : confirmCorrectivePain === key ? (
                 <span className="row" style={{ marginTop: 4 }}>
@@ -1387,6 +1392,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
 
   function completeWorkout(minutesOverride?: number) {
     if (!active || saveBusyRef.current) return;
+    const loggedSetCount = Object.values(log).reduce((n, entry) => n + setsOf(entry).length, 0);
+    if (loggedSetCount === 0) {
+      setNotice('No sets are logged yet, so there is nothing to finish or save. Log at least one set, or tap Leave, spot saved and discard it later if you did not train. An empty workout earns no XP.');
+      setConfirmFinish(false);
+      return;
+    }
     const dateRange = workoutDateRange();
     if (!workoutDate || workoutDate < dateRange.min || workoutDate > dateRange.max) {
       setNotice('Pick the day you did this workout: today, or up to 7 days ago. Then tap Finish workout again. Your logged sets are still saved.');
@@ -1951,12 +1962,53 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       setConfirmFinish(false);
       toast('Spot saved. Resume this workout in Train or on Today when you are ready.');
     };
-    const totalPlannedSets = sessionExercises.reduce((t, item) => t + item.resolved.exercise.sets, 0);
+    // Permanent swap, only after the confirm tap below. Picking a
+    // reason alone changes nothing, so answering "why" can never
+    // silently remove a move from every future workout.
+    const applyExerciseFeedback = (reason: ExerciseFeedback['reason']) => {
+      if (!feedbackFor) return;
+      const fb: ExerciseFeedback = { exerciseId: feedbackFor.exerciseId, exerciseName: feedbackFor.exerciseName, kind: feedbackFor.kind, reason, date: new Date().toISOString() };
+      update((d) => {
+        if (feedbackFor.kind === 'dislike') {
+          if (!d.dislikedExercises.includes(feedbackFor.exerciseId)) d.dislikedExercises.push(feedbackFor.exerciseId);
+        } else {
+          if (!d.hurtExercises.includes(feedbackFor.exerciseId)) d.hurtExercises.push(feedbackFor.exerciseId);
+        }
+        d.exerciseFeedback = [...(d.exerciseFeedback || []).filter((x) => x.exerciseId !== feedbackFor.exerciseId), fb];
+      });
+      if (feedbackFor.kind === 'hurts' || reason === 'hurts') {
+        recordPain({
+          exerciseId: feedbackFor.exerciseId,
+          exerciseName: feedbackFor.exerciseName,
+          move: feedbackFor.exerciseName,
+          context: 'workout',
+          scope: 'flagged',
+          reason,
+          note: `${feedbackFor.exerciseName} hurts. Flagged and swapped out.`,
+        });
+      }
+      if (feedbackFor.kind === 'hurts') {
+        const nextDoc = { ...doc, hurtExercises: [...(doc.hurtExercises || []), feedbackFor.exerciseId] };
+        const repl = resolveForDoc(rawEx, nextDoc);
+        setHurtsReplacement({
+          name: feedbackFor.exerciseName,
+          replacement: repl.exercise.name === feedbackFor.exerciseName ? '' : repl.exercise.name,
+        });
+        setNotice(`${feedbackFor.exerciseName} flagged as hurting and recorded for Derek. Stop for today: pain stays flagged and training stays blocked until Derek clears it. ${DOCTOR_LINE}`);
+        toast(`${feedbackFor.exerciseName} flagged. Stop for today and message Derek.`);
+      } else {
+        setNotice(`Got it. ${feedbackFor.exerciseName} will be swapped out from now on.${reason === 'hurts' ? ` Pain is recorded for Derek, and training stays blocked until he clears it. ${DOCTOR_LINE}` : ''}`);
+        toast(`${feedbackFor.exerciseName} swapped out from now on.`);
+      }
+      setPendingFeedbackReason(null);
+      setFeedbackFor(null);
+    };
+    const totalPlannedSets = sessionExercises.reduce((t, item) => t + (playerDeload ? Math.max(1, item.resolved.exercise.sets - 1) : item.resolved.exercise.sets), 0);
     const totalLoggedSets = sessionExercises.reduce((t, item) => t + setsOf(log[item.planned.id]).length, 0);
     return (
       <div>
         <div className="session-sticky-header">
-          <p className="session-sticky-eyebrow">Exercise {step + 1} of {active.exercises.length}</p>
+          <p className="session-sticky-eyebrow">Exercise {Math.min(step + 1, sessionExercises.length)} of {sessionExercises.length}</p>
           <h2 className="session-sticky-title">{ex.name}</h2>
           <div className="session-sticky-meta">
             <span className="session-sticky-set">{headerSetLine}</span>
@@ -1983,7 +2035,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           {supersetLinesFor(playerDose.exercises).map((line) => (
             <p key={line} className="small"><strong>{line}</strong></p>
           ))}
-          {painFlag.active && <p className="notice">{painFlag.line}</p>}
+          {painFlag.active && (
+            <div className="notice">
+              <p style={{ margin: '0 0 8px' }}>{painFlag.line} Your logged sets and spot stay saved.</p>
+              <button type="button" className="primary" style={{ minHeight: 48 }} onClick={() => { leaveWorkout(); go('today', undefined, 'today-messages'); }}>Leave and message Derek</button>
+            </div>
+          )}
           <p className="small"><strong>How to progress this stretch:</strong> {playerStretch.progression}</p>
           {classFocus && (
             <p className="small"><strong>{classFocus.line}</strong></p>
@@ -2023,7 +2080,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               </button>
             </p>
           )}
-          <div className="progress-bar"><div style={{ width: `${((step + 1) / active.exercises.length) * 100}%` }} /></div>
+          <div className="progress-bar" role="progressbar" aria-valuenow={Math.min(step + 1, sessionExercises.length)} aria-valuemin={0} aria-valuemax={sessionExercises.length} aria-label={`Exercise ${Math.min(step + 1, sessionExercises.length)} of ${sessionExercises.length}`}><div style={{ width: `${sessionExercises.length ? ((Math.min(step + 1, sessionExercises.length)) / sessionExercises.length) * 100 : 0}%` }} /></div>
           <details style={{ marginTop: 8 }}>
             <summary>All exercises in this workout</summary>
             <p className="small muted">Tap any exercise to jump to it. Logged sets stay saved.</p>
@@ -2172,21 +2229,21 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           {progLine && <p className="small">{progLine}</p>}
           {hurtsReplacement && hurtsReplacement.name === rawEx.name && (
             <p className="notice" style={{ marginTop: 10 }}>
-              Stop this move. {hurtsReplacement.replacement ? `Do ${hurtsReplacement.replacement} instead today. ` : ''}{DOCTOR_LINE}
+              Stop this move, and stop the workout for today. Pain is flagged, so training stays blocked until Derek clears it. {hurtsReplacement.replacement ? `${hurtsReplacement.replacement} is the swap for when Derek clears it. ` : ''}{DOCTOR_LINE}
             </p>
           )}
           <div className="row" style={{ marginTop: 6 }}>
-            <button onClick={() => setFeedbackFor({ kind: 'dislike', exerciseId: rawEx.id, exerciseName: rawEx.name })}>
+            <button onClick={() => { setPendingFeedbackReason(null); setFeedbackFor({ kind: 'dislike', exerciseId: rawEx.id, exerciseName: rawEx.name }); }}>
               I don&apos;t like this move
             </button>
-            <button onClick={() => setFeedbackFor({ kind: 'hurts', exerciseId: rawEx.id, exerciseName: rawEx.name })}>
+            <button onClick={() => { setPendingFeedbackReason(null); setFeedbackFor({ kind: 'hurts', exerciseId: rawEx.id, exerciseName: rawEx.name }); }}>
               This hurts
             </button>
           </div>
           {feedbackFor && feedbackFor.exerciseId === rawEx.id && (
             <div className="card gold-frame" style={{ marginTop: 10 }}>
               <h4 style={{ margin: '0 0 4px' }}>Why {feedbackFor.kind === 'hurts' ? 'does it hurt' : "don't you like it"}?</h4>
-              <p className="small muted">Derek sees your reason, so he can fix the plan. <strong>Tapping a reason swaps this move out from now on.</strong> If you only want it gone today, tap Just for today instead. Tap Cancel to keep the move.</p>
+              <p className="small muted">Pick a reason first. Nothing changes yet. You will confirm on the next tap before this move is swapped out from now on. Derek sees your reason, so he can fix the plan. If you only want it gone today, tap Just for today instead. Tap Cancel to keep the move.</p>
               <div className="row">
                 {([
                   ['too-hard', 'Too hard'],
@@ -2196,52 +2253,30 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                 ] as const).map(([reason, label]) => (
                   <button
                     key={reason}
-                    className="primary"
-                    onClick={() => {
-                      const fb: ExerciseFeedback = { exerciseId: feedbackFor.exerciseId, exerciseName: feedbackFor.exerciseName, kind: feedbackFor.kind, reason, date: new Date().toISOString() };
-                      update((d) => {
-                        if (feedbackFor.kind === 'dislike') {
-                          if (!d.dislikedExercises.includes(feedbackFor.exerciseId)) d.dislikedExercises.push(feedbackFor.exerciseId);
-                        } else {
-                          if (!d.hurtExercises.includes(feedbackFor.exerciseId)) d.hurtExercises.push(feedbackFor.exerciseId);
-                        }
-                        d.exerciseFeedback = [...(d.exerciseFeedback || []).filter((x) => x.exerciseId !== feedbackFor.exerciseId), fb];
-                      });
-                      if (feedbackFor.kind === 'hurts' || reason === 'hurts') {
-                        recordPain({
-                          exerciseId: feedbackFor.exerciseId,
-                          exerciseName: feedbackFor.exerciseName,
-                          move: feedbackFor.exerciseName,
-                          context: 'workout',
-                          scope: 'flagged',
-                          reason,
-                          note: `${feedbackFor.exerciseName} hurts. Flagged and swapped out.`,
-                        });
-                      }
-                      if (feedbackFor.kind === 'hurts') {
-                        // Show the resolved replacement for this session
-                        // right away: the move is swapped out from now
-                        // on, and the player shows what to do instead.
-                        const nextDoc = { ...doc, hurtExercises: [...(doc.hurtExercises || []), feedbackFor.exerciseId] };
-                        const repl = resolveForDoc(rawEx, nextDoc);
-                        setHurtsReplacement({
-                          name: feedbackFor.exerciseName,
-                          replacement: repl.exercise.name === feedbackFor.exerciseName ? '' : repl.exercise.name,
-                        });
-                        setNotice(`${feedbackFor.exerciseName} flagged as hurting and recorded for Derek. It will be swapped out. ${DOCTOR_LINE}`);
-                        toast(`${feedbackFor.exerciseName} flagged. It will be swapped out.`);
-                      } else {
-                        setNotice(`Got it. ${feedbackFor.exerciseName} will be swapped out from now on.`);
-                        toast(`${feedbackFor.exerciseName} swapped out from now on.`);
-                      }
-                      setFeedbackFor(null);
-                    }}
+                    type="button"
+                    className={pendingFeedbackReason?.reason === reason ? 'primary' : ''}
+                    aria-pressed={pendingFeedbackReason?.reason === reason}
+                    onClick={() => setPendingFeedbackReason({ reason, label })}
                   >
                     {label}
                   </button>
                 ))}
               </div>
-              <button style={{ marginTop: 8 }} onClick={() => setFeedbackFor(null)}>Cancel, keep this move</button>
+              {pendingFeedbackReason && (
+                <div className="card gold-frame" style={{ marginTop: 8 }}>
+                  <p className="small" style={{ margin: '0 0 8px' }}>
+                    <strong>Swap {feedbackFor.exerciseName} out from now on?</strong> Reason: {pendingFeedbackReason.label}. Derek sees it.
+                    {(feedbackFor.kind === 'hurts' || pendingFeedbackReason.reason === 'hurts')
+                      ? ' Pain will be flagged, and workouts stay blocked until Derek clears it. Stop for today and message Derek.'
+                      : ' You can bring the move back later from the workout list.'}
+                  </p>
+                  <div className="row">
+                    <button type="button" className="primary" style={{ minHeight: 48 }} onClick={() => setPendingFeedbackReason(null)}>Not yet, pick again</button>
+                    <button type="button" style={{ minHeight: 48 }} onClick={() => applyExerciseFeedback(pendingFeedbackReason.reason as ExerciseFeedback['reason'])}>Yes, swap it out</button>
+                  </div>
+                </div>
+              )}
+              <button style={{ marginTop: 8 }} onClick={() => { setPendingFeedbackReason(null); setFeedbackFor(null); }}>Cancel, keep this move</button>
               <button
                 style={{ marginTop: 8 }}
                 onClick={() => {
@@ -2264,12 +2299,13 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                     : { ...doc, dislikedExercises: [...(doc.dislikedExercises || []), feedbackFor.exerciseId] };
                   const repl = resolveForDoc(rawEx, nextDoc);
                   if (repl.exercise.name === rawEx.name) {
-                    setNotice(feedbackFor.kind === 'hurts' ? `No swap fits your gear for ${rawEx.name} today. Pain recorded for Derek. Skip this move. ${DOCTOR_LINE}` : `No swap fits your gear for ${rawEx.name} today. Tell Derek what happened.`);
+                    setNotice(feedbackFor.kind === 'hurts' ? `No swap fits your gear for ${rawEx.name}. Pain recorded for Derek. Stop for today: training stays blocked until he clears it. ${DOCTOR_LINE}` : `No swap fits your gear for ${rawEx.name} today. Tell Derek what happened.`);
                   } else {
                     setTodayOnlySwap((s) => ({ ...s, [feedbackFor.exerciseId]: repl.exercise.name }));
-                    setNotice(feedbackFor.kind === 'hurts' ? `Swapped just for today: ${repl.exercise.name} instead of ${rawEx.name}. Pain recorded for Derek, and the move is flagged in that report. It will be back next time unless Derek changes it. ${DOCTOR_LINE}` : `Swapped just for today: ${repl.exercise.name} instead of ${rawEx.name}. It will be back next time.`);
+                    setNotice(feedbackFor.kind === 'hurts' ? `Pain recorded for Derek, and the move is flagged in that report. Stop for today: training stays blocked until Derek clears it, so do not do ${repl.exercise.name} today either. The planned move will be back next time unless Derek changes it. ${DOCTOR_LINE}` : `Swapped just for today: ${repl.exercise.name} instead of ${rawEx.name}. It will be back next time.`);
                     toast(`Swapped just for today: ${repl.exercise.name}.`);
                   }
+                  setPendingFeedbackReason(null);
                   setFeedbackFor(null);
                 }}
               >
@@ -2383,7 +2419,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                 <div className="grid2" style={{ marginTop: 10 }}>
                   <div>
                     <label htmlFor={`w-${logKey}`}>Weight (lb)</label>
-                    <input id={`w-${logKey}`} inputMode="decimal" enterKeyHint="done" autoComplete="off" maxLength={7} value={cur.w} onChange={(e) => setCur({ w: e.target.value })} placeholder={last?.w ? `Last: ${last.w} lb` : 'lb, blank if bodyweight'} />
+                    <input id={`w-${logKey}`} inputMode="decimal" enterKeyHint="done" autoComplete="off" maxLength={7} value={cur.w} onChange={(e) => setCur({ w: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (!painFlag.active) logSet(); } }} placeholder={last?.w ? `Last: ${last.w} lb` : 'lb, blank if bodyweight'} />
                   </div>
                   <div>
                     <label htmlFor={`r-${logKey}`}>Reps done</label>
@@ -2423,7 +2459,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                     <h3 style={{ textAlign: 'center' }}>Rest timer</h3>
                     {restLabel && <p className="small" style={{ textAlign: 'center', margin: 0 }}>{restLabel}</p>}
                     {restDone ? (
-                      <p className="rest-done-line" role="status">Rest done. Next set when you are ready.</p>
+                      <p className="rest-done-line" role="status">Rest over. Next set when you are ready.</p>
                     ) : (
                       <div className="timer" role="timer" aria-label={`Rest, ${Math.floor(restLeft / 60)} minutes ${restLeft % 60} seconds left`}>{Math.floor(restLeft / 60)}:{String(restLeft % 60).padStart(2, '0')}</div>
                     )}
@@ -2447,6 +2483,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                           setRestEndsAt(endsAt);
                           setRestLeft((v) => v + 30);
                           persistSession(log, step, { endsAt, left: restLeft + 30, running: true, label: restLabel });
+                        } else if (!restDone && restLeft > 0) {
+                          // Paused: add the time and stay paused.
+                          // Adding time must not restart a rest the
+                          // client deliberately paused.
+                          setRestLeft(restLeft + 30);
+                          persistSession(log, step, { endsAt: null, left: restLeft + 30, running: false, label: restLabel });
                         } else {
                           setRestDone(false);
                           startRest(restLeft + 30, restLabel || 'Rest a little longer.', log, step);
@@ -2555,16 +2597,22 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                       <strong>{totalLoggedSets < totalPlannedSets ? 'Finish early?' : 'Finish this workout?'}</strong>{' '}
                       You logged {totalLoggedSets} of {totalPlannedSets} planned sets
                       {finishMinutes ? `, ${finishMinutes} minutes` : ''}, for {workoutDate === todayDayKey() ? 'today' : workoutDate ? friendlyDayLabel(workoutDate) : 'a day you still need to pick above'}.
-                      {totalLoggedSets === 0 ? ' No sets are logged, so this saves an empty workout.' : ''}
+                      {totalLoggedSets === 0 ? ' No sets are logged, so this cannot be finished or saved yet. Log at least one set first, or leave and discard it later if you did not train.' : ''}
                       {' '}Tapped Finish by mistake? You can delete this workout later in Workout history, and its XP and rewards come back off. The time can be fixed there too.
                     </p>
                     <div className="row">
                       <button className="primary" style={{ minHeight: 56 }} onClick={() => setConfirmFinish(false)}>
                         Keep going
                       </button>
-                      <button style={{ minHeight: 56 }} onClick={() => completeWorkout(finishMinutes.trim() ? Number(finishMinutes) : undefined)}>
-                        Yes, finish and save
-                      </button>
+                      {totalLoggedSets === 0 ? (
+                        <button style={{ minHeight: 56 }} onClick={() => { setConfirmFinish(false); document.querySelector('.log-set-btn')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); }}>
+                          Log a set first
+                        </button>
+                      ) : (
+                        <button style={{ minHeight: 56 }} onClick={() => completeWorkout(finishMinutes.trim() ? Number(finishMinutes) : undefined)}>
+                          Yes, finish and save
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -2663,7 +2711,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           ))}
           <p className="small muted">In the workout, tap "Use the easier version" on any move to switch to it. Tap "I don&apos;t like this move" or "This hurts" and it is swapped out from now on.</p>
         </details>
-        <button className="primary" disabled={!!reason} style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} onClick={() => startWorkout(w)}>
+        <button type="button" className="primary" disabled={!!reason} aria-label={reason ? `${w.title} is locked. ${reason}` : `Start ${w.title}`} style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} onClick={() => startWorkout(w)}>
           {reason ? 'Locked, see why below' : `Start ${w.title}`}
         </button>
         {reason && <p className="small muted">{reason}</p>}
@@ -2761,7 +2809,12 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
       </div>
 
       {contraSummary}
-      {painFlag.active && <div className="notice">{painFlag.line}</div>}
+      {painFlag.active && (
+        <div className="notice">
+          <p style={{ margin: '0 0 8px' }}>{painFlag.line}</p>
+          <button type="button" className="primary" style={{ minHeight: 48 }} onClick={() => go('today', undefined, 'today-messages')}>Message Derek about the pain</button>
+        </div>
+      )}
       {correctiveBlock && (
         <div className="card gold-frame">
           <h3>Fix the imbalance first</h3>
@@ -2787,6 +2840,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           <p className="small muted">Tap only after you did the moves above.</p>
           {correctiveLoggedToday && undoDayBlock('corrective-day', 10, 'the fix-up day')}
           {painFlag.active && <p className="small muted">{painFlag.line}</p>}
+          {painFlag.active && <button type="button" className="primary" style={{ minHeight: 48 }} onClick={() => go('today', undefined, 'today-messages')}>Message Derek about the pain</button>}
         </div>
       )}
 
@@ -2799,15 +2853,15 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         )}
         <div className="equip-list">
           {effectiveEquipment(doc.equipment).map((e) => (
-            <label key={e}>
+            <div key={e} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '9px 10px', border: '1px solid #d7e3ee', borderRadius: 12, background: '#fff' }}>
               <span>
                 <span className="equip-name">{e}</span>{' '}
                 <span className="equip-note">{EQUIPMENT_NOTES[e] || ''}</span>
               </span>
-            </label>
+            </div>
           ))}
         </div>
-        <p className="small muted">Moves you cannot do with this gear are swapped for one you can, and the swap is shown in the workout.</p>
+        <p className="small muted">This list is read-only here. It does not change when you tap it. Moves you cannot do with this gear are swapped for one you can, and the swap is shown in the workout.</p>
         <button onClick={() => ctx.go('train', undefined, 'assessment-retests')}>Change my equipment in the assessment</button>
       </details>
 
@@ -2816,7 +2870,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
           <strong>Best for you today</strong>
           {workoutAttention && <AttentionBadge />}
         </summary>
-        <p className="small">How much time do you have today?</p>
+        <p className="small">How much time do you have today? This pick is for today only. It does not change your saved session length in My week below.</p>
         <div className="row">
           {([15, 30, 45, 60] as const).map((t) => (
             <button
@@ -2825,7 +2879,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
               onClick={() => setTimeMin(t)}
               style={timeMin === t ? { background: '#124571', color: '#fff' } : {}}
             >
-              {t === 45 ? '45+ min' : `${t} min`}{timeMin === t ? ' (picked)' : ''}
+              {`${t} min`}{timeMin === t ? ' (picked)' : ''}
             </button>
           ))}
         </div>
@@ -2942,7 +2996,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         )}
         {showCustom && customOptions.length > 0 && (
           <div style={{ marginTop: 10 }}>
-            <p className="small muted">Fill one row per move. Sets and reps are needed. Weight can stay blank for bodyweight. What you type is kept if you leave this tab and come back.</p>
+            <p className="small muted">Fill one row per move. Sets and reps are needed. Weight can stay blank for bodyweight. Rows with no sets typed are ignored when you save, so the extra rows below do not need deleting. What you type is kept if you leave this tab and come back.</p>
             {customRows.map((row) => {
               const opt = customOptions.find((o) => o.id === row.exerciseId);
               const used = new Set(customRows.map((r) => r.exerciseId));
@@ -2978,7 +3032,11 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                         value={row.exerciseId}
                         onChange={(e) => {
                           const next = customOptions.find((o) => o.id === e.target.value);
-                          setCustomRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, exerciseId: e.target.value, rest: String(next?.restSec ?? 60) } : r)));
+                          // Typed numbers belong to the old move.
+                          // Clear them so they cannot land on the
+                          // new move by accident.
+                          if (row.w || row.s || row.r) setNotice(`Move changed to ${next?.name || 'the new move'}. The weight, sets, and reps typed for the old move were cleared, so they do not land on the wrong move.`);
+                          setCustomRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, exerciseId: e.target.value, w: '', s: '', r: '', rest: String(next?.restSec ?? 60) } : r)));
                         }}
                       >
                         <option value="" disabled>Pick a move</option>
@@ -3209,7 +3267,8 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         <summary>
           <strong>My week: training days and workout rotation</strong>
         </summary>
-        <p className="small">How long is each session? Tapping a pick saves it right away and rebuilds your week to fit.</p>
+        <p className="small">Every pick in this section saves right away when you tap it, and your week rebuilds to fit. There is no separate Save button.</p>
+        <p className="small">How long is each session?</p>
         <div className="row">
           {([30, 45, 60] as const).map((m) => (
             <button
@@ -3286,7 +3345,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
                 {resolveSessionForDoc(t.exercises, doc).filter((i) => i.resolved.swappedFrom).map((i) => (
                   <p key={i.planned.id} className="small muted">Swapped: {i.resolved.exercise.name} in for {i.resolved.swappedFrom} ({swapBecause(i.resolved)}).</p>
                 ))}
-                <button className="primary" disabled={!!trackReason} style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} onClick={() => startWorkout(trackWorkout)}>
+                <button type="button" className="primary" disabled={!!trackReason} aria-label={trackReason ? `${t.name} is locked. ${trackReason}` : `Start ${t.name}`} style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} onClick={() => startWorkout(trackWorkout)}>
                   {trackReason ? 'Locked, see why below' : `Start ${t.name}`}
                 </button>
                 {trackReason && <p className="small muted">{trackReason}</p>}
@@ -3326,15 +3385,7 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
         </div>
         {(muscleFilter !== 'all' || equipFilter !== 'all') && (
           <p className="small muted">
-            Showing {WORKOUTS.filter((w) => {
-              const byMuscle = muscleFilter === 'all' || w.exercises.some((e) => filterGroupForExercise(e.name) === muscleFilter);
-              const byEquip = equipFilter === 'all'
-                ? true
-                : equipFilter === 'none'
-                  ? w.exercises.every((e) => !exerciseNeeds(e))
-                  : w.exercises.some((e) => (exerciseNeeds(e) || '').includes(equipFilter));
-              return byMuscle && byEquip;
-            }).length} of {WORKOUTS.length} workouts.
+            Showing {phaseListWorkouts.length} Phase {phase} workout{phaseListWorkouts.length === 1 ? '' : 's'} with these filters, in the Workouts for Phase {phase} list below. Pick a style there to see them.
             {' '}<button onClick={() => { setMuscleFilter('all'); setEquipFilter('all'); }}>Clear filters</button>
           </p>
         )}
@@ -3402,8 +3453,8 @@ export default function Workouts({ ctx }: { ctx: Ctx }) {
             <div className="row space">
               <span><strong>{String(w.title || w.workoutId)}</strong> · {friendlyDayLabel(String(w.date || ''))} · {Number(w.minutes || w.duration_minutes || 0)} min</span>
               <span className="row">
-                <button onClick={() => { setHistoryMsg(''); setConfirmDeleteId(null); setEditId(w.id as string); setEditMinutes(String(w.minutes || w.duration_minutes || '')); }}>Edit time</button>
-                <button onClick={() => { setHistoryMsg(''); setEditId(null); setConfirmDeleteId(String(w.id)); }}>Delete</button>
+                <button type="button" aria-label={`Edit time for ${String(w.title || w.workoutId)} on ${friendlyDayLabel(String(w.date || ''))}`} onClick={() => { setHistoryMsg(''); setConfirmDeleteId(null); setEditId(w.id as string); setEditMinutes(String(w.minutes || w.duration_minutes || '')); }}>Edit time</button>
+                <button type="button" aria-label={`Delete ${String(w.title || w.workoutId)} on ${friendlyDayLabel(String(w.date || ''))}`} onClick={() => { setHistoryMsg(''); setEditId(null); setConfirmDeleteId(String(w.id)); }}>Delete</button>
               </span>
             </div>
             {confirmDeleteId === String(w.id) && (

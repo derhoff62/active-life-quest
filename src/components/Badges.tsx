@@ -117,7 +117,7 @@ export default function BadgesSection({ earnedIds }: { earnedIds: string[] }) {
           </div>
         );
       })}
-      <p className="small muted">Earned: {earnedIds.length} {earnedIds.length === 1 ? 'badge' : 'badges'}. Finish workouts and check-ins to earn more. PR means personal record: your best weight, or the same weight for more reps, on a move.</p>
+      <p className="small muted">Earned: {BADGES.filter((b) => earnedIds.includes(b.id)).length} of {BADGES.length} badges. Finish workouts and check-ins to earn more. PR means personal record: your best weight, or the same weight for more reps, on a move.</p>
     </div>
   );
 }

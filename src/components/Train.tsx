@@ -31,7 +31,12 @@ export default function Train({ ctx }: { ctx: Ctx }) {
       <div className="card gold-frame">
         <GuardianAvatar guardian={doc.guardian} level={level} size="large" face={autoMood(doc)?.face} label={`${doc.guardian ? `${doc.guardian.name} the ${doc.guardian.classId}` : 'Your guardian'} · Level ${level} ${titleForLevel(level)} · ${doc.xp} XP`} />
       </div>
-      <p className="small" style={{ textAlign: 'center' }}>Your goal: <strong>{goalLabel}</strong> · Phase {phase}{phaseName ? ` (${phaseName})` : ''}{assessmentPending(doc) ? ', provisional (not final yet) until Derek approves your assessment' : ''}</p>
+      <p className="small" style={{ textAlign: 'center' }}>Your goal: <strong>{goalLabel}</strong> · {!doc.assessmentDone ? 'Phase not set yet. Your assessment sets it.' : `Phase ${phase}${phaseName ? ` (${phaseName})` : ''}${assessmentPending(doc) ? ', provisional (not final yet) until Derek approves your assessment' : ''}`}</p>
+      {doc.goals.length === 0 && !doc.mainGoal && (
+        <p className="small" style={{ textAlign: 'center' }}>
+          <button type="button" style={{ minHeight: 48 }} onClick={() => go('today', undefined, 'today-goal')}>Pick my goal on Today</button>
+        </p>
+      )}
       <p className="small muted" style={{ textAlign: 'center' }}>A phase is one step in your training plan. Each step builds on the last, and a retest (a repeat movement check) checks your movement before you move up. XP means experience points, earned for showing up.</p>
       {needsAssessment && (
         <div className="card gold-frame">
@@ -42,7 +47,7 @@ export default function Train({ ctx }: { ctx: Ctx }) {
             {!doc.assessmentDone
               ? 'Workouts below stay locked until the assessment sets your starting phase. It takes 30 to 45 minutes.'
               : assessmentPending(doc)
-                ? 'Workouts unlock once Derek approves it. You can look at your answers below. Nothing else is needed from you right now.'
+                ? `Workouts unlock once Derek approves it. You can look at your answers below. Nothing else is needed from you right now.${retestDue ? ' A retest is also due, and it waits until this review is done.' : ''}`
                 : 'The retest checks your movement again before your phase moves up. Derek reviews it first.'}
           </p>
           <button

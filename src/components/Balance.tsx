@@ -9,8 +9,11 @@ export default function Balance({ ctx }: { ctx: Ctx }) {
   return (
     <div>
       <div className="card">
-        <p style={{ margin: 0 }}><strong>New here?</strong> Open the first card, then How balance practice works. There is nothing to log on this screen. Your balance practice is built into your workouts.</p>
-        <button className="primary" style={{ marginTop: 10 }} onClick={() => go('train')}>Go to my workouts in Train</button>
+        <p style={{ margin: 0 }}><strong>New here?</strong> Tap the <strong>Stability and Balance</strong> heading below to open it, then <strong>How balance practice works</strong>. There is nothing to log on this screen. Your balance practice is built into your workouts, and the small daily balance quest is logged on Today, not here.</p>
+        <div className="row" style={{ marginTop: 10 }}>
+          <button type="button" className="primary" onClick={() => go('train')}>Go to my workouts in Train</button>
+          <button type="button" onClick={() => go('today', undefined, 'today-balance')}>Open the daily balance quest on Today</button>
+        </div>
       </div>
       <details className="card">
         <summary>Stability and Balance</summary>
@@ -35,15 +38,15 @@ export default function Balance({ ctx }: { ctx: Ctx }) {
 
       <details className="card">
         <summary>Endurance for daily life</summary>
-        <p>Stability is not just standing still. It is carrying groceries without leaning, climbing stairs without the rail, and getting up from the floor without help.</p>
+        <p>Stability is not just standing still. It is carrying groceries without leaning, climbing stairs with the rail nearby, and getting up from the floor without help.</p>
         <ul>
-          <li>Stairs: strong legs and steady hips make each step a small step-up, not a pull on the rail.</li>
+          <li>Stairs: strong legs and steady hips make each step a small step-up. Keep the rail in reach and use it whenever you need it.</li>
           <li>Carrying: grip, core, and leg strength share the load, so one bag does not throw you off balance.</li>
           <li>Getting up from the floor: leg strength plus practice getting down and up, near furniture at first.</li>
-          <li>Long days: muscular endurance from your higher-rep phases keeps you going without fading.</li>
+          <li>Long days: muscular endurance (your muscles keeping going without tiring fast), built in your higher-rep phases, keeps you going without fading.</li>
         </ul>
         <p>Your assessment and retests measure this directly. A retest is a short check, every few weeks, that shows what improved. It looks at balance time, one-leg control, and how your movement looks. Corrective work means movement practice that targets what the assessment found. Retests show it improving.</p>
-        <button onClick={() => go('train', undefined, 'assessment-retests')}>See assessment and retests</button>
+        <button type="button" onClick={() => go('train', undefined, 'assessment-retests')}>See assessment and retests</button>
       </details>
 
       {/* Common issues (Derek, Dec 18, 2026): same pattern as
@@ -62,7 +65,7 @@ export default function Balance({ ctx }: { ctx: Ctx }) {
 
       <div className="card">
         <p>Balance and corrective work are built into your workouts in Train. Corrective work means movement practice that targets what your assessment found, like a warm-up step before the main moves. It does not fix, treat, or diagnose pain.</p>
-        <button onClick={() => go('train')}>Go to Train</button>
+        <button type="button" onClick={() => go('train')}>Go to Train</button>
       </div>
     </div>
   );

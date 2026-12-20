@@ -22,12 +22,22 @@ export default function BackToTop() {
   if (!show) return null;
   return (
     <button
+      type="button"
       className="primary"
       aria-label="Back to top"
-      style={{ position: 'fixed', right: 'calc(16px + env(safe-area-inset-right))', bottom: 'calc(76px + env(safe-area-inset-bottom))', zIndex: 50, borderRadius: 999, padding: '10px 16px' }}
+      style={{ position: 'fixed', right: 'calc(16px + env(safe-area-inset-right))', bottom: 'calc(96px + env(safe-area-inset-bottom))', zIndex: 50, borderRadius: 999, padding: '10px 16px' }}
       onClick={() => {
-        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+          || !!document.querySelector('.reduced-motion');
         window.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' });
+        // This button unmounts near the top. Without moving focus, a
+        // keyboard user is dropped back to the start of the page
+        // order with no place. Land on the page heading instead.
+        const heading = document.querySelector('h1, h2');
+        if (heading instanceof HTMLElement) {
+          heading.setAttribute('tabindex', '-1');
+          heading.focus({ preventScroll: true });
+        }
       }}
     >
       Back to top

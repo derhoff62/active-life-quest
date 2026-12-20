@@ -15,7 +15,10 @@ import { isTodayLocal, localDayKey, loggedToday } from './store';
 import { journalDaysLogged, nutritionPlateauVisible } from './nutritionPlateau';
 
 export type GuidedStepId = 'checkin' | 'corrective' | 'main' | 'nutrition' | 'nutrition-check' | 'daily' | 'winddown';
-export type GuidedStatus = 'done' | 'skipped' | 'blocked' | 'todo';
+// 'later' is for tonight's wind-down before evening: it is on the
+// list, but it is never the big next step in the morning and it
+// cannot be skipped before its time.
+export type GuidedStatus = 'done' | 'skipped' | 'blocked' | 'todo' | 'later';
 
 export interface GuidedAction {
   label: string;
@@ -63,9 +66,9 @@ function skippedToday(doc: ProfileDoc, id: GuidedStepId): boolean {
 
 export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedStep[] {
   const steps: GuidedStep[] = [];
-  const push = (s: Omit<GuidedStep, 'status'> & { done: boolean; blocked?: boolean }) => {
-    const { done, blocked, ...rest } = s;
-    const status: GuidedStatus = done ? 'done' : blocked ? 'blocked' : skippedToday(doc, s.id) ? 'skipped' : 'todo';
+  const push = (s: Omit<GuidedStep, 'status'> & { done: boolean; blocked?: boolean; later?: boolean }) => {
+    const { done, blocked, later, ...rest } = s;
+    const status: GuidedStatus = done ? 'done' : blocked ? 'blocked' : skippedToday(doc, s.id) ? 'skipped' : later ? 'later' : 'todo';
     steps.push({ ...rest, status });
   };
 
@@ -80,7 +83,7 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
   push({
     id: 'checkin',
     title: 'Check in: energy and soreness',
-    why: 'Energy and soreness set how hard today should be. Sleep comes from your sleep log in Health.',
+    why: 'Energy and soreness set how hard today should be. Sleep comes from your sleep log in Health, so log last night there first if it is missing.',
     minutes: 'About 1 minute',
     done: loggedToday(doc.checkins),
     action: { label: 'Do my check-in', tab: 'today', anchor: 'today-checkin' },
@@ -95,7 +98,11 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
       why: 'It sets your starting phase (your first step in the plan) and your fix-up moves.',
       minutes: '30 to 45 minutes',
       done: false,
-      action: { label: 'Start the assessment', tab: 'train', anchor: 'assessment-retests' },
+      blocked: ctx.painActive,
+      note: ctx.painActive ? ctx.painLine : undefined,
+      action: ctx.painActive
+        ? { label: 'Message Derek', tab: 'today', anchor: 'today-messages' }
+        : { label: 'Start the assessment', tab: 'train', anchor: 'assessment-retests' },
     });
   } else if (ctx.assessmentPending) {
     push({
@@ -117,19 +124,35 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
       done: true,
       action: { label: 'Open Train', tab: 'train' },
     });
-  } else if (ctx.severeBlock || ctx.restDay || lightDay || ctx.correctiveSeparateMinutes > 0 && workoutDone) {
-    const mins = ctx.severeBlock ? ctx.correctiveFullMinutes : Math.max(ctx.correctiveSeparateMinutes, ctx.severeBlock ? ctx.correctiveFullMinutes : 0);
+  } else if (ctx.severeBlock || ((ctx.restDay || lightDay) && ctx.correctiveSeparateMinutes > 0)) {
+    // A separate fix-up day only exists when some corrective work
+    // does not fit inside a workout (or strength is blocked). On a
+    // rest or light day with no separate minutes, Train has no
+    // fix-up day to log, so do not send the client hunting for one.
+    // A finished workout also does not reopen this step: the
+    // overflow belongs on a day between strength days, not stacked
+    // on after today's workout.
+    const mins = ctx.severeBlock ? ctx.correctiveFullMinutes : ctx.correctiveSeparateMinutes;
     push({
       id: 'corrective',
       title: 'Do your fix-up day (corrective work)',
       why: ctx.severeBlock
         ? 'Fix the weak spot first. This is the work that opens strength training.'
         : 'The fix-up moves that do not fit inside a workout, done on their own day.',
-      minutes: `About ${Math.max(1, mins || ctx.correctiveSeparateMinutes || ctx.correctiveFullMinutes)} minutes`,
+      minutes: `About ${Math.max(1, mins)} minutes`,
       done: correctiveDone,
       blocked: ctx.painActive,
       note: ctx.painActive ? ctx.painLine : undefined,
       action: { label: 'Open my fix-up day in Train', tab: 'train' },
+    });
+  } else if ((ctx.restDay || lightDay) && !workoutDone) {
+    push({
+      id: 'corrective',
+      title: 'Fix-up warm-up',
+      why: 'No separate fix-up day is needed today. Your fix-up moves fit inside your next workout, so today stays a rest or light day.',
+      minutes: 'No time needed today',
+      done: true,
+      action: { label: 'Open Train', tab: 'train' },
     });
   } else {
     push({
@@ -140,7 +163,7 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
       done: workoutDone || correctiveDone,
       blocked: ctx.painActive,
       note: ctx.painActive ? ctx.painLine : ctx.correctiveSeparateMinutes > 0
-        ? `About ${ctx.correctiveSeparateMinutes} more minutes go on a separate fix-up day.`
+        ? `About ${ctx.correctiveSeparateMinutes} more minutes go on a separate fix-up day between strength days, not after this workout.`
         : undefined,
       action: { label: 'Open my workout in Train', tab: 'train' },
     });
@@ -193,7 +216,7 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
       title: 'Light day: walk and balance',
       why: 'Sleep, energy, or recovery is very low, so light work is the plan today. You can still pick strength in Train, but the warning there applies.',
       minutes: '10 to 30 minutes',
-      done: cardioDone || balanceDone || correctiveDone,
+      done: cardioDone || balanceDone,
       action: { label: 'Log a walk', tab: 'health', section: 'cardio' },
     });
   } else {
@@ -275,14 +298,18 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
       ? 'This one is for tonight. Nothing to do now. It checks off when you log sleep this evening.'
       : undefined,
     done: winddownDone,
+    later: !winddownDone && new Date().getHours() < 18,
     action: { label: 'Open sleep', tab: 'health', section: 'sleep' },
   });
 
   return steps;
 }
 
-export function guidedProgress(steps: GuidedStep[]): { doneCount: number; total: number; next: GuidedStep | null } {
-  const doneCount = steps.filter((s) => s.status === 'done' || s.status === 'skipped').length;
+export function guidedProgress(steps: GuidedStep[]): { doneCount: number; skippedCount: number; handledCount: number; total: number; next: GuidedStep | null } {
+  // Done means done. Skipped is counted on its own so no caller can
+  // report a skipped step as completed work.
+  const doneCount = steps.filter((s) => s.status === 'done').length;
+  const skippedCount = steps.filter((s) => s.status === 'skipped').length;
   const next = steps.find((s) => s.status === 'todo') || null;
-  return { doneCount, total: steps.length, next };
+  return { doneCount, skippedCount, handledCount: doneCount + skippedCount, total: steps.length, next };
 }

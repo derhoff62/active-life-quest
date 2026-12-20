@@ -9,7 +9,7 @@ export default function Strength({ ctx }: { ctx: Ctx }) {
   return (
     <div>
       <div className="card">
-        <p style={{ margin: 0 }}><strong>New here?</strong> Open the first card. There is nothing to log on this screen. Your workouts, matched to your phase, are in Train.</p>
+        <p style={{ margin: 0 }}><strong>New here?</strong> There is nothing to log on this screen, and the reading cards below are optional. Your workouts, matched to your phase, are in Train.</p>
         <button className="primary" style={{ marginTop: 10 }} onClick={() => go('train')}>Go to my workouts in Train</button>
       </div>
       <details className="card">
@@ -56,7 +56,7 @@ export default function Strength({ ctx }: { ctx: Ctx }) {
           <li>Rest 1 to 2 days between strength days. Muscle grows between workouts, not during them.</li>
         </ul>
         <p>Protein helps the rebuilding. The Nutrition section in Health shows how much to aim for.</p>
-        <button onClick={() => go('health', 'food')}>See protein in Nutrition</button>
+        <button onClick={() => go('health', 'food', 'protein-water')}>See protein in Nutrition</button>
       </details>
 
       <details className="card">

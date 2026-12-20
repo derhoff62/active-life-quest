@@ -77,6 +77,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   const [confirmGoal, setConfirmGoal] = useState(false);
   const [editingCheckin, setEditingCheckin] = useState(false);
   const [emoteBusy, setEmoteBusy] = useState(false);
+  const [confirmEmoteId, setConfirmEmoteId] = useState<string | null>(null);
   // First-run hint (dummy-proof round 2), keyed on tutorialDone:
   // dismissing sets tutorialDone and it never shows again. Picking a
   // guardian in onboarding also sets tutorialDone, so a brand-new
@@ -139,13 +140,19 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   // programming changes. Guarded against empty arrays throughout.
   const firstWeekWorkoutDone = (doc.workouts || []).length > 0;
   const firstWeekCheckinDone = (doc.checkins || []).length > 0;
-  const firstWeekBalanceDone = (doc.balanceTests || []).length > 0 || ((doc.balanceBaseline?.left || 0) > 0 || (doc.balanceBaseline?.right || 0) > 0);
+  // The daily balance quest counts here too: it is the balance hold
+  // a new client actually does in week one, so the line must check
+  // off when they do it.
+  const firstWeekBalanceDone = (doc.balanceTests || []).length > 0 || ((doc.balanceBaseline?.left || 0) > 0 || (doc.balanceBaseline?.right || 0) > 0) || loggedToday(doc.quests, 'balance-quest') || (doc.quests || []).some((q) => (q as { kind?: string }).kind === 'balance-quest');
   const firstWeekDoneCount = [firstWeekWorkoutDone, firstWeekCheckinDone, firstWeekBalanceDone].filter(Boolean).length;
   // Local days, not UTC: a check-in logged late evening Pacific is
   // today, and yesterday is yesterday, on the device clock.
   const todayStr = todayDayKey();
   const yesterdayStr = yesterdayDayKey();
-  const checkinDates = (doc.checkins || []).map((c) => String(c.date || '').slice(0, 10));
+  const checkinDates = (doc.checkins || []).map((c) => {
+    const d = new Date(String(c.date || ''));
+    return Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
   const missedYesterday =
     checkinDates.length > 0 && !checkinDates.includes(yesterdayStr) && !checkinDates.includes(todayStr);
   const lastSleep = doc.sleep[doc.sleep.length - 1] as { hours?: number } | undefined;
@@ -309,6 +316,14 @@ export default function Today({ ctx }: { ctx: Ctx }) {
       toast('Write your message first, then tap Send.');
       return;
     }
+    if (msgVideoUploading) {
+      toast('Your video is still uploading. Wait for it to finish, then tap Send.');
+      return;
+    }
+    if (msgVideoFile && !msgVideo) {
+      toast('That video is picked but not uploaded yet, so it would not go with this message. Tap Upload this video first, or remove the video.');
+      return;
+    }
     sendBusyRef.current = true;
     window.setTimeout(() => { sendBusyRef.current = false; }, 900);
     const quillBonus = met.has('quill');
@@ -403,13 +418,17 @@ export default function Today({ ctx }: { ctx: Ctx }) {
 
   // Guided Today (Dec 19, 2026): the day in the right order. Rest day
   // uses the same rule as Train: same muscle group trained yesterday.
-  const guidedSteps = (() => {
+  const guidedRestDay = (() => {
     const plannedDay = plan.split.days[(lastSplitIndex(doc, plan.split.days, plan.style) + 1) % plan.split.days.length];
     const lastGroups = latestWorkoutSplitGroups(doc, plan.split.days, plan.style);
     const trainedYesterday = doc.lastWorkoutDate === yesterdayStr;
-    const restDay = plan.style === 'ppl' || plan.style === 'upper-lower'
+    return plan.style === 'ppl' || plan.style === 'upper-lower'
       ? trainedYesterday && lastGroups.includes(plannedDay?.group || '')
       : trainedYesterday;
+  })();
+  const trainedToday = (doc.workouts || []).some((w) => isTodayLocal(w.date));
+  const guidedSteps = (() => {
+    const restDay = guidedRestDay;
     const corr = correctivePlanForDoc(doc, doc.sessionMinutes || 30);
     return guidedTodaySteps(doc, {
       assessmentDone: doc.assessmentDone,
@@ -497,14 +516,31 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         const now = new Date();
         const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
         // Local day, not UTC: a workout or check-in logged late
-        // evening Pacific counts as today.
-        const workedToday = doc.workouts.some((w) => isTodayLocal(w.date));
+        // evening Pacific counts as today. A workout reminder must
+        // never argue with the plan: no reminder before the
+        // assessment is approved, on a rest day, while pain blocks
+        // training, or after today's workout is done. Each card
+        // carries the button that does the thing.
         const checkedToday = loggedToday(doc.checkins);
-        const cards: string[] = [];
-        if (hhmm >= doc.reminderTimes.workout && !workedToday) cards.push('Reminder: time for your workout today.');
-        if (hhmm >= doc.reminderTimes.checkin && !checkedToday) cards.push('Reminder: your daily check-in is waiting.');
-        if (hhmm >= doc.reminderTimes.streak && doc.workouts.length > 0 && !workedToday) cards.push('Reminder: keep your streak going with one small step today.');
-        return cards.map((c) => <p key={c} className="notice">{c}</p>);
+        const canTrainToday = assessmentApproved(doc) && !painFlag.active && !guidedRestDay && !trainedToday;
+        const cards: { text: string; label: string; action: () => void }[] = [];
+        if (hhmm >= doc.reminderTimes.workout && canTrainToday) {
+          cards.push(unfinished
+            ? { text: 'Reminder: your workout is partway. Resume it when you are ready.', label: 'Resume my workout', action: () => go('train') }
+            : { text: 'Reminder: time for your workout today.', label: 'Start my workout', action: () => go('train') });
+        }
+        if (hhmm >= doc.reminderTimes.checkin && !checkedToday) {
+          cards.push({ text: 'Reminder: your daily check-in is waiting.', label: 'Do my check-in', action: () => go('today', undefined, 'today-checkin') });
+        }
+        if (hhmm >= doc.reminderTimes.streak && doc.workouts.length > 0 && canTrainToday && hhmm < doc.reminderTimes.workout) {
+          cards.push({ text: 'Reminder: keep your streak going with one small step today.', label: 'See my next step', action: () => go('train') });
+        }
+        return cards.map((c) => (
+          <div key={c.text} className="notice">
+            <p style={{ margin: '0 0 8px' }}>{c.text}</p>
+            <button type="button" className="primary" style={{ minHeight: 48 }} onClick={c.action}>{c.label}</button>
+          </div>
+        ));
       })()}
 
       {/* Collapse (Derek, Nov 28, 2026): every section starts closed,
@@ -523,7 +559,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
             Your guardian looks {moodToday.label}. {moodToday.reason}.
           </p>
         )}
-        <div className="progress-bar xp-glow" aria-label={`Level ${level}, ${xpIntoLevel} of ${needForNext} XP to Level ${level + 1}`}>
+        <div className="progress-bar xp-glow" role="progressbar" aria-valuenow={xpIntoLevel} aria-valuemin={0} aria-valuemax={needForNext} aria-label={`Level ${level}, ${xpIntoLevel} of ${needForNext} XP to Level ${level + 1}`}>
           <div style={{ width: `${xpPct}%` }} />
         </div>
         <p className="small muted" style={{ textAlign: 'center' }}>{xpIntoLevel} of {needForNext} XP to Level {level + 1}</p>
@@ -545,8 +581,11 @@ export default function Today({ ctx }: { ctx: Ctx }) {
                 </ul>
               </div>
             )}
-            {assessmentApproved(doc) && !doc.workouts.length && <p>Your next step: do Day 1. Plan on about {estFor(nextWorkout) || 15} minutes, warm-up and cool-down counted.</p>}
-            {assessmentApproved(doc) && doc.workouts.length > 0 && <p>Your next step: your Phase {phase} workout{nextWorkout ? `, ${nextWorkout.title}, about ${estFor(nextWorkout)} minutes` : ''}. {phaseInfo?.name}. {restCopy}</p>}
+            {assessmentApproved(doc) && painFlag.active && <p>Your next step: rest today and message Derek. No workout while the pain flag is in force.</p>}
+            {assessmentApproved(doc) && !painFlag.active && trainedToday && !unfinished && <p>Workout done today. Your next step is rest, a walk, or the small daily steps in Your day, in order above.</p>}
+            {assessmentApproved(doc) && !painFlag.active && !trainedToday && guidedRestDay && !unfinished && <p>Today is an active rest day. Walk, stretch, and do your balance hold. Your next strength workout is tomorrow or later, after 1 to 2 rest days.</p>}
+            {assessmentApproved(doc) && !painFlag.active && !trainedToday && !guidedRestDay && !doc.workouts.length && <p>Your next step: do Day 1. Plan on about {estFor(nextWorkout) || 15} minutes, warm-up and cool-down counted.</p>}
+            {assessmentApproved(doc) && !painFlag.active && !trainedToday && !guidedRestDay && doc.workouts.length > 0 && <p>Your next step: your Phase {phase} workout{nextWorkout ? `, ${nextWorkout.title}, about ${estFor(nextWorkout)} minutes` : ''}. {phaseInfo?.name}. {restCopy}</p>}
             {assessmentApproved(doc) && vol.tier !== 'none' && <p className="small"><strong>{vol.line}</strong></p>}
             {painFlag.active && <p className="notice">{painFlag.line}</p>}
             {yearWeek === 1 && (
@@ -555,7 +594,9 @@ export default function Today({ ctx }: { ctx: Ctx }) {
             <div className="row">
               {!doc.assessmentDone && <button className="primary" onClick={() => go('train', undefined, 'assessment-retests')}>Start the assessment</button>}
               {assessmentPending(doc) && <button className="primary" onClick={() => go('train', undefined, 'assessment-retests')}>See my assessment</button>}
-              {assessmentApproved(doc) && <button className="primary" style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} onClick={() => go('train')}>{unfinished ? 'Resume my workout' : 'Start my workout'}</button>}
+              {assessmentApproved(doc) && painFlag.active && <button className="primary" style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} onClick={() => go('today', undefined, 'today-messages')}>Message Derek about the pain</button>}
+              {assessmentApproved(doc) && !painFlag.active && (unfinished || (!trainedToday && !guidedRestDay)) && <button className="primary" style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} onClick={() => go('train')}>{unfinished ? 'Resume my workout' : 'Start my workout'}</button>}
+              {assessmentApproved(doc) && !painFlag.active && !unfinished && (trainedToday || guidedRestDay) && <button className="primary" style={{ minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} onClick={() => go('today', undefined, 'today-balance')}>Do my balance quest</button>}
               <button onClick={() => go('journey', undefined, 'journey-map')}>See my journey</button>
             </div>
           </div>
@@ -643,7 +684,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
               </div>
             </div>
           )}
-          <p className="small muted">Nothing resets. Your streak, level, badges, and PRs stay.</p>
+          <p className="small muted">Nothing resets. Your streak, level, badges, and personal records (PRs) stay.</p>
         </div>
       )}
       {week12Done && doc.week13Goal && (
@@ -667,7 +708,15 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         </p>
         <p className="small">Sleep is logged in Health, and last night's sleep counts in this check-in. Anything you type here is kept if you go log sleep and come back. <button onClick={() => go('health', 'sleep')}>Log sleep in Health</button></p>
         {lastCheckin && <p className="small"><strong>{vol.line}</strong></p>}
-        <p className="small">Your daily check-in is in the app. Complete your tasks for the day, then log how it went here.</p>
+        <p className="small">Do this check-in before your workout. Energy and soreness set how hard today should be, so logging it after training is too late to adjust anything.</p>
+        {(!loggedToday(doc.checkins) || editingCheckin) && (
+          <p className="small">
+            <button type="button" style={{ minHeight: 48 }} onClick={() => { const el = document.getElementById('ci-energy'); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); el?.focus({ preventScroll: true }); }}>
+              Go to today's energy and soreness sliders
+            </button>{' '}
+            They are below the check-in pick. Picking how you check in with Derek is not the daily check-in itself.
+          </p>
+        )}
         {lastLoggedLabel(doc.checkins) && <p className="small muted">{lastLoggedLabel(doc.checkins)}.</p>}
         <p className="small"><strong>{checkinPreferenceText(doc)}</strong></p>
         <label>How do you want to check in with Derek?</label>
@@ -712,6 +761,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           </div>
         ) : (
           <div>
+            <p className="small muted" style={{ margin: '0 0 8px' }}>The sliders start at 7 and 3. Move each one to the number that fits today before you log, or those starting numbers are what Derek sees.</p>
             <label htmlFor="ci-energy">Energy: {energy} of 10</label>
             <input id="ci-energy" type="range" min={1} max={10} step={1} value={energy} aria-valuetext={`${energy} of 10`} onChange={(e) => setEnergy(Number(e.target.value))} />
             <p className="small muted" style={{ margin: '0 0 8px' }}>1 is very low energy. 10 is full of energy. Slide to the number that fits today.</p>
@@ -720,7 +770,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
             <p className="small muted" style={{ margin: '0 0 8px' }}>1 is no soreness. 10 is very sore. Sore muscles from training are normal. Sharp pain is different, see the note below.</p>
             <label htmlFor="ci-note">Anything to tell Derek? (optional)</label>
             <input id="ci-note" value={checkinNote} maxLength={500} onChange={(e) => setCheckinNote(e.target.value)} placeholder="Optional, in your own words" />
-            <p className="small muted">If you have sharp, new, or worsening pain, write it in the note and see a doctor or physical therapist.</p>
+            <p className="small muted">If you have sharp, new, or worsening pain, write it in the note and see a doctor or physical therapist. {checkinNote.length} of 500 characters.</p>
             {painNoteMatches(checkinNote) && (
               <p className="notice">Your note mentions pain. Logging this check-in flags the pain, and workouts, cardio, quests, and fix-up work stay blocked until Derek clears it. That is on purpose, so you do not train through pain. Still log it, and message Derek below with what happened.</p>
             )}
@@ -787,6 +837,9 @@ export default function Today({ ctx }: { ctx: Ctx }) {
         )}
         <div style={{ borderTop: '1px solid #d7e3ee', marginTop: 12, paddingTop: 12 }}>
           <h4 style={{ margin: '0 0 4px' }}>Book a video call</h4>
+          {doc.messages.some((m) => m.kind === 'video-call-request' && m.callStatus !== 'confirmed') && (
+            <p className="notice">You already have a video call request waiting. Derek will reply within one business day. There is no need to send another one.</p>
+          )}
           <label htmlFor="call-when">Times that work for you</label>
           <input id="call-when" value={callWhen} maxLength={200} onChange={(e) => setCallWhen(e.target.value)} placeholder="e.g. Tue or Thu morning, or any weekday after 5" />
           <label htmlFor="call-topic">What do you want to talk about?</label>
@@ -1009,6 +1062,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
           {msgVideoMsg && <p className="ok" role="status">{msgVideoMsg}</p>}
           {msgVideoError && <p className="error" role="alert">{msgVideoError} Next step: pick a shorter video, or send the message without one.</p>}
         </div>
+        <p className="small muted">{msgBody.length} of 1000 characters.{msgVideoFile && !msgVideo ? ' Your picked video is not uploaded yet. Tap Upload this video above, or remove it, before sending.' : ''}{msgVideoUploading ? ' Your video is uploading. Wait for it to finish before sending.' : ''}</p>
         <button className="primary" style={{ marginTop: 10, minHeight: 56, maxWidth: '100%', overflowWrap: 'anywhere' }} disabled={!msgBody.trim()} onClick={sendMessage}>
           {msgMode === 'question' ? 'Send question to Derek' : 'Send message to Derek'}
         </button>
@@ -1018,14 +1072,15 @@ export default function Today({ ctx }: { ctx: Ctx }) {
             same +5 XP as a typed message. No custom upload. */}
         <div style={{ marginTop: 12 }}>
           <h4 style={{ margin: '0 0 4px' }}>Send a quick emote instead</h4>
-          <p className="small muted">Your guardian's face, not a generic emoji. Tap one and it goes to Derek as a message.</p>
+          <p className="small muted">Your guardian's face, not a generic emoji. Tap one, then confirm, and it goes to Derek as a message. There is no unsend, so the confirm stops a mistap.</p>
           <div className="row" style={{ gap: 6 }}>
             {EMOTES.map((e) => (
               <button
                 key={e.id}
                 type="button"
                 disabled={emoteBusy}
-                onClick={() => sendEmote(e.id)}
+                aria-pressed={confirmEmoteId === e.id}
+                onClick={() => setConfirmEmoteId(e.id)}
                 aria-label={`Send ${e.label} emote to Derek`}
                 title={e.label}
                 style={{ padding: 6, lineHeight: 0, minWidth: 60, minHeight: 60 }}
@@ -1036,6 +1091,13 @@ export default function Today({ ctx }: { ctx: Ctx }) {
             ))}
           </div>
         </div>
+        {confirmEmoteId && (
+          <div className="row" style={{ marginTop: 8 }}>
+            <span>Send the {EMOTES.find((e) => e.id === confirmEmoteId)?.label || ''} emote to Derek?</span>
+            <button type="button" className="primary" style={{ minHeight: 48 }} disabled={emoteBusy} onClick={() => { const id = confirmEmoteId; setConfirmEmoteId(null); sendEmote(id); }}>Yes, send it</button>
+            <button type="button" style={{ minHeight: 48 }} onClick={() => setConfirmEmoteId(null)}>Cancel</button>
+          </div>
+        )}
         {met.has('quill') && <p className="small muted">Quill carries your message to Derek (+5 XP).</p>}
         {doc.messages.slice(0, 5).map((m) => (
           <div key={m.id} style={{ borderTop: '1px solid #d7e3ee', padding: '8px 0' }}>
@@ -1114,9 +1176,11 @@ export default function Today({ ctx }: { ctx: Ctx }) {
             setConfirmGoal(false);
             const why = goalWhy.trim() || doc.goals[0]?.why || '';
             update((d) => {
-              d.goals = [{ type: type as never, label: gt?.label || 'My goal', why, started: new Date().toISOString() }];
+              const sameGoal = d.goals[0]?.type === type;
+              d.goals = [{ type: type as never, label: gt?.label || 'My goal', why, started: sameGoal && d.goals[0]?.started ? d.goals[0].started : new Date().toISOString() }];
               d.mainGoal = gt?.label || '';
             });
+            setGoalPick('');
             setGoalMsg(`Goal saved: ${gt?.label || 'your goal'}.`);
             toast(`Goal saved: ${gt?.label || 'your goal'}.`);
             setGoalWhy('');
