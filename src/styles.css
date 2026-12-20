@@ -975,10 +975,10 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 @keyframes puppet-wave-arm { 0%,100% { transform: rotate(-13deg); } 50% { transform: rotate(13deg); } }
 .puppet-point-arm { animation: puppet-point 1.3s ease-in-out infinite; }
 @keyframes puppet-point { 0%,100% { transform: translateX(0); } 50% { transform: translateX(-9.2px); } }
-.puppet-block-shield { transform-box: view-box; transform-origin: 230px 300px; animation: puppet-block 1.6s ease-in-out infinite; }
-@keyframes puppet-block { 0%,100% { transform: scale(1); } 30% { transform: scale(1.06) translateY(-4.6px); } 45% { transform: scale(0.99); } }
-.puppet-slam-shield { transform-box: view-box; transform-origin: 150px 330px; animation: puppet-slam 1.5s ease-in-out infinite; }
-@keyframes puppet-slam { 0%,100% { transform: translateY(-23.0px) rotate(-5deg); } 45%,65% { transform: translateY(16.1px) rotate(2deg); } }
+.puppet-block-shield { transform-box: view-box; transform-origin: 105px 205px; animation: puppet-block 1.6s ease-in-out infinite; }
+@keyframes puppet-block { 0%,100% { transform: scale(1); } 30% { transform: scale(1.04) translateY(-2.3px); } 45% { transform: scale(0.995); } }
+.puppet-slam-shield { transform-box: view-box; transform-origin: 120px 180px; animation: puppet-slam 1.5s ease-in-out infinite; }
+@keyframes puppet-slam { 0%,100% { transform: translateY(-6.9px) rotate(-2deg); } 45%,65% { transform: translateY(5.8px) rotate(1deg); } }
 .puppet-impact { animation: puppet-impact 1.5s ease-in-out infinite; }
 @keyframes puppet-impact { 0%,35%,100% { opacity: 0.15; } 50%,70% { opacity: 1; } }
 .puppet-bowdraw { transform-box: view-box; transform-origin: 308px 231px; animation: puppet-bowdraw 1.8s ease-in-out infinite; }
