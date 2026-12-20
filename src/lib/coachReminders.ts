@@ -117,7 +117,7 @@ export function coachRemindersForClient(data: ProfileDoc, displayName: string): 
   const plateau = nutritionPlateauFor(data);
   if (plateau) {
     const st = data.nutritionPlateau || {};
-    const journal = journalDaysLogged(data).length;
+    const journal = Math.min(3, journalDaysLogged(data).length);
     const choice = st.dismissedKey === plateau.key
       ? 'client dismissed the prompt'
       : st.snoozedUntil && new Date(st.snoozedUntil).getTime() > Date.now()

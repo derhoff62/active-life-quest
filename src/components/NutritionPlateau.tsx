@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Ctx } from '../App';
-import { journalDaysLogged, nutritionPlateauVisible, plateauMessageBody } from '../lib/nutritionPlateau';
+import { journalCycle, nutritionPlateauVisible, plateauMessageBody } from '../lib/nutritionPlateau';
 import { localDayKey, messageXpEarnedToday, metCompanionIds } from '../lib/store';
 
 // Nutrition plateau prompt (Derek, Dec 20, 2026): shows only when the
@@ -16,17 +16,47 @@ export default function NutritionPlateau({ ctx }: { ctx: Ctx }) {
   const [confirmMessage, setConfirmMessage] = useState(false);
   const [confirmDismiss, setConfirmDismiss] = useState(false);
   const [busy, setBusy] = useState(false);
-  const days = journalDaysLogged(doc);
-  const journalStarted = !!doc.nutritionPlateau?.journalStartedAt;
-  const journalDone = days.length >= 3;
-  const todayLogged = days.includes(localDayKey());
+  // Counts are for the current cycle only: a journal finished 21+
+  // days ago reads as not started, so a new plateau gets a fresh
+  // 3 days instead of claiming the old ones.
+  const cycle = journalCycle(doc);
+  const days = cycle.days;
+  const journalStarted = cycle.started;
+  const journalDone = cycle.done;
+  const todayKey = localDayKey();
+  const todayLogged = days.includes(todayKey);
+  const todayEntry = todayLogged
+    ? (doc.nutritionJournal || []).find((e) => localDayKey(new Date(e.date)) === todayKey)
+    : undefined;
+  const cycleEntries = (doc.nutritionJournal || [])
+    .filter((e) => days.includes(localDayKey(new Date(e.date))));
+
+  // Prefill today's saved entry so Update edits it instead of
+  // replacing it (adding a snack must not wipe breakfast). Loaded
+  // once per entry id, so typing is never clobbered on re-renders.
+  const [loadedEntryId, setLoadedEntryId] = useState<string | null>(null);
+  useEffect(() => {
+    if (todayEntry && loadedEntryId !== todayEntry.id) {
+      setJournalText(todayEntry.text);
+      setLoadedEntryId(todayEntry.id);
+    }
+  }, [todayEntry, loadedEntryId]);
 
   if (!plateau && !journalStarted) return null;
   if (!plateau && journalDone) return null;
 
   const startJournal = () => {
     update((d) => {
-      d.nutritionPlateau = { ...(d.nutritionPlateau || {}), journalStartedAt: d.nutritionPlateau?.journalStartedAt || new Date().toISOString() };
+      const c = journalCycle(d);
+      d.nutritionPlateau = {
+        ...(d.nutritionPlateau || {}),
+        // A stale finished journal starts a fresh cycle; the old
+        // entries stay in history, they just stop counting.
+        journalStartedAt: c.stale || !d.nutritionPlateau?.journalStartedAt
+          ? new Date().toISOString()
+          : d.nutritionPlateau.journalStartedAt,
+        ...(c.stale ? { journalCompletedAt: undefined } : {}),
+      };
       d.nutritionEnabled = true;
     });
     toast('Journal started. Write what you eat today, in plain words. No amounts, no calories.');
@@ -38,25 +68,37 @@ export default function NutritionPlateau({ ctx }: { ctx: Ctx }) {
     if (busy) return;
     setBusy(true);
     window.setTimeout(() => setBusy(false), 700);
-    let completed = false;
+    let logged = 0;
     update((d) => {
       d.nutritionJournal = d.nutritionJournal || [];
       const today = localDayKey();
       const existing = d.nutritionJournal.find((e) => localDayKey(new Date(e.date)) === today);
       if (existing) existing.text = text.slice(0, 2000);
       else d.nutritionJournal.push({ id: `nj${Date.now()}`, date: new Date().toISOString(), text: text.slice(0, 2000) });
-      const logged = new Set(d.nutritionJournal.map((e) => localDayKey(new Date(e.date)))).size;
+      // Keep an existing start stamp; a journal with entries but no
+      // stamp starts at its earliest entry so those days still count.
+      const startedAt = d.nutritionPlateau?.journalStartedAt
+        || [...d.nutritionJournal].sort((a, b) => String(a.date).localeCompare(String(b.date)))[0]?.date
+        || new Date().toISOString();
+      d.nutritionPlateau = { ...(d.nutritionPlateau || {}), journalStartedAt: startedAt };
+      logged = journalCycle(d).days.length;
       d.nutritionPlateau = {
-        ...(d.nutritionPlateau || {}),
-        journalStartedAt: d.nutritionPlateau?.journalStartedAt || new Date().toISOString(),
-        journalCompletedAt: logged >= 3 ? new Date().toISOString() : d.nutritionPlateau?.journalCompletedAt,
+        ...d.nutritionPlateau,
+        journalCompletedAt: logged >= 3
+          ? new Date().toISOString()
+          : (d.nutritionPlateau.journalCompletedAt
+            && d.nutritionPlateau.journalCompletedAt >= startedAt
+            ? d.nutritionPlateau.journalCompletedAt
+            : undefined),
       };
-      completed = logged >= 3;
     });
-    setJournalText('');
-    toast(completed
+    // The text stays in the box: it is today's entry now, ready to
+    // add to later instead of starting from an empty box.
+    toast(logged >= 3
       ? 'That is 3 days logged. Message Derek below and he can see the journal in Coach.'
-      : 'Saved. Derek can see this in Coach. Two more days like this is plenty.');
+      : logged >= 2
+        ? 'Saved. Derek can see this in Coach. One more day like this is plenty.'
+        : 'Saved. Derek can see this in Coach. Two more days like this is plenty.');
   };
 
   const sendMessage = () => {
@@ -64,7 +106,8 @@ export default function NutritionPlateau({ ctx }: { ctx: Ctx }) {
     setBusy(true);
     window.setTimeout(() => setBusy(false), 900);
     const gain = Math.max(0, 10 - messageXpEarnedToday(doc, metCompanionIds(doc).has('quill') ? 10 : 5));
-    const body = plateauMessageBody(plateau) + (days.length ? `\nI have logged ${days.length} journal day${days.length === 1 ? '' : 's'} in the app.` : '');
+    const loggedDays = Math.min(3, days.length);
+    const body = plateauMessageBody(plateau) + (loggedDays ? `\nI have logged ${loggedDays} journal day${loggedDays === 1 ? '' : 's'} in the app.` : '');
     update((d) => {
       // Guard inside the write: one message per plateau per tap burst.
       const already = d.nutritionPlateau?.messageKey === plateau.key
@@ -118,12 +161,12 @@ export default function NutritionPlateau({ ctx }: { ctx: Ctx }) {
       <p className="small">
         {journalDone
           ? 'Done: 3 days logged. Derek can see it in Coach. Message him below so he knows to look.'
-          : `Write what you eat for 3 normal days, in plain words. No amounts, no calories, no weighing food. ${days.length} of 3 days logged${todayLogged ? ', today included' : ''}. Derek can see it in Coach.`}
+          : `Write what you eat for 3 normal days, in plain words. No amounts, no calories, no weighing food. ${Math.min(3, days.length)} of 3 days logged${todayLogged ? ', today included' : ''}. Derek can see it in Coach.`}
       </p>
       {!journalStarted && !journalDone && (
         <div className="row">
           <button type="button" className="primary" style={{ minHeight: 56, maxWidth: '100%' }} onClick={startJournal}>
-            Start my 3-day journal
+            {cycle.stale ? 'Start a fresh 3-day journal' : 'Start my 3-day journal'}
           </button>
           {!doc.nutritionEnabled && (
             <button
@@ -153,10 +196,10 @@ export default function NutritionPlateau({ ctx }: { ctx: Ctx }) {
           {!journalText.trim() && <p className="small muted">Write today above and the Save button turns on. Rough is fine.</p>}
         </>
       )}
-      {(doc.nutritionJournal || []).length > 0 && (
+      {cycleEntries.length > 0 && (
         <details>
           <summary className="small">My journal so far</summary>
-          {(doc.nutritionJournal || []).slice(-3).map((e) => (
+          {cycleEntries.slice(-3).map((e) => (
             <p key={e.id} className="small" style={{ overflowWrap: 'anywhere' }}>
               <strong>{new Date(e.date).toLocaleDateString()}:</strong> {e.text}
             </p>

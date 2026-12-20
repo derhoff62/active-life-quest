@@ -554,7 +554,7 @@ export default function Coach({ ctx }: { ctx: Ctx }) {
                   ) : <p className="small">No plateau trigger right now. Journal below is from an earlier check.</p>}
                   <p className="small" style={{ margin: '2px 0' }}>
                     Client choice: {st.dismissedKey && plateau && st.dismissedKey === plateau.key ? `dismissed ${st.dismissedAt ? new Date(st.dismissedAt).toLocaleDateString() : ''}` : st.snoozedUntil && new Date(st.snoozedUntil).getTime() > Date.now() ? `snoozed until ${new Date(st.snoozedUntil).toLocaleDateString()}` : st.messageSentAt ? `messaged you ${new Date(st.messageSentAt).toLocaleDateString()}` : 'no choice yet, prompt is showing'}.
-                    {' '}Journal: {journalDaysLogged(selected.data).length} of 3 days{st.journalCompletedAt ? `, completed ${new Date(st.journalCompletedAt).toLocaleDateString()}` : ''}.
+                    {' '}Journal: {Math.min(3, journalDaysLogged(selected.data).length)} of 3 days{st.journalCompletedAt && (!st.journalStartedAt || st.journalCompletedAt >= st.journalStartedAt) ? `, completed ${new Date(st.journalCompletedAt).toLocaleDateString()}` : ''}.
                   </p>
                   {journal.slice(-3).map((e) => (
                     <p key={e.id} className="small" style={{ margin: '4px 0', overflowWrap: 'anywhere' }}>

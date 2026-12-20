@@ -854,12 +854,24 @@ function mergeCoachFields(
     const incomingSt = incoming.nutritionPlateau && typeof incoming.nutritionPlateau === "object" ? incoming.nutritionPlateau as Record<string, unknown> : {};
     const mergedSt: Record<string, unknown> = { ...storedSt, ...incomingSt };
     const later = (a: unknown, b: unknown) => String(a || "") >= String(b || "") ? a : b;
-    for (const f of ["snoozedUntil", "dismissedAt", "journalCompletedAt", "messageSentAt"]) {
+    for (const f of ["snoozedUntil", "dismissedAt", "messageSentAt"]) {
       const v = later(storedSt[f], incomingSt[f]);
       if (v) mergedSt[f] = v;
     }
     if (storedSt.dismissedKey && !incomingSt.dismissedKey) mergedSt.dismissedKey = storedSt.dismissedKey;
-    if (storedSt.journalStartedAt && !incomingSt.journalStartedAt) mergedSt.journalStartedAt = storedSt.journalStartedAt;
+    // Journal cycle: the later start wins, so a fresh journal started
+    // for a new plateau is not undone by a stale save carrying the
+    // old start, and a completion stamp from before that start (the
+    // previous cycle) is dropped instead of resurrected onto the new
+    // cycle. A completion at/after the start is kept, later wins.
+    const journalStartedAt = later(storedSt.journalStartedAt, incomingSt.journalStartedAt);
+    if (journalStartedAt) mergedSt.journalStartedAt = journalStartedAt;
+    const journalCompletedAt = later(storedSt.journalCompletedAt, incomingSt.journalCompletedAt);
+    if (journalCompletedAt && (!journalStartedAt || String(journalCompletedAt) >= String(journalStartedAt))) {
+      mergedSt.journalCompletedAt = journalCompletedAt;
+    } else {
+      delete mergedSt.journalCompletedAt;
+    }
     incoming.nutritionPlateau = mergedSt;
   }
   // A brand-new incoming message cannot arrive with a Coach reply or

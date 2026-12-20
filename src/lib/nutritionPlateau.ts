@@ -270,10 +270,55 @@ export function nutritionPlateauVisible(doc: ProfileDoc, now = Date.now()): Nutr
   return p;
 }
 
-export function journalDaysLogged(doc: ProfileDoc): string[] {
-  return [...new Set((doc.nutritionJournal || [])
+export interface JournalCycle {
+  /** Local day keys logged in the current journal cycle, sorted. */
+  days: string[];
+  /** A journal is under way (started, or entries exist with no stamp). */
+  started: boolean;
+  /** The current cycle has its 3 days. */
+  done: boolean;
+  /** A previous cycle finished 21+ days ago, so a new plateau can
+   * start a fresh journal. History entries are kept, just not
+   * counted as the current cycle. */
+  stale: boolean;
+}
+
+/** The current 3-day journal cycle. Entries count only on or after
+ * the local day journalStartedAt falls on (day keys, not timestamps,
+ * so an entry earlier on the start day still counts). Entries from
+ * an earlier cycle never count again: once a finished journal is
+ * 21+ days old (the same window that lets the prompt show again),
+ * the cycle reads as not started, so the client can start fresh
+ * and every count (card, Guided Today, Coach, message) says 0.
+ * An unfinished journal keeps counting however old it is, and a
+ * journal with entries but no start stamp (older save) counts all
+ * its entries, as before. */
+export function journalCycle(doc: ProfileDoc, now = Date.now()): JournalCycle {
+  const st = doc.nutritionPlateau || {};
+  const startMs = ms(st.journalStartedAt);
+  const startDay = Number.isFinite(startMs) ? localDayKey(new Date(startMs)) : null;
+  const entries = (doc.nutritionJournal || [])
     .filter((e) => e.text && e.text.trim() && Number.isFinite(ms(e.date)))
-    .map((e) => localDayKey(new Date(ms(e.date)))))].sort();
+    .map((e) => ({ t: ms(e.date), day: localDayKey(new Date(ms(e.date))) }))
+    .filter((e) => !startDay || e.day >= startDay);
+  const days = [...new Set(entries.map((e) => e.day))].sort();
+  const done = days.length >= 3;
+  if (done) {
+    // Completion stamp, or the last logged day when the stamp is
+    // missing, decides whether this finished cycle is stale.
+    const completedMs = ms(st.journalCompletedAt);
+    const finishedMs = Number.isFinite(completedMs) && (!Number.isFinite(startMs) || completedMs >= startMs)
+      ? completedMs
+      : Math.max(...entries.map((e) => e.t));
+    if (now - finishedMs >= 21 * DAY) {
+      return { days: [], started: false, done: false, stale: true };
+    }
+  }
+  return { days, started: !!startDay || days.length > 0, done, stale: false };
+}
+
+export function journalDaysLogged(doc: ProfileDoc, now = Date.now()): string[] {
+  return journalCycle(doc, now).days;
 }
 
 export function plateauMessageBody(p: NutritionPlateau): string {

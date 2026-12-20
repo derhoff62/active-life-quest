@@ -215,7 +215,8 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
   // when today's journal day is logged or Derek was messaged today.
   const plateau = nutritionPlateauVisible(doc);
   if (plateau) {
-    const journalToday = journalDaysLogged(doc).includes(localDayKey());
+    const journalDays = journalDaysLogged(doc);
+    const journalToday = journalDays.includes(localDayKey());
     const messagedToday = !!doc.nutritionPlateau?.messageSentAt && isTodayLocal(doc.nutritionPlateau.messageSentAt);
     push({
       id: 'nutrition-check',
@@ -225,7 +226,7 @@ export function guidedTodaySteps(doc: ProfileDoc, ctx: GuidedContext): GuidedSte
         : 'Training is consistent but results have stalled, so food is the next place to look. A simple 3-day journal in plain words, or message Derek. No calories, no blame.',
       minutes: 'About 2 minutes',
       done: journalToday || messagedToday,
-      note: journalDaysLogged(doc).length ? `${journalDaysLogged(doc).length} of 3 journal days logged.` : undefined,
+      note: journalDays.length ? `${Math.min(3, journalDays.length)} of 3 journal days logged.` : undefined,
       action: { label: 'Open the food check', tab: 'health', section: 'food', anchor: 'nutrition-plateau' },
     });
   }
