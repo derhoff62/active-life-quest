@@ -7,7 +7,7 @@ export { estimatedWorkoutMinutes } from './data';
 import { DELOAD_WEEKS, MONTHLY_CHALLENGES, RETEST_WEEKS, elapsedMonthForDays, weekLabel, weekStretchLabel } from './yearPlan';
 import { armorKind } from './equip';
 import type { SplitDay, TrainingStyle } from './data';
-import { HAIR_OPTIONS, SKIN_TONES, WING_TO_SLOT, isBackItemChoice, isWingChoice } from './guardianOptions';
+import { BUILD_OPTIONS, DEFAULT_HAIR, GUARDIAN_COLORS, GUARDIAN_GEMS, HAIR_OPTIONS, SKIN_TONES, WING_TO_SLOT, isBackItemChoice, isWingChoice } from './guardianOptions';
 import type { BackItemChoice, BackItemSlot, WingChoice, WingId } from './guardianOptions';
 
 export const GUARDIAN_MOODS = ['celebrate', 'determined', 'tired', 'strong', 'struggling', 'thumbs-up'] as const;
@@ -552,17 +552,30 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
   if (!out.bossHp || typeof out.bossHp !== 'object') out.bossHp = {};
   if (!out.focus || typeof out.focus !== 'object') out.focus = {};
   if (!out.cesStep || typeof out.cesStep !== 'object') out.cesStep = {};
-  if (!out.guardian) out.guardian = null;
+  // A guardian that is not a plain object (corrupt or hand-edited
+  // profile) is no guardian: writing fields onto a string or array
+  // below would throw and take the whole profile load down with it.
+  if (!out.guardian || typeof out.guardian !== 'object' || Array.isArray(out.guardian)) out.guardian = null;
   // Hair and build are optional on old profiles: fill in safe defaults so
-  // the avatar never crashes and always has a look.
+  // the avatar never crashes and always has a look. Every picker field
+  // is validated against the same option lists Customize and onboarding
+  // offer, so an unknown saved value can never leave a picker with
+  // nothing selected, a preview that disagrees with the label, or a
+  // crash (BACK_ITEMS[classId] on an unknown class).
   if (out.guardian) {
+    if (typeof out.guardian.name !== 'string' || !out.guardian.name.trim()) out.guardian.name = 'Brave Beginner';
+    out.guardian.name = out.guardian.name.trim().slice(0, 40);
+    if (!['Guardian', 'Ranger', 'Spellweaver'].includes(out.guardian.classId)) out.guardian.classId = 'Guardian';
+    if (!(GUARDIAN_COLORS as readonly string[]).includes(out.guardian.color)) out.guardian.color = 'Navy';
+    if (!(GUARDIAN_GEMS as readonly string[]).includes(out.guardian.gem)) out.guardian.gem = 'Sapphire';
+    if (typeof out.guardian.cape !== 'boolean') out.guardian.cape = true;
     const look = out.guardian.look === 'Male' ? 'Male' : 'Female';
     out.guardian.look = look;
     const validHair = HAIR_OPTIONS[look];
     if (!out.guardian.hair || !validHair.includes(out.guardian.hair)) {
-      out.guardian.hair = look === 'Male' ? 'ShortBeard' : 'Long';
+      out.guardian.hair = DEFAULT_HAIR[look];
     }
-    if (!['Slim', 'Athletic', 'Strong'].includes(out.guardian.build || '')) {
+    if (!(BUILD_OPTIONS as readonly string[]).includes(out.guardian.build || '')) {
       out.guardian.build = 'Athletic';
     }
     // Skin tone: old profiles have none, so fill in 'Light', the tone
@@ -617,10 +630,7 @@ export function normalizeProfile(raw: unknown): ProfileDoc {
     }
     // Per-part colors default to the overall color, so old profiles and a
     // single overall pick still look the same.
-    const validColors = [
-      'Navy', 'Forest', 'Crimson', 'Gold', 'Teal', 'Purple', 'Silver',
-      'Orange', 'Pink', 'Brown', 'Black',
-    ];
+    const validColors = GUARDIAN_COLORS as readonly string[];
     for (const f of ['bodyColor', 'armColor', 'legColor', 'capeColor'] as const) {
       const v = out.guardian[f];
       if (!v || !validColors.includes(v)) out.guardian[f] = out.guardian.color;

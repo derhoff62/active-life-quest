@@ -27,6 +27,8 @@ import {
   SKIN_TONES,
   BACK_ITEMS,
   BACK_ITEM_SLOTS,
+  WING_TO_SLOT,
+  hairForLook,
 } from '../lib/guardianOptions';
 import type { BackItemChoice } from '../lib/guardianOptions';
 const COLORS = [...GUARDIAN_COLORS];
@@ -271,33 +273,63 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
   // seen count only rises when the client leaves this tab.
   const newGearAttention = newGearIds(doc).length > 0;
   const gearGroups = GEAR_GROUPS.map((g) => {
-    const pieces = ARMOR.filter((a) => g.test(a)).sort((x, y) => Number(isEarned(y)) - Number(isEarned(x)));
+    const pieces = ARMOR.filter((a) => GEAR_GROUPS.find((x) => x.test(a))?.id === g.id)
+      .sort((x, y) => Number(isEarned(y)) - Number(isEarned(x)));
     return { ...g, pieces, earnedCount: pieces.filter(isEarned).length };
   }).filter((g) => g.pieces.length > 0);
+  // Back item already showing on the avatar (saved pick, legacy wing
+  // pick, or the Level 8 default). It stays selectable in Customize
+  // even when earnedBackItemSlots does not list it yet (assessment
+  // still pending), so picking "No back item" can never trap the
+  // client out of the item their guardian is already wearing.
+  const earnedBack = earnedBackItemSlots(doc);
+  const shownBackSlot: BackItemChoice =
+    doc.guardian?.backItem
+    ?? (doc.guardian?.wing && doc.guardian.wing !== 'none' ? WING_TO_SLOT[doc.guardian.wing] : undefined)
+    ?? (doc.guardian?.wing === 'none' ? 'none' : levelForXp(doc.xp) >= 8 ? 'level8' : 'none');
   const [showCustomize, setShowCustomize] = useState(false);
   const [draft, setDraft] = useState<GuardianState>(DEFAULT_DRAFT);
   const [customizeMsg, setCustomizeMsg] = useState('');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [draftStart, setDraftStart] = useState('');
+  const [nameError, setNameError] = useState('');
+  // Part colors (44 buttons) start folded away like onboarding,
+  // unless the saved guardian already uses different part colors.
+  const [showPartColors, setShowPartColors] = useState(false);
+  // Hair picked for each look, remembered across a Female/Male toggle
+  // (same as onboarding): Ponytail -> Male -> Female used to come back
+  // as Long because the Male default is invalid for Female.
+  const [hairByLook, setHairByLook] = useState<Record<'Female' | 'Male', string>>({
+    Female: DEFAULT_HAIR.Female,
+    Male: DEFAULT_HAIR.Male,
+  });
+  const previewRef = useRef<HTMLDivElement | null>(null);
+  // Opening Customize scrolls the live preview into view: the card
+  // opens below the hero avatar, so without this the tap looked like
+  // nothing happened on a phone.
+  useEffect(() => {
+    if (showCustomize) previewRef.current?.scrollIntoView({ block: 'start' });
+  }, [showCustomize]);
 
   const openCustomize = () => {
     const g = doc.guardian;
-    const color = g?.color || 'Navy';
-    const look = g?.look || 'Female';
+    const color = g?.color && COLORS.includes(g.color as typeof COLORS[number]) ? g.color : 'Navy';
+    const look = g?.look === 'Male' ? 'Male' : 'Female';
+    const part = (v: string | undefined) => (v && COLORS.includes(v as typeof COLORS[number]) ? v : color);
     const startDraft: GuardianState = {
-      name: g?.name || 'Brave Beginner',
-      classId: (g?.classId || 'Guardian') as ClassId,
+      name: typeof g?.name === 'string' && g.name.trim() ? g.name : 'Brave Beginner',
+      classId: (CLASSES.some((c) => c.id === g?.classId) ? g?.classId : 'Guardian') as ClassId,
       color,
-      gem: g?.gem || 'Sapphire',
-      cape: g?.cape ?? true,
+      gem: g?.gem && GEMS.includes(g.gem as typeof GEMS[number]) ? g.gem : 'Sapphire',
+      cape: typeof g?.cape === 'boolean' ? g.cape : true,
       look,
-      hair: g?.hair || DEFAULT_HAIR[look],
-      build: g?.build || 'Athletic',
-      skinColor: g?.skinColor || 'Light',
-      bodyColor: g?.bodyColor || color,
-      armColor: g?.armColor || color,
-      legColor: g?.legColor || color,
-      capeColor: g?.capeColor || color,
+      hair: hairForLook(look, g?.hair),
+      build: g?.build && BUILD_OPTIONS.includes(g.build) ? g.build : 'Athletic',
+      skinColor: g?.skinColor && SKIN_TONES.includes(g.skinColor as typeof SKIN_TONES[number]) ? g.skinColor : 'Light',
+      bodyColor: part(g?.bodyColor),
+      armColor: part(g?.armColor),
+      legColor: part(g?.legColor),
+      capeColor: part(g?.capeColor),
       equippedWeaponId: g?.equippedWeaponId,
       equippedArmorByKind: g?.equippedArmorByKind ? { ...g.equippedArmorByKind } : undefined,
       mood: g?.mood || 'determined',
@@ -306,14 +338,24 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
     };
     setDraft(startDraft);
     setDraftStart(JSON.stringify(startDraft));
+    setHairByLook({
+      Female: look === 'Female' ? startDraft.hair || DEFAULT_HAIR.Female : DEFAULT_HAIR.Female,
+      Male: look === 'Male' ? startDraft.hair || DEFAULT_HAIR.Male : DEFAULT_HAIR.Male,
+    });
+    setShowPartColors([startDraft.armColor, startDraft.legColor, startDraft.capeColor].some((v) => v !== startDraft.bodyColor));
     setConfirmDiscard(false);
+    setNameError('');
     setCustomizeMsg('');
     setShowCustomize(true);
   };
 
   const draftDirty = showCustomize && JSON.stringify(draft) !== draftStart;
   const requestCloseCustomize = () => {
-    if (draftDirty && !confirmDiscard) {
+    // While the throw-away confirm is up, Close/Cancel do nothing:
+    // only its own buttons decide. A double tap used to fall through
+    // to the close below and discard the draft with no confirm at all.
+    if (confirmDiscard) return;
+    if (draftDirty) {
       setConfirmDiscard(true);
       return;
     }
@@ -399,7 +441,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
                 <p><strong>Throw away your changes?</strong> They are not saved yet. Keeping editing loses nothing.</p>
                 <div className="row">
                   <button className="primary" onClick={() => setConfirmDiscard(false)}>Keep editing</button>
-                  <button onClick={() => { setShowCustomize(false); setConfirmDiscard(false); setCustomizeMsg('Changes thrown away. Your guardian is unchanged.'); }}>Yes, throw them away</button>
+                  <button onClick={() => { setShowCustomize(false); setConfirmDiscard(false); setCustomizeMsg('Changes thrown away. Your guardian is unchanged.'); showToast('Changes thrown away. Your guardian is unchanged.'); }}>Yes, throw them away</button>
                 </div>
               </div>
             )}
@@ -412,12 +454,12 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
         <div className="card">
           <h3>Customize guardian</h3>
           <p className="small muted">Change how your guardian looks, any time. Your XP, level, earned gear, workouts, and progress stay the same, including a class weapon you already earned. Changing class changes your spells and workout focus.</p>
-          <div className="guardian-sticky-preview">
-            <GuardianAvatar guardian={draft} level={levelForXp(doc.xp)} size="compact" action="wave" label={`${draft.name.trim() || 'Your guardian'} the ${draft.classId} · Level ${levelForXp(doc.xp)}`} />
+          <div className="guardian-sticky-preview" ref={previewRef}>
+            <GuardianAvatar guardian={draft} level={levelForXp(doc.xp)} size="compact" action="wave" face={draft.mood} label={`${draft.name.trim() || 'Your guardian'} the ${draft.classId} · Level ${levelForXp(doc.xp)}`} />
             <div className="guardian-preview-text">
-              <strong>{draft.name.trim() || 'Your guardian'} the {draft.classId}</strong>
+              <strong style={{ overflowWrap: 'anywhere' }}>{draft.name.trim() || 'Your guardian'} the {draft.classId}</strong>
               <p className="small muted" style={{ margin: '2px 0 0' }}>Level {levelForXp(doc.xp)} · {draft.look} · {HAIR_LABELS[draft.hair ?? 'Long'] || draft.hair}</p>
-              <p className="small" style={{ margin: '2px 0 0' }}>
+              <p className="small guardian-preview-equipped" style={{ margin: '2px 0 0' }}>
                 {[draft.equippedWeaponId && earned.has(draft.equippedWeaponId) ? equippedWeaponName(draft) : undefined, ...equippedArmorPieces(draft).filter((p) => earned.has(p.id)).map((p) => p.name)].filter(Boolean).length > 0
                   ? `Equipped: ${[draft.equippedWeaponId && earned.has(draft.equippedWeaponId) ? equippedWeaponName(draft) : undefined, ...equippedArmorPieces(draft).filter((p) => earned.has(p.id)).map((p) => p.name)].filter(Boolean).join(' · ')}`
                   : 'Nothing equipped.'}
@@ -428,11 +470,12 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
           <input
             id="g-custom-name"
             value={draft.name}
-            onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+            onChange={(e) => { setDraft((d) => ({ ...d, name: e.target.value })); setNameError(''); }}
             placeholder="e.g. Brave Beginner"
             maxLength={40}
           />
           <p className="small muted">{draft.name.length} of 40 characters. This name is public if you join the community board, so use a guardian name, not your real name. {draft.name.trim() ? '' : 'Give your guardian a name to save.'}</p>
+          {nameError && <p className="error" role="alert">{nameError}</p>}
           <label htmlFor="g-custom-class">Class</label>
           <select
             id="g-custom-class"
@@ -442,24 +485,24 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
             {CLASSES.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
           <p className="small">{CLASS_GOOD_FOR[draft.classId] || ''}</p>
-          <label>Guardian look</label>
-          <div className="row">
+          <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>Guardian look</p>
+          <div className="row" role="group" aria-label="Guardian look">
             {(['Female', 'Male'] as const).map((l) => (
-              <button key={l} type="button" aria-pressed={draft.look === l} onClick={() => setDraft((d) => ({ ...d, look: l, hair: d.hair && HAIR_OPTIONS[l].includes(d.hair) ? d.hair : DEFAULT_HAIR[l] }))} style={draft.look === l ? { background: '#124571', color: '#fff' } : {}}>
-                {l}
+              <button key={l} type="button" aria-pressed={draft.look === l} onClick={() => setDraft((d) => ({ ...d, look: l, hair: hairByLook[l] }))} style={{ flex: '1 1 120px', ...(draft.look === l ? { background: '#124571', color: '#fff' } : {}) }}>
+                {draft.look === l ? '✓ ' : ''}{l}
               </button>
             ))}
           </div>
-          <label>Hair style</label>
-          <div className="row">
+          <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>Hair style</p>
+          <div className="row" role="group" aria-label="Hair style">
             {HAIR_OPTIONS[draft.look || 'Female'].map((h) => (
-              <button key={h} type="button" aria-pressed={draft.hair === h} onClick={() => setDraft((d) => ({ ...d, hair: h }))} style={draft.hair === h ? { background: '#124571', color: '#fff' } : {}}>
-                {HAIR_LABELS[h] || h}
+              <button key={h} type="button" aria-pressed={draft.hair === h} onClick={() => { setDraft((d) => ({ ...d, hair: h })); setHairByLook((prev) => ({ ...prev, [draft.look || 'Female']: h })); }} style={draft.hair === h ? { background: '#124571', color: '#fff' } : {}}>
+                {draft.hair === h ? '✓ ' : ''}{HAIR_LABELS[h] || h}
               </button>
             ))}
           </div>
-          <label>Skin color</label>
-          <div className="row">
+          <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>Skin color</p>
+          <div className="row" role="group" aria-label="Skin color">
             {SKIN_TONES.map((s) => (
               <button
                 key={s}
@@ -469,34 +512,43 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
                 aria-pressed={draft.skinColor === s}
               >
                 <span aria-hidden style={{ display: 'inline-block', width: 14, height: 14, borderRadius: '50%', background: SKIN_HEX[s], marginRight: 6, verticalAlign: 'middle', border: '1px solid #5b6b7a' }} />
-                {s}
+                {draft.skinColor === s ? '✓ ' : ''}{s}
               </button>
             ))}
           </div>
-                    <label>Build</label>
-          <div className="row">
+          <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>Build</p>
+          <div className="row" role="group" aria-label="Build">
             {BUILD_OPTIONS.map((b) => (
-              <button key={b} type="button" aria-pressed={draft.build === b} onClick={() => setDraft((d) => ({ ...d, build: b }))} style={draft.build === b ? { background: '#124571', color: '#fff' } : {}}>
-                {b}
+              <button key={b} type="button" aria-pressed={draft.build === b} onClick={() => setDraft((d) => ({ ...d, build: b }))} style={{ flex: '1 1 100px', ...(draft.build === b ? { background: '#124571', color: '#fff' } : {}) }}>
+                {draft.build === b ? '✓ ' : ''}{b}
               </button>
             ))}
           </div>
-          <label>Overall color</label>
-          <div className="row">
+          <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>Overall color</p>
+          <div className="row" role="group" aria-label="Overall color">
             {COLORS.map((c) => (
               <button
                 key={c}
                 type="button"
                 onClick={() => setDraft((d) => ({ ...d, color: c, bodyColor: c, armColor: c, legColor: c, capeColor: c }))}
-                style={draft.color === c ? { background: '#124571', color: '#fff', borderColor: '#c9a227', borderWidth: 2 } : {}}
-                aria-pressed={draft.color === c}
+                style={[draft.bodyColor, draft.armColor, draft.legColor].every((v) => v === c) ? { background: '#124571', color: '#fff', borderColor: '#c9a227', borderWidth: 2 } : {}}
+                aria-pressed={[draft.bodyColor, draft.armColor, draft.legColor].every((v) => v === c)}
               >
                 <span aria-hidden style={{ display: 'inline-block', width: 14, height: 14, borderRadius: '50%', background: COLOR_HEX[c], marginRight: 6, verticalAlign: 'middle', border: '1px solid #5b6b7a' }} />
-                {c}
+                {[draft.bodyColor, draft.armColor, draft.legColor].every((v) => v === c) ? '✓ ' : ''}{c}
               </button>
             ))}
           </div>
-          <p className="small muted">Pick one color for everything, or change each part below.</p>
+          <p className="small muted">{[draft.bodyColor, draft.armColor, draft.legColor].every((v) => v === draft.bodyColor)
+            ? 'Pick one color for the body, arms, and legs (tapping one also sets the cape to match), or change each part below.'
+            : 'Your body, arms, and legs use different colors, so no overall color is picked. Tapping one above sets every part, cape included, to it.'}</p>
+          <label style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: 48 }}>
+            <input type="checkbox" checked={draft.cape} onChange={(e) => setDraft((d) => ({ ...d, cape: e.target.checked }))} style={{ width: 'auto', minHeight: 0 }} /> Wear a cape
+          </label>
+          <button type="button" onClick={() => setShowPartColors((v) => !v)} aria-expanded={showPartColors}>
+            {showPartColors ? 'Hide colors by part' : 'Customize colors by part'}
+          </button>
+          {showPartColors && (<>
           <h4 style={{ margin: '14px 0 4px' }}>Colors, by part</h4>
           {([
             ['Body', 'bodyColor'],
@@ -505,8 +557,8 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
             ['Cape', 'capeColor'],
           ] as const).map(([label, field]) => (
             <div key={field}>
-              <label>{label}</label>
-              <div className="row">
+              <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>{label} color</p>
+              <div className="row" role="group" aria-label={`${label} color`}>
                 {COLORS.map((c) => (
                   <button
                     key={c}
@@ -516,10 +568,11 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
                     aria-pressed={draft[field] === c}
                   >
                     <span aria-hidden style={{ display: 'inline-block', width: 14, height: 14, borderRadius: '50%', background: COLOR_HEX[c], marginRight: 6, verticalAlign: 'middle', border: '1px solid #5b6b7a' }} />
-                    {c}
+                    {draft[field] === c ? '✓ ' : ''}{c}
                   </button>
                 ))}
               </div>
+              {field === 'capeColor' && !draft.cape && <p className="small muted">Your cape is off, so this color will not show until you turn Wear a cape on above.</p>}
             </div>
           ))}
           <div className="row" style={{ marginTop: 8 }}>
@@ -530,8 +583,9 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
               Match all to Body color
             </button>
           </div>
-          <label>Gem</label>
-          <div className="row">
+          </>)}
+          <p style={{ fontWeight: 600, margin: '12px 0 4px' }}>Gem</p>
+          <div className="row" role="group" aria-label="Gem">
             {GEMS.map((g) => (
               <button
                 key={g}
@@ -541,20 +595,17 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
                 aria-pressed={draft.gem === g}
               >
                 <span aria-hidden style={{ display: 'inline-block', width: 14, height: 14, borderRadius: '50%', background: GEM_HEX[g], marginRight: 6, verticalAlign: 'middle', border: '1px solid #5b6b7a' }} />
-                {g}
+                {draft.gem === g ? '✓ ' : ''}{g}
               </button>
             ))}
           </div>
-          <label style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-            <input type="checkbox" checked={draft.cape} onChange={(e) => setDraft((d) => ({ ...d, cape: e.target.checked }))} style={{ width: 'auto', minHeight: 0 }} /> Cape
-          </label>
           <h4 style={{ margin: '14px 0 4px' }}>Back item</h4>
-          <p className="small muted">{draft.classId === 'Guardian' ? 'Guardians earn banners and standards.' : draft.classId === 'Ranger' ? 'Rangers earn hawk companions.' : 'Spellweavers earn wings.'} Earned from real milestones. Pick an earned one, or none. Locked items show how to earn them.</p>
-          <div className="row">
+          <p className="small muted">{draft.classId === 'Guardian' ? 'Guardians earn banners and standards.' : draft.classId === 'Ranger' ? 'Rangers earn hawk companions.' : 'Spellweavers earn wings.'} Earned from real milestones. Pick an earned one, or none. Locked items show how to earn them. Switching class swaps your pick for that class's version at the same milestone, so you never lose it.</p>
+          <div className="row" role="group" aria-label="Back item">
             {(['none', ...BACK_ITEM_SLOTS.map((b) => b.id)] as BackItemChoice[]).map((choice) => {
               const slot = BACK_ITEM_SLOTS.find((b) => b.id === choice);
-              const earnedItem = choice === 'none' || earnedBackItemSlots(doc).includes(choice);
-              const selected = (draft.backItem ?? (levelForXp(doc.xp) >= 8 ? 'level8' : 'none')) === choice;
+              const earnedItem = choice === 'none' || (earnedBack as string[]).includes(choice) || choice === shownBackSlot;
+              const selected = (draft.backItem ?? shownBackSlot) === choice;
               const hidden = !earnedItem && slot && (slot.tier === 'Legendary' || slot.tier === 'Mythical');
               return (
                 <button
@@ -562,16 +613,19 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
                   type="button"
                   disabled={!earnedItem}
                   onClick={() => setDraft((d) => ({ ...d, backItem: choice, wing: undefined }))}
-                  style={selected ? { background: '#124571', color: '#fff', borderColor: '#c9a227', borderWidth: 2 } : earnedItem ? {} : { opacity: 0.55 }}
+                  style={selected ? { background: '#124571', color: '#fff', borderColor: '#c9a227', borderWidth: 2 } : {}}
                   aria-pressed={selected}
                 >
-                  {choice === 'none' ? 'No back item' : hidden ? '???' : BACK_ITEMS[draft.classId][choice]}
-                  {slot && !earnedItem ? ' (locked)' : ''}
+                  {selected ? '✓ ' : ''}{choice === 'none' ? 'No back item' : hidden ? '???' : BACK_ITEMS[draft.classId][choice]}
+                  {slot && !earnedItem ? ' (locked)' : slot && choice === shownBackSlot && !(earnedBack as string[]).includes(choice) ? ' (showing now)' : ''}
                 </button>
               );
             })}
           </div>
-          {BACK_ITEM_SLOTS.filter((b) => !earnedBackItemSlots(doc).includes(b.id)).map((b) => (
+          {shownBackSlot !== 'none' && !(earnedBack as string[]).includes(shownBackSlot) && (
+            <p className="small muted" style={{ margin: '2px 0' }}>{BACK_ITEMS[draft.classId][shownBackSlot]} is already showing on your guardian, so you can keep it or pick none and come back to it.</p>
+          )}
+          {BACK_ITEM_SLOTS.filter((b) => !(earnedBack as string[]).includes(b.id) && b.id !== shownBackSlot).map((b) => (
             <p key={b.id} className="small muted" style={{ margin: '2px 0' }}>
               {(b.tier === 'Legendary' || b.tier === 'Mythical') ? '???' : BACK_ITEMS[draft.classId][b.id]}: {b.how}
             </p>
@@ -590,12 +644,12 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
                 <span style={{ display: 'block', textAlign: 'center' }}>
                   <GuardianEmote emote={e.id} guardian={draft} size={44} />
                 </span>
-                {e.label}
+                {draft.mood === e.id ? '✓ ' : ''}{e.label}
               </button>
             ))}
           </div>
           {doc.guardian && draft.classId !== doc.guardian.classId && (
-            <p className="small">Switching to {draft.classId} changes your spells and workout focus. Your XP, level, and earned gear stay, including a class weapon you already earned.</p>
+            <p className="small">Switching to {draft.classId} changes your spells and workout focus. Your XP, level, and earned gear stay, including a class weapon you already earned. Your back item becomes the {draft.classId} version at the same milestone.</p>
           )}
           {!draft.name.trim() && <p className="error">Give your guardian a name above, then Save guardian will work.</p>}
           {confirmDiscard && (
@@ -603,7 +657,7 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
               <p><strong>Throw away your changes?</strong> They are not saved yet.</p>
               <div className="row">
                 <button className="primary" onClick={() => setConfirmDiscard(false)}>Keep editing</button>
-                <button onClick={() => { setShowCustomize(false); setConfirmDiscard(false); setCustomizeMsg('Changes thrown away. Your guardian is unchanged.'); }}>Yes, throw them away</button>
+                <button onClick={() => { setShowCustomize(false); setConfirmDiscard(false); setCustomizeMsg('Changes thrown away. Your guardian is unchanged.'); showToast('Changes thrown away. Your guardian is unchanged.'); }}>Yes, throw them away</button>
               </div>
             </div>
           )}
@@ -613,13 +667,27 @@ export default function Armor({ ctx }: { ctx: Ctx }) {
               disabled={!draft.name.trim()}
               onClick={() => {
                 const name = draft.name.trim();
+                if (!/[a-z0-9]/i.test(name)) {
+                  setNameError('That name is only symbols. Use at least one letter or number, for example Brave Beginner.');
+                  document.getElementById('g-custom-name')?.focus();
+                  document.getElementById('g-custom-name')?.scrollIntoView({ block: 'center' });
+                  return;
+                }
+                setNameError('');
                 update((d) => {
-                  d.guardian = { ...draft, name };
+                  d.guardian = {
+                    ...draft,
+                    name,
+                    equippedWeaponId: d.guardian?.equippedWeaponId,
+                    equippedArmorId: undefined,
+                    equippedArmorByKind: d.guardian?.equippedArmorByKind,
+                  };
                   d.guardianPicked = true;
                 });
                 setShowCustomize(false);
                 setConfirmDiscard(false);
                 setCustomizeMsg(`Guardian updated. ${name} is ready.`);
+                showToast(`Guardian updated. ${name} is ready.`);
               }}
             >
               Save guardian

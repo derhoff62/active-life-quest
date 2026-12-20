@@ -6,7 +6,7 @@
 // fallback ("Sent an emote: Celebrate") so the emote still reads if the
 // face ever fails to render.
 import type { GuardianState } from '../lib/store';
-import { SKIN_HEX } from '../lib/guardianOptions';
+import { HAIR_WITH_BEARD, SKIN_HEX, hairForLook } from '../lib/guardianOptions';
 
 export type EmoteId = 'celebrate' | 'determined' | 'tired' | 'strong' | 'struggling' | 'thumbs-up';
 
@@ -46,8 +46,11 @@ const GOLD = '#c9a227';
 // Male gets thick brows, and bearded Male styles get the same narrow
 // chin crescent the avatar has (never a bib).
 function faceFor(guardian: GuardianState | null): { female: boolean; bearded: boolean } {
-  const female = guardian?.look === 'Female';
-  const bearded = !female && (guardian?.hair === 'Short+beard' || guardian?.hair === 'Bald' || guardian?.hair === 'Long');
+  // Same defaults as GuardianAvatar: no look saved means Female, and
+  // the beard styles are the HAIR_WITH_BEARD ids ('ShortBeard', not the
+  // 'Short+beard' label this used to test, which never matched).
+  const female = guardian?.look !== 'Male';
+  const bearded = !female && HAIR_WITH_BEARD.includes(hairForLook(guardian?.look, guardian?.hair));
   return { female, bearded };
 }
 
@@ -56,9 +59,9 @@ export default function GuardianEmote({ emote, guardian, size = 44 }: { emote: E
   const tone = guardian?.skinColor ?? 'Light';
   const skin = SKIN_HEX[tone] ?? '#f7d9ae';
   const darkSkin = tone === 'Brown' || tone === 'Deep';
-  const browW = (female ? 1.4 : 2) + (darkSkin ? 1 : 0);
-  const browStroke = darkSkin ? '#ffe3c2' : HAIR_C;
-  const mouthStroke = darkSkin ? '#ffe3c2' : MOUTH;
+  const browW = female ? 1.4 : 2;
+  const browStroke = '#3d2210';
+  const mouthStroke = darkSkin ? '#a85a44' : MOUTH;
   const faceStroke = darkSkin ? '#e5b183' : '#c0a277';
   const dotEyes = emote === 'determined' || emote === 'strong' || emote === 'struggling' || emote === 'thumbs-up';
   return (
@@ -70,21 +73,25 @@ export default function GuardianEmote({ emote, guardian, size = 44 }: { emote: E
       aria-label={emoteById(emote)?.label || 'Emote'}
       style={{ flexShrink: 0 }}
     >
-      {/* Hair cap, same warm brown as the avatar — a thick band across the top of the head. */}
-      <path d="M6 26 Q6 6 24 6 Q42 6 42 26 Q38 15 24 15 Q10 15 6 26 Z" fill={HAIR_C} />
       {/* Face. */}
       <circle cx="24" cy="26" r="18" fill={skin} stroke={faceStroke} strokeWidth="1.2" />
+      {/* Hair cap over the face (it used to be drawn first, so the face
+          circle covered all but a sliver and every emote looked bald).
+          Bald gets no cap. */}
+      {guardian?.hair !== 'Bald' && (
+        <path d="M6.5 24 Q7 7 24 7 Q41 7 41.5 24 Q37 14.5 24 14.5 Q11 14.5 6.5 24 Z" fill={HAIR_C} />
+      )}
       {darkSkin && dotEyes && (
         <g fill="#ffe3c2">
-          <circle cx="16" cy="25.5" r="3.1" />
-          <circle cx="32" cy="25.5" r="3.1" />
+          <circle cx="16" cy="25.5" r="2.7" />
+          <circle cx="32" cy="25.5" r="2.7" />
         </g>
       )}
       {/* Beard: a thin crescent hugging the chin only (top ~y38, chin y44),
           so the mouth at y33 stays clear. The first version sat at y33.5
           and filled the whole lower face like a second mouth. */}
       {bearded && (
-        <path d="M15 38 Q14.5 43 24 44 Q33.5 43 33 38 Q29 40.5 24 40.5 Q19 40.5 15 38 Z" fill={BEARD_C} stroke={darkSkin ? '#e5b183' : 'none'} strokeWidth="1" />
+        <path d="M16 40 Q16 43.5 24 44 Q32 43.5 32 40 Q28 42 24 42 Q20 42 16 40 Z" fill={BEARD_C} />
       )}
       {emote === 'celebrate' && (
         <g>
@@ -148,7 +155,7 @@ export default function GuardianEmote({ emote, guardian, size = 44 }: { emote: E
           <path
             d="M32 45 L32 40 Q32 37 35 37 L35 33 Q35 30.5 38.5 30.5 Q42 30.5 42 33 L42 37 L43 37 Q46 37 46 40 L46 45 Z"
             fill={skin}
-            stroke={DARK}
+            stroke={darkSkin ? '#ffe3c2' : DARK}
             strokeWidth="1.1"
             strokeLinejoin="round"
           />

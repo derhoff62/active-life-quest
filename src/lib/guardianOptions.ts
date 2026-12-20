@@ -65,7 +65,7 @@ export const GEM_LIGHT_HEX: Record<string, string> = {
 // switches the brow/mouth shade on the two darkest tones).
 export const SKIN_TONES = ['Fair', 'Light', 'Medium', 'Tan', 'Brown', 'Deep'] as const;
 export const SKIN_HEX: Record<string, string> = {
-  Fair: '#ffe3c2',
+  Fair: '#ffedd6',
   Light: '#f7d9ae',
   Medium: '#e5b183',
   Tan: '#c98a5a',
@@ -98,7 +98,7 @@ export const HAIR_LABELS: Record<string, string> = {
   Topknot: 'Topknot',
   Short: 'Short',
   ShortBeard: 'Short + beard',
-  Bald: 'Bald',
+  Bald: 'Bald + beard',
   Buzz: 'Buzz cut',
   ManBun: 'Man bun',
 };
@@ -119,8 +119,8 @@ export function hairForLook(look: GuardianLook | undefined, hair: string | undef
 export const BUILD_OPTIONS = ['Slim', 'Athletic', 'Strong'] as const;
 export type BuildType = (typeof BUILD_OPTIONS)[number];
 export function buildWidth(build: string | undefined): number {
-  if (build === 'Slim') return 0.88;
-  if (build === 'Strong') return 1.14;
+  if (build === 'Slim') return 0.84;
+  if (build === 'Strong') return 1.18;
   return 1;
 }
 
