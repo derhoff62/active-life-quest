@@ -884,8 +884,10 @@ function GuardianAvatarInner({
   const showShield = act === 'block' || act === 'shield-slam'
     ? true
     : act === 'bow-draw' || act === 'flex' ? false
-    : weaponKindEq === 'shield' || (!isRanger && !isSpellweaver &&
-      (!equippedWeapon || ['sword', 'dagger', 'hammer', 'axe', 'claws'].includes(weaponKindEq ?? '')));
+    // Guardian shield stays visible in every other pose, whatever
+    // weapon is equipped (Dec 21, 2026: point hid weapon AND shield,
+    // leaving an empty pointing arm). Equipped shield always shows.
+    : weaponKindEq === 'shield' || (!isRanger && !isSpellweaver);
   const shieldArt = !showShield ? null : (() => {
     // Anchor to the forearm, not the elbow (Dec 20, 2026 shield
     // audit, Derek: "shield doesn't look like it's in the right
@@ -941,14 +943,15 @@ function GuardianAvatarInner({
   const baseWeaponKind = weaponKindEq ?? (isRanger ? 'bow' : isSpellweaver ? 'staff' : 'sword');
   // Bow-draw always puts a bow in the extended right hand (Guardian/
   // Spellweaver used to draw an invisible bow / hold a sword low
-  // while the other arm reached out empty). Point/wave are empty-hand
-  // gestures. Cast keeps only a staff (orb at its tip); other weapons
+  // while the other arm reached out empty). Point/wave keep the
+  // equipped weapon, rotated down to the hip like thumbs/flex
+  // (Dec 21, 2026: suppressing it left an empty pointing arm).
+  // Cast keeps only a staff (orb at its tip); other weapons
   // would clip and fight the cast orb in the same fist. Block/slam
   // with a bow/staff/lasso equipped: both hands belong to the shield.
   const weaponKindEff = act === 'bow-draw' ? 'bow' : baseWeaponKind;
   const weaponSuppressed =
-    act === 'point' || act === 'wave'
-    || (act === 'cast' && weaponKindEff !== 'staff')
+    (act === 'cast' && weaponKindEff !== 'staff')
     || ((act === 'block' || act === 'shield-slam') && ['bow', 'staff', 'lasso'].includes(weaponKindEff))
     || weaponKindEff === 'shield';
   // Raised/horizontal emotes used to clip weapon tips out of frame in
@@ -971,6 +974,10 @@ function GuardianAvatarInner({
       case 'spin': return t(-18, 0.62);
       case 'cast': return t(16, 0.62);
       case 'thumbs': case 'flex': return tall ? t(0, 0.82) : t(-104, 0.68);
+      // Point: forearm horizontal, rotate weapon down past the hip.
+      // Wave: forearm raised, rotate weapon down the other way.
+      case 'point': return tall ? t(82, 0.6) : t(96, 0.68);
+      case 'wave': return tall ? t(178, 0.6) : t(176, 0.68);
       default: return undefined;
     }
   })();

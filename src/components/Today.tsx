@@ -479,7 +479,7 @@ export default function Today({ ctx }: { ctx: Ctx }) {
   // sad, comeback determined, assessment-approved bow, guided next
   // step point, first-open wave. Face follows the action unless the
   // auto mood is struggling/tired, which always wins.
-  const todayAction: PuppetAction = (() => {
+  const desiredTodayAction: PuppetAction = (() => {
     if (painFlag.active) return 'hurt';
     const hour = new Date().getHours();
     const nextStep = guidedSteps.find((st) => st.status === 'todo' || st.status === 'blocked');
@@ -494,6 +494,20 @@ export default function Today({ ctx }: { ctx: Ctx }) {
     if (nextStep) return 'point';
     return 'idle';
   })();
+  // Emotes are moments, not a permanent pose (Derek, Dec 21, 2026:
+  // "What is my avatar doing?" — a next step almost always exists,
+  // so 'point' used to stick forever with its arrow, weapon hidden).
+  // Show the emote briefly when it (or the guided step behind it)
+  // changes, then return to neutral idle with gear visible.
+  const [todayAction, setTodayAction] = useState<PuppetAction>('idle');
+  const todayActionKey = `${desiredTodayAction}:${guidedSteps.map((st) => `${st.id}=${st.status}`).join(',')}:${trainedToday ? 'trained' : ''}:${painFlag.active ? 'pain' : ''}`;
+  useEffect(() => {
+    if (desiredTodayAction === 'idle') { setTodayAction('idle'); return; }
+    setTodayAction(desiredTodayAction);
+    const t = window.setTimeout(() => setTodayAction('idle'), 3200);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [todayActionKey]);
 
   return (
     <div>
