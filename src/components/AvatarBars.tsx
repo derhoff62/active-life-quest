@@ -107,7 +107,9 @@ export default function AvatarBars({ doc }: { doc: ProfileDoc }) {
         fill={hpFill}
         ariaLabel={b.hp === null ? `Health unknown. ${b.hpGuidance}` : `Health ${b.hp} of 100, ${b.hpLabel}. ${b.hpGuidance}`}
       />
-      <p className="small muted" style={{ margin: '4px 0 0', overflowWrap: 'anywhere' }}>{b.hpGuidance}</p>
+      <p className="small muted" style={{ margin: '4px 0 0', overflowWrap: 'anywhere' }}>
+        Health shows recovery from sleep, energy, and soreness, and sets today&apos;s workout load. {b.hpGuidance}
+      </p>
       <Bar
         icon={<OrbIcon />}
         label="Mana"
@@ -116,8 +118,11 @@ export default function AvatarBars({ doc }: { doc: ProfileDoc }) {
         fill="#2f6fd0"
         segments={b.manaCap}
         filledSegments={b.mana}
-        ariaLabel={`Mana ${b.mana} of ${b.manaCap}. Mana is the fuel for your spells in a boss round. It refills each day and daily things earn more.`}
+        ariaLabel={`Mana ${b.mana} of ${b.manaCap}. Mana casts spells in boss combat. Refills daily, earn more from healthy habits.`}
       />
+      <p className="small muted" style={{ margin: '4px 0 0', overflowWrap: 'anywhere' }}>
+        Mana casts spells in boss combat. Refills daily, earn more from healthy habits.
+      </p>
       <Bar
         icon={<StarIcon />}
         label={`Level ${b.level} XP`}
